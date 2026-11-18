@@ -167,6 +167,9 @@ def test_circular_selections_are_standard_streams(vertical):
         ("differentiate", ()),
         ("shift", (0.5,)),
         ("remove_sensitivity", ()),
+        ("zero_padding", ()),
+        ("convolve", ([1.0, 1.0],)),
+        ("deconvolve", ([1.0],)),
     ],
 )
 def test_circular_processing_is_refused(vertical, method, args):
@@ -186,6 +189,18 @@ def test_circular_cut_is_refused(vertical):
     with pytest.raises(NotImplementedError, match="extract"):
         stream.cut(0, 1)
     assert stream.extract(0, 1)[0].nsamp == 101
+
+
+def test_circular_arithmetic_gives_standard_streams(vertical):
+    """Arithmetic on a buffer returns a new standard Stream."""
+    stream = CircularStream(max_duration=60.0)
+    stream.append(vertical.extract(0, 4.99))
+
+    scaled = stream * 2.0
+    assert type(scaled) is Stream
+    np.testing.assert_array_equal(
+        scaled[0].data, stream[0].data * 2.0
+    )
 
 
 def test_circular_validation():

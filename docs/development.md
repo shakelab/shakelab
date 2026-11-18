@@ -1,6 +1,6 @@
 # ShakeLab development and architecture guidelines
 
-*Version 2.12, 18 November 2026*
+*Version 2.13, 18 November 2026*
 
 [ShakeLab documentation](README.md) › Development guidelines
 
@@ -462,7 +462,16 @@ conventions adopted so far are:
   samples, a stream of records, a collection of streams); an integer
   gives one element, a slice a new object of the same class, and `in`
   follows the indexing, with an operand of the wrong kind raising
-  `TypeError` instead of answering False;
+  `TypeError` instead of answering False; a method of an element
+  exists on its containers, applied to every element, unless its
+  result on a container has no single meaning; appending data already
+  stored changes nothing;
+- operators: they are operations on the data and return new objects;
+  `+` and `-` add values (with a number, or between aligned records),
+  `*` and `/` scale, apply and remove responses, `*` also convolves; an
+  operator never has two meanings (records are joined in time by
+  `append`), and NumPy defers to the operators of the objects rather
+  than turning them into bare arrays;
 - options with a fixed set of values are enumerations, and their
   string values are accepted wherever the enumeration is;
 - objects that can describe themselves have `summary()`, returning

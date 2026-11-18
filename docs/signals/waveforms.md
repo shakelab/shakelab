@@ -692,17 +692,19 @@ if both records have a source identifier and they differ, or if both
 have non-empty channel metadata and they differ (records of different
 epochs are not joined). Appending to an empty record copies the
 other one, header included; appending an empty record does nothing.
-The `+` operator joins two records into a new one, and raises if they
-cannot be joined without filling (§6.6):
+Records are joined in time only by `append` (and by the containers);
+the `+` operator adds samples (§6.6):
 
 ```python
-whole = a + b                       # new record, 12000 samples
+whole = a.copy()
+whole.append(b)                     # new record, 12000 samples
 ```
 
 ### 6.6 Arithmetic
 
-The operators return new records and never modify their operands;
-the header is copied (the channel metadata stays shared, §9).
+The operators are operations on signals: they return new records and
+never modify their operands; the header is copied from the record on
+the left (the channel metadata stays shared, §9).
 
 | Expression | Result |
 |---|---|
@@ -710,14 +712,21 @@ the header is copied (the channel metadata stays shared, §9).
 | `record - 2.0`, `2.0 - record` | every sample minus 2, 2 minus every sample |
 | `record * 0.01`, `0.01 * record` | every sample times 0.01 |
 | `record / 9.81` | every sample divided by 9.81 (`ZeroDivisionError` for 0) |
-| `record_a + record_b` | the two records joined (contiguous only, else `ValueError`) |
+| `record_a + record_b`, `record_a - record_b` | sum or difference sample by sample (a stack), of aligned records |
+| `record * kernel`, `kernel * record` | convolution (`convolve` with its defaults); `kernel` a record or a sequence of samples |
 | `record * response` | response applied (`convolve_response`) |
 | `record / response` | response removed (`deconvolve_response`, default options) |
 
 where `response` is a stage, a `StageSet`, a `ChannelEpoch` or a
-`MetadataCollection` (§6.8). Other operands raise a `TypeError`:
-records are not multiplied or subtracted sample by sample (do it on
-`data`, after checking that the time axes agree).
+`MetadataCollection` (§6.8). Two records added or subtracted must be
+aligned: the same sampling interval, the same number of samples and
+the same start time (within the snap tolerance, or both without a
+time); otherwise a `ValueError` asks to extract a common window first.
+Records of different times, such as windows of several events aligned
+on their arrivals, are aligned explicitly by setting the time of one
+of them. A record is not divided by another record or by a sequence:
+the exact division of `deconvolve` is unstable on recorded signals (a
+`TypeError` says so). Other operands raise a `TypeError`.
 
 ```python
 si = acc * 0.01                     # cm/s**2 to m/s**2 (units not changed)
@@ -725,7 +734,24 @@ si.head.units = "m/s**2"
 g = si / 9.80665                    # fraction of g
 centred = z - np.mean(z.data)       # as z.remove_mean(), on a copy
 corrected = z / z.response          # counts to m/s**2, default options
+
+first = z.extract(10.0, 19.99)
+second = z.extract(10.0, 19.99) * 0.5
+stack = first + second              # 1.5 times the window
+residual = first - first            # zeros
+averaged = sum([first, second, first]) / 3      # sum starts from 0
+smooth = first * (np.ones(5) / 5)   # moving average, nsamp + 4 samples
+later = z.extract(20.0, 29.99)
+first + later                       # ValueError: records do not start at the same time
+later.time = first.time             # align explicitly
+aligned = first + later
+first / second                      # TypeError: a record cannot be divided by a signal
 ```
+
+NumPy numbers behave as Python numbers (`np.float64(2.0) * record` is
+a record). NumPy functions applied to a record raise a `TypeError`,
+since they would return the samples without their times: apply them to
+`record.data`. `np.asarray(record)` gives the samples.
 
 The scale factors do not change `head.units`, which must be updated
 by hand.
@@ -1060,11 +1086,17 @@ stream["window-1"].extract(0.0, 2.0)        # Record, numbers from its start
 
 ### 7.5 Processing and metadata
 
-The processing methods of §6.7 that make sense record by record exist
-on the stream with the same arguments and apply to every record:
-`remove_mean`, `detrend`, `filter`, `resample`, `taper`, `shift`,
-`integrate`, `differentiate`, `convolve_response`,
-`deconvolve_response`, `remove_sensitivity` (§10).
+The processing methods of §6.7 exist on the stream with the same
+arguments and apply to every record: `remove_mean`, `detrend`,
+`filter`, `resample`, `taper`, `shift`, `integrate`,
+`differentiate`, `zero_padding`, `convolve`, `deconvolve` (the
+remainders are not returned), `convolve_response`,
+`deconvolve_response`, `remove_sensitivity` (§10). The stream also
+has `overlaps(starttime, endtime)` (a window touching one of its
+records), `duration` (from the first to the last sample, gaps
+included), `peak` (the largest of its records), `write(target)` (as
+`StreamCollection.write`) and the operators with numbers and
+responses of §6.6, which return a new stream.
 
 ```python
 work = gappy.copy()
@@ -1117,24 +1149,27 @@ built.append(b)                     # joined to a
 built.append(collection["IV.MODE..HNE"])     # a whole stream
 ```
 
-`merge(other)` appends every stream of another collection, with the
-same options. Data already present are not recognized: merging a
-collection with itself, or two collections with the same records,
-stores the overlapping records twice, as separate records. With
+`append` also takes a whole collection, whose streams are appended
+one by one with the same options. Data already stored are recognized:
+a record whose samples are already in a stored record (same times,
+values, sampling and event identifier) is not added again, so that
+appending the same collection twice changes nothing. Records with
+other values over the same times are kept as separate records. With
 `enforce=True` a record that overlaps the end of the last stored one
 replaces the overlapping samples, while a record starting at or before
-the start of the last stored one raises a `ValueError`.
+the start of the last stored one raises a `ValueError` that suggests
+sorting first.
 
 ```python
 merged = StreamCollection()
-merged.merge(collection)
-merged.merge(collection)            # the same data again
-print([len(stream) for stream in merged])   # [2, 2, 2]: stored twice
+merged.append(collection)
+merged.append(collection)           # the same data again
+print([len(stream) for stream in merged])   # [1, 1, 1]: nothing added
 
 joined = StreamCollection()
 t0 = collection["IV.MODE..HNZ"].starttime
-joined.merge(collection.extract(starttime=t0, duration=100.0))
-joined.merge(collection.extract(starttime=t0 + 50.0), enforce=True)
+joined.append(collection.extract(t0, duration=100.0))
+joined.append(collection.extract(t0 + 50.0), enforce=True)
 print([len(stream) for stream in joined])   # [1, 1, 1]: overlaps resolved
 ```
 
@@ -1257,9 +1292,10 @@ stored = [stream for stream in collection
 
 ### 8.4 Arithmetic
 
-A collection can be multiplied or divided by a response, giving a new
-collection with the response applied or removed from every record
-(default options):
+A collection has the operators of a stream (§6.6): with a number, or
+multiplied or divided by a response, it gives a new collection with
+the operation applied to every record (responses with the default
+options):
 
 ```python
 raw = reader("waveforms.mseed")
@@ -1269,8 +1305,12 @@ acceleration = raw / metadata       # MetadataCollection: epoch per channel
 print(acceleration["IV.MODE..HNZ"][0].head.units)   # m/s**2
 ```
 
-Numbers, other collections and streams are not accepted; streams have
-no operators (§15).
+```python
+gain = 2.0 * raw                    # every sample doubled, a new collection
+```
+
+Collections and streams are not combined with each other by the
+operators: stacks are made record by record, on aligned records.
 
 ### 8.5 Processing and metadata
 
@@ -1318,7 +1358,7 @@ the container), or new and independent data. The channel metadata
 | `collection[i]`, `collection[sid]`, `get_stream()` | stored Stream | yes |
 | `collection[i:j]` | new collection of the stored Streams | yes |
 | `for stream in collection`, `collection.records()` | stored Streams, Records | yes |
-| `collection.append()`, `collection.merge()` | — | no: copies are stored |
+| `collection.append()` (record, stream or collection) | — | no: copies are stored |
 | `collection.copy()`, `collection.extract()`, `collection.select()`, `collection / response` | new StreamCollection | no |
 | `set_metadata(collection)` | — | one copy of each epoch, shared by the records of the call |
 
@@ -1344,17 +1384,22 @@ safe.taper(1.0)                     # the collection is not touched
 | `convolve_response`, `deconvolve_response`, `remove_sensitivity` | ✓ | ✓ | ✓ |
 | `set_metadata` | ✓ | ✓ | ✓ |
 | `extract`, `append`, `copy`, `records`, `info` | ✓ | ✓ | ✓ |
-| `cut`, `zero_padding`, `convolve`, `deconvolve`, `correlate` | ✓ | | |
-| `to_spectrum`, `from_spectrum`, `spectrogram` | ✓ | | |
-| `time_axis`, `overlaps`, `peak`, `duration` | ✓ | | |
+| `cut`, `zero_padding`, `convolve`, `deconvolve` | ✓ | ✓ | ✓ |
+| `overlaps`, `peak`, `duration`, `write` | ✓ | ✓ | ✓ |
 | `starttime`, `endtime`, `nsamp`, `summary` | ✓ | ✓ | ✓ |
+| `+`, `-`, `*`, `/` with numbers; `*`, `/` with a response | ✓ | ✓ | ✓ |
+| `correlate`, `time_axis` | ✓ | | |
+| `to_spectrum`, `from_spectrum`, `spectrogram` | ✓ | | |
+| `+`, `-` of records (stack), `*` with a kernel | ✓ | | |
 | `sort`, `remove` | | ✓ | ✓ |
-| `merge`, `read`, `write` | | | ✓ |
-| `*` and `/` with a response | ✓ | | ✓ |
-| `+`, `-`, `*`, `/` with numbers; `+` of records | ✓ | | |
+| `read`, `common_window` | | | ✓ |
 
-The methods of streams and collections have the same arguments as
-those of the record and call them record by record: the
+A method of the record exists on the containers, applied to every
+record, unless its result on a container has no single meaning: the
+time axis is one per record, a correlation works on a pair of signals,
+and spectra and spectrograms of many records will need collections of
+their own. The methods of streams and collections have the same
+arguments as those of the record and call them record by record: the
 implementation is in `Record`, and the containers delegate (§13). An
 error in one record stops the loop and leaves the records already
 processed changed; work on a copy when this matters. Circular streams
@@ -1448,9 +1493,8 @@ otherwise.
 ### 12.3 Three components on a common window
 
 ```python
-start = max(stream.starttime for stream in data)
-end = min(stream.endtime for stream in data)
-common = data.extract(starttime=start, endtime=end, merge=True)
+start, end = data.common_window    # latest start, earliest end
+common = data.extract(start, end, merge=True)
 
 matrix = np.vstack([stream[0].data for stream in common])
 print(common.sid, matrix.shape)     # (3, 18001)
@@ -1498,6 +1542,24 @@ velocity and displacement of ESM (grey).*
   dataset (detrend, taper, correct, filter) usually needs; the
   numerical operators return new records and never modify their
   operands, as in arithmetic. To keep the input, process a copy.
+- **Operators on signals.** `+` and `-` add samples, with a number or
+  with another record (a stack), so `+` has one meaning; records are
+  joined in time by `append`. Stacks require aligned records, and the
+  alignment of records of different times is made explicit by the
+  caller rather than guessed. `*` and `/` apply and remove responses,
+  and `*` convolves with a kernel; a record is not divided by a
+  signal, since the exact division is unstable and a regularized
+  deconvolution between signals has its own choices to make. NumPy
+  defers to these operators and its functions are refused on records,
+  so that no result loses the times of the samples without notice.
+- **One method at every level.** A method of the record exists on
+  streams and collections whenever its result there has one meaning,
+  so that code written for one record works on a collection; the
+  exceptions are listed in §10.
+- **Data appended once.** Appending data already stored changes
+  nothing, so that a collection can be refreshed from overlapping
+  sources (files, services, reconnections) without duplicates; records
+  with other values over the same times are kept and shown.
 - **Containers store copies.** `Stream.append` and
   `StreamCollection.append` store copies, so later joins, trims and
   processing inside the container never change the records of the
@@ -1590,10 +1652,10 @@ velocity and displacement of ESM (grey).*
 ## 14. Validation
 
 The containers are covered by the tests of `tests/signals/test_base.py`
-(126 tests: header, construction, indexing, times, windows on and off
+(134 tests: header, construction, indexing, times, windows on and off
 the grid, joining with gaps, overlaps and rounded time stamps,
 metadata, operators, processing, response correction, streams,
-collections, selection, descriptions, views and copies) and `tests/signals/test_circular.py` (10 tests). The
+collections, selection, descriptions, views and copies) and `tests/signals/test_circular.py` (11 tests). The
 following checks were made on the test data of IV.MODE (raw counts,
 StationXML of INGV) and on the records processed by the Engineering
 Strong-Motion database (ESM 3.0, manual processing, 200 Hz):
@@ -1638,8 +1700,9 @@ compared with libmseed in the tests of `libio`.
   previous ones processed.
 - **Circular streams** are experimental (API, representation and
   performance may change).
-- **Interface asymmetries** (under review): the operators differ
-  between the classes (§10).
+- **Deconvolution between signals.** `deconvolve` is the exact
+  polynomial division, unstable on recorded signals; a regularized
+  spectral deconvolution between records is not available yet.
 
 ## 16. References
 

@@ -449,6 +449,9 @@ class CircularStream(Stream):
     shift = _processing_not_supported
     integrate = _processing_not_supported
     differentiate = _processing_not_supported
+    zero_padding = _processing_not_supported
+    convolve = _processing_not_supported
+    deconvolve = _processing_not_supported
     convolve_response = _processing_not_supported
     deconvolve_response = _processing_not_supported
     remove_sensitivity = _processing_not_supported

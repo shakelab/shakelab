@@ -487,22 +487,73 @@ def test_record_operator_errors():
     with pytest.raises(TypeError):
         record + "a"
     with pytest.raises(TypeError):
-        record * [1, 2, 3]
+        "a" - record
+    with pytest.raises(TypeError, match="unstable"):
+        record / [1, 2, 3]
+    with pytest.raises(TypeError, match="unstable"):
+        record / record
     with pytest.raises(ZeroDivisionError):
         record / 0
 
 
-def test_record_addition_of_records_concatenates():
-    """Adding contiguous records concatenates; a gap is an error."""
-    first = Record(data=[1, 2, 3], delta=1.0, time=START)
-    second = Record(data=[4, 5], delta=1.0, time="2026-01-01T00:00:03")
+def test_record_addition_of_records_stacks():
+    """Aligned records are added and subtracted sample by sample."""
+    first = Record(data=[1, 2, 3], delta=1.0, time=START, sid="XX.A..HHZ")
+    second = Record(data=[4, 5, 6], delta=1.0, time=START, sid="XX.B..HHZ")
 
-    assert (first + second).data.tolist() == [1, 2, 3, 4, 5]
+    total = first + second
+    assert total.data.tolist() == [5, 7, 9]
+    assert (total.sid, total.time) == ("XX.A..HHZ", Date(START))
+    assert (second - first).data.tolist() == [3, 3, 3]
+    assert sum([first, second, first]).data.tolist() == [6, 9, 12]
     assert first.data.tolist() == [1, 2, 3]
 
-    late = Record(data=[4, 5], delta=1.0, time="2026-01-01T00:00:05")
-    with pytest.raises(ValueError):
-        first + late
+    untimed = Record(data=[1.0, 1.0], delta=1.0)
+    assert (untimed + untimed).data.tolist() == [2.0, 2.0]
+
+    later = Record(data=[4, 5, 6], delta=1.0, time="2026-01-01T00:00:03")
+    with pytest.raises(ValueError, match="same time"):
+        first + later
+    with pytest.raises(ValueError, match="numbers of samples"):
+        first + Record(data=[4, 5], delta=1.0, time=START)
+    with pytest.raises(ValueError, match="sampling intervals"):
+        first - Record(data=[4, 5, 6], delta=0.5, time=START)
+    with pytest.raises(ValueError, match="same time"):
+        first + Record(data=[4, 5, 6], delta=1.0)
+
+
+def test_record_multiplication_convolves():
+    """A kernel times a record is the convolution of the method."""
+    record = Record(data=[1.0, 2.0, 3.0], delta=1.0, time=START)
+    expected = record.copy()
+    expected.convolve([1.0, 1.0])
+
+    for result in (record * [1.0, 1.0], [1.0, 1.0] * record,
+                   np.array([1.0, 1.0]) * record,
+                   record * Record(data=[1.0, 1.0], delta=1.0)):
+        assert isinstance(result, Record)
+        assert result.data.tolist() == expected.data.tolist()
+        assert result.time == Date(START)
+    assert record.data.tolist() == [1.0, 2.0, 3.0]
+
+
+def test_record_with_numpy():
+    """NumPy numbers keep the record; NumPy functions are refused."""
+    record = Record(data=[1.0, 2.0, 3.0], delta=1.0, time=START)
+
+    for result in (np.float64(2.0) * record, record * np.float64(2.0),
+                   np.float64(1.0) + record, np.int64(1) - record):
+        assert isinstance(result, Record)
+        assert result.time == Date(START)
+    assert (np.float64(2.0) * record).data.tolist() == [2.0, 4.0, 6.0]
+
+    with pytest.raises(TypeError):
+        np.sin(record)
+    array = np.asarray(record)
+    assert array is record.data or np.shares_memory(array, record.data)
+    assert np.asarray(record, dtype=np.float32).dtype == np.float32
+    assert not np.shares_memory(np.array(record), record.data)
+    assert np.mean(record) == 2.0
 
 
 # ----------------------------------------------------------------------------
@@ -708,7 +759,7 @@ def test_stream_set_metadata_shares_one_copy(mode, mode_response):
     """The records of one epoch share a single copy of it."""
     stream = mode["IV.MODE..HNZ"].copy()
     stream.append(
-        stream[0].extract(100.0, 110.0)
+        stream[0].extract(100.0, 110.0) + 1
     )
     assert len(stream) == 2
 
@@ -876,7 +927,7 @@ def test_record_append_refuses_records_it_cannot_join():
     with pytest.raises(ValueError, match="offset off the sampling grid"):
         record.append(shifted, merge_tolerance=0.1)
     with pytest.raises(ValueError, match="not contiguous"):
-        record + Record(data=[9], delta=1.0, time="2026-01-01T00:00:09")
+        record.append(Record(data=[9], delta=1.0, time="2026-01-01T00:00:09"))
     assert record.data.tolist() == [1, 2, 3]
 
     stream = Stream()
@@ -1852,8 +1903,9 @@ def test_collection_remove_sort_copy_merge():
 
     other = StreamCollection()
     other.append(Record(data=[2], delta=1.0, time=START, sid="XX.D..HHZ"))
-    collection.merge(other)
+    collection.append(other)
     assert collection.sid == ["XX.B..HHZ", "XX.D..HHZ"]
+    assert not hasattr(collection, "merge")
 
 
 def test_collection_extract_every_stream(mode):
@@ -2083,7 +2135,7 @@ def test_collection_response_correction(mode, mode_response):
     with pytest.raises(ValueError):
         mode / mode_response.get("IV.MODE..HNZ")
     with pytest.raises(TypeError):
-        mode / 2
+        mode / "2"
 
 
 def test_collection_processing_applies_to_every_stream(mode):
@@ -2108,6 +2160,152 @@ def test_collection_processing_applies_to_every_stream(mode):
     collection.differentiate(method="grad")
     collection.shift(0.5)
     assert all(stream[0].delta == 0.02 for stream in collection)
+
+
+def test_record_overlaps_open_windows():
+    """A window beyond the record does not overlap it (no error)."""
+    record = Record(data=np.arange(10), delta=1.0, time=START)
+
+    assert not record.overlaps("2026-01-01T00:01:00")
+    assert not record.overlaps(endtime="2025-12-31T23:59:00")
+    assert record.overlaps("2026-01-01T00:00:09")
+    assert not record.overlaps(10.5)
+    assert not Record(delta=1.0, time=START).overlaps()
+    with pytest.raises(ValueError, match="precedes"):
+        record.overlaps(5, 2)
+
+
+def test_container_arithmetic(mode, mode_response):
+    """Numbers and responses apply to every record, on new objects."""
+    stream = mode["IV.MODE..HNZ"]
+    record = stream[0]
+
+    for result, expected in (
+        (stream * 2, record * 2), (2 * stream, record * 2),
+        (stream + 1.5, record + 1.5), (1 - stream, 1 - record),
+        (stream / 4, record / 4), (stream - 1, record - 1),
+    ):
+        assert isinstance(result, Stream)
+        np.testing.assert_array_equal(result[0].data, expected.data)
+
+    corrected = stream / mode_response
+    assert isinstance(corrected, Stream)
+    np.testing.assert_allclose(
+        corrected[0].data, (record / mode_response).data
+    )
+
+    scaled = 3 * mode
+    assert isinstance(scaled, StreamCollection)
+    assert scaled.sid == mode.sid
+    np.testing.assert_array_equal(
+        scaled["IV.MODE..HNZ"][0].data, record.data * 3
+    )
+    assert (mode + 1).nsamp == mode.nsamp
+    assert stream[0].data[0] == record.data[0]
+
+    with pytest.raises(TypeError):
+        stream + stream
+    with pytest.raises(TypeError):
+        mode * mode
+    with pytest.raises(TypeError):
+        stream * [1.0, 1.0]
+
+
+def test_container_methods_follow_the_record(mode):
+    """Methods with one meaning on a container apply to every record."""
+    collection = mode.copy()
+    record = mode["IV.MODE..HNE"][0].copy()
+
+    collection.convolve([0.5, 0.5], mode="same")
+    record.convolve([0.5, 0.5], mode="same")
+    np.testing.assert_array_equal(
+        collection["IV.MODE..HNE"][0].data, record.data
+    )
+
+    collection.zero_padding(1.0)
+    record.zero_padding(1.0)
+    assert collection["IV.MODE..HNE"][0].nsamp == record.nsamp
+
+    stream = mode["IV.MODE..HNE"].copy()
+    record = stream[0].copy()
+    stream.convolve([1.0, 2.0])
+    record.convolve([1.0, 2.0])
+    assert stream.deconvolve([1.0, 2.0]) is None
+    record.deconvolve([1.0, 2.0])
+    np.testing.assert_allclose(stream[0].data, record.data)
+    assert mode.copy().deconvolve([1.0]) is None
+
+    z = mode["IV.MODE..HNZ"]
+    assert z.overlaps("2012-05-20T02:04:00", "2012-05-20T02:04:10")
+    assert z.overlaps(170, 300) and not z.overlaps(181, 300)
+    assert mode.overlaps("2012-05-20T02:06:00")
+    assert not mode.overlaps("2012-05-20T03:00:00")
+    with pytest.raises(TypeError, match="Date"):
+        mode.overlaps(10.0)
+
+    assert z.duration == 180.0 and mode.duration == 180.0
+    assert z.peak == z[0].peak
+    assert mode.peak == max(stream[0].peak for stream in mode)
+    assert Stream().duration == 0.0 and Stream().peak is None
+    assert StreamCollection().peak is None
+
+
+def test_collection_common_window(mode):
+    """The window covered by every stream."""
+    collection = mode.copy()
+    collection["IV.MODE..HNE"].cut(10.0)
+    collection["IV.MODE..HNZ"].cut(0.0, 150.0)
+
+    start, end = collection.common_window
+    assert start == Date("2012-05-20T02:03:33")
+    assert end == Date("2012-05-20T02:05:53")
+    common = collection.extract(*collection.common_window, merge=True)
+    assert {stream[0].nsamp for stream in common} == {14001}
+
+    collection["IV.MODE..HNN"].cut(160.0)
+    assert collection.common_window is None
+    assert StreamCollection().common_window is None
+
+
+def test_append_skips_stored_records(mode):
+    """Data already stored are not added again."""
+    collection = StreamCollection()
+    collection.append(mode)
+    collection.append(mode)
+    assert [len(stream) for stream in collection] == [1, 1, 1]
+    assert collection.nsamp == mode.nsamp
+
+    stream = mode["IV.MODE..HNZ"].copy()
+    stream.append(stream[0].extract(30.0, 40.0))      # already stored
+    assert len(stream) == 1
+    changed = stream[0].extract(30.0, 40.0) + 1
+    stream.append(changed)                              # other values
+    assert len(stream) == 2
+    other_event = stream[0].extract(30.0, 40.0)
+    other_event.eid = "ev1"
+    stream.append(other_event)
+    assert len(stream) == 3
+
+    late = mode.extract("2012-05-20T02:05:00")
+    early = mode.extract(endtime="2012-05-20T02:04:00")
+    joined = StreamCollection()
+    joined.append(late)
+    with pytest.raises(ValueError, match="sort"):
+        joined.append(early, enforce=True)
+    with pytest.raises(TypeError):
+        joined.append([late])
+
+
+def test_record_and_stream_write(mode, tmp_path):
+    """write delegates to io.writer at every level."""
+    record = mode["IV.MODE..HNZ"][0]
+    record.write(tmp_path / "z.sac")
+    assert reader(str(tmp_path / "z.sac"))[0][0].nsamp == record.nsamp
+
+    mode["IV.MODE..HNZ"].write(tmp_path / "z.mseed")
+    assert reader(str(tmp_path / "z.mseed")).nsamp == record.nsamp
+    with pytest.raises(FileExistsError):
+        record.write(tmp_path / "z.sac")
 
 
 def test_collection_max_duration_validation():
