@@ -63,3 +63,22 @@ features are missing or complete. Confirm the scope against current
 code and the maintainer's priorities. Retain the current scientific
 interfaces and application layout; no PEP 420 migration, shared model
 redesign or repository extraction is required for this milestone.
+
+## Completion increment 1a: server job lifecycle
+
+Branch: `feature/shakescenario-completion`; base: `4858e9af`.
+The maintainer confirmed the local baseline checks before implementation;
+the exact local test count/output was not supplied.
+
+This increment serializes worker claiming, cancellation and deletion;
+rejects deletion of nonterminal jobs and reset during active work;
+prevents canceled workers from claiming reused IDs after reset; and
+publishes terminal status after database metadata. Tests cover active
+jobs, cancellation, stale worker generations and purge errors.
+
+Verification: source diff reviewed; regression execution pending on the
+maintainer's checkout. No new test pass is claimed. Recovery of stale
+active jobs after a server crash and filesystem/SQLite crash atomicity
+remain open; reset without purge retains its existing directory collision
+limitation. Next: verify this increment, then delegate WebUI deletion to
+the server and use authoritative job status in the archive.

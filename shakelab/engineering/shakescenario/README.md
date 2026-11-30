@@ -637,6 +637,16 @@ canceled
 Jobs are persisted in the SQLite database. Calculations are executed by
 the server worker pool.
 
+Only queued jobs can be canceled; running jobs are not force-killed.
+Deletion is restricted to terminal jobs (completed, failed, canceled),
+with or without `--purge`. Reset is rejected while any job is queued or
+running or an upload is in progress. A terminal database status is
+published after the corresponding result metadata or error is stored.
+A failed filesystem purge may leave partially removed artifacts; the
+database record is retained if directory removal raises an error.
+Recovery of jobs left active by an unexpected server shutdown is not
+automated.
+
 ## 10. Job directories and artifacts
 
 Each submitted job is assigned a directory such as:

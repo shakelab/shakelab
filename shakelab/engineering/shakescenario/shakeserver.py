@@ -235,6 +235,7 @@ class ShakeScenarioServer:
         self._executor = ThreadPoolExecutor(max_workers=max(1, workers))
         self._submission_lock = threading.RLock()
         self._active_uploads = 0
+        self._job_generation = 0
 
     def serve_forever(self) -> None:
         """Start accepting connections."""
@@ -550,7 +551,8 @@ class ShakeScenarioServer:
                 encoding="utf-8",
             )
             self._executor.submit(
-                self._run_job, job_id, resolved, job_dir
+                self._run_job, job_id, resolved, job_dir,
+                self._job_generation,
             )
         except Exception:
             if created_dir:
@@ -593,21 +595,20 @@ class ShakeScenarioServer:
         if job_id is None:
             raise ValueError("Missing 'job_id'.")
 
-        job = self._db.get_job(int(job_id))
-        if job is None:
-            raise ValueError(f"Job not found: {job_id}")
+        job_id = int(job_id)
+        with self._submission_lock:
+            job = self._db.get_job(job_id)
+            if job is None:
+                raise ValueError(f"Job not found: {job_id}")
 
-        status = job["status"]
-        if status in (JobStatus.COMPLETED.value, JobStatus.FAILED.value):
-            return {"job_id": int(job_id), "status": status}
+            status = job["status"]
+            # Serialize cancellation with the worker's queued -> running
+            # transition. Running jobs are not force-killed in v1.
+            if status == JobStatus.QUEUED.value:
+                self._db.update_status(job_id, JobStatus.CANCELED)
+                status = JobStatus.CANCELED.value
 
-        # v1: best-effort cancellation. If queued -> mark canceled.
-        if status == JobStatus.QUEUED.value:
-            self._db.update_status(int(job_id), JobStatus.CANCELED)
-            return {"job_id": int(job_id), "status": JobStatus.CANCELED.value}
-
-        # If running, we do not force-kill in v1.
-        return {"job_id": int(job_id), "status": status}
+            return {"job_id": job_id, "status": status}
 
     def _remove_job_dir(self, job_id: int) -> bool:
         """Remove a job artifact directory, if it exists."""
@@ -628,14 +629,25 @@ class ShakeScenarioServer:
         if job_id is None:
             raise ValueError("Missing 'job_id'.")
 
+        job_id = int(job_id)
         with self._submission_lock:
-            ok = self._db.delete_job(int(job_id))
-            if not ok:
+            job = self._db.get_job(job_id)
+            if job is None:
                 raise ValueError(f"Job not found: {job_id}")
+            if job["status"] not in (
+                JobStatus.COMPLETED.value,
+                JobStatus.FAILED.value,
+                JobStatus.CANCELED.value,
+            ):
+                raise ValueError(
+                    f"Cannot delete active job: {job_id}."
+                )
 
             purged = False
             if purge:
-                purged = self._remove_job_dir(int(job_id))
+                # Retain the database record if filesystem removal fails.
+                purged = self._remove_job_dir(job_id)
+            self._db.delete_job(job_id)
 
         return {
             "job_id": int(job_id),
@@ -656,7 +668,11 @@ class ShakeScenarioServer:
                 raise ValueError(
                     "Cannot reset while an upload is in progress."
                 )
-            self._db.reset()
+            if any(
+                self._db.list_jobs(status=status.value, limit=1)
+                for status in (JobStatus.QUEUED, JobStatus.RUNNING)
+            ):
+                raise ValueError("Cannot reset while jobs are active.")
 
             purged = False
             if purge and self._workdir.exists():
@@ -666,6 +682,11 @@ class ShakeScenarioServer:
                     else:
                         path.unlink()
                 purged = True
+
+            self._db.reset()
+            # Reset reuses numeric IDs. Canceled tasks still waiting in
+            # the executor must never claim a newly submitted job.
+            self._job_generation += 1
 
         return {
             "reset": True,
@@ -681,14 +702,15 @@ class ShakeScenarioServer:
         job_id: int,
         params: dict[str, Any],
         job_dir: Path,
+        generation: int,
     ) -> None:
-        job = self._db.get_job(job_id)
-        if job is None:
-            return
-        if job["status"] == JobStatus.CANCELED.value:
-            return
-    
-        self._db.update_status(job_id, JobStatus.RUNNING)
+        with self._submission_lock:
+            if generation != self._job_generation:
+                return
+            job = self._db.get_job(job_id)
+            if job is None or job["status"] != JobStatus.QUEUED.value:
+                return
+            self._db.update_status(job_id, JobStatus.RUNNING)
     
         try:
             cfg = self._config
@@ -813,11 +835,11 @@ class ShakeScenarioServer:
                 encoding="utf-8",
             )
 
-            self._db.update_status(job_id, JobStatus.COMPLETED)
             self._db.update_result_meta(
                 job_id,
                 {"workdir": str(job_dir), "manifest": JOB_MANIFEST},
             )
+            self._db.update_status(job_id, JobStatus.COMPLETED)
     
         except Exception as exc:
             try:
@@ -860,8 +882,8 @@ class ShakeScenarioServer:
             except Exception:
                 pass
 
-            self._db.update_status(job_id, JobStatus.FAILED)
             self._db.update_error(job_id, str(exc))
+            self._db.update_status(job_id, JobStatus.FAILED)
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
