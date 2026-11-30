@@ -8,7 +8,10 @@ function safeValue(value, fallback = "-") {
         return fallback;
     }
 
-    return String(value);
+    return String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;",
+        '"': "&quot;", "'": "&#39;"
+    }[char]));
 }
 
 /**
@@ -96,11 +99,17 @@ function renderDetails(run) {
     const html = [
         detailRow("Scenario ID", run.job_id),
         detailRow("Model", run.model_id),
+        detailRow("Event ID", event.event_id),
         detailRow("Date and Time", event.origin_time),
         detailRow("Magnitude", event.magnitude),
         detailRow("Longitude", formatCoordinate(event.longitude)),
         detailRow("Latitude", formatCoordinate(event.latitude)),
         detailRow("Depth", formatDepth(event.depth_km)),
+        detailRow("Source geometry", event.source_geometry ||
+            "Model default"),
+        detailRow("Source overrides", Object.entries(
+            event.source_parameters || {}
+        ).map(([name, value]) => `${name} = ${value}`).join("; ")),
         detailRow("Status", run.status),
         detailRow("Status source", {
             server: "Calculation server",

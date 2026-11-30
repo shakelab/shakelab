@@ -60,13 +60,13 @@ async function populateScenarioModels() {
             return;
         }
 
-        selector.innerHTML = modelIds.map((modelId) => {
-            return `
-                <option value="${modelId}">
-                    ${modelId}
-                </option>
-            `;
-        }).join("");
+        selector.replaceChildren();
+        for (const modelId of modelIds) {
+            const option = document.createElement("option");
+            option.value = modelId;
+            option.textContent = modelId;
+            selector.appendChild(option);
+        }
 
     } catch (error) {
         selector.innerHTML = `
@@ -115,48 +115,93 @@ function closeNewScenarioDialog() {
     setScenarioMessage("");
 }
 
+const SOURCE_FIELDS = [
+    "strike", "dip", "rake", "length", "width", "ztor",
+    "along_fraction", "down_fraction", "area", "aspect_ratio",
+    "upper_seismogenic_depth", "lower_seismogenic_depth"
+];
+
 function readScenarioForm() {
-    return {
-        tag: document.getElementById("scenario-tag").value.trim(),
-        model_id: document.getElementById("scenario-model").value,
-        origin_time: document
-            .getElementById("scenario-origin-time")
-            .value.trim(),
-        magnitude: Number(document.getElementById(
-            "scenario-magnitude"
-        ).value),
-        longitude: Number(document.getElementById(
-            "scenario-longitude"
-        ).value),
-        latitude: Number(document.getElementById(
-            "scenario-latitude"
-        ).value),
-        depth: Number(document.getElementById("scenario-depth").value)
+    const value = (id) => document.getElementById(id).value.trim();
+    const number = (id) => {
+        const input = value(id);
+        return input === "" ? null : Number(input);
     };
+    const payload = {
+        tag: value("scenario-tag"),
+        model_id: value("scenario-model"),
+        origin_time: value("scenario-origin-time"),
+        event_id: value("scenario-event-id"),
+        magnitude: number("scenario-magnitude"),
+        longitude: number("scenario-longitude"),
+        latitude: number("scenario-latitude"),
+        depth: number("scenario-depth")
+    };
+    const geometry = value("scenario-source-geometry");
+    if (geometry) {
+        payload.source_geometry = geometry;
+    }
+    const parameters = {};
+    for (const name of SOURCE_FIELDS) {
+        const input = number("scenario-source-" + name);
+        if (input !== null) {
+            parameters[name] = input;
+        }
+    }
+    if (Object.keys(parameters).length) {
+        payload.source_parameters = parameters;
+    }
+    return payload;
 }
 
 function validateScenarioPayload(payload) {
-    const required = [
-        "tag",
-        "model_id",
-        "origin_time",
-        "magnitude",
-        "longitude",
-        "latitude",
-        "depth"
-    ];
-
-    for (const key of required) {
-        if (
-            payload[key] === null ||
-            payload[key] === undefined ||
-            payload[key] === "" ||
-            Number.isNaN(payload[key])
-        ) {
+    if (!payload.model_id) {
+        return "Select a model.";
+    }
+    for (const key of ["magnitude", "longitude", "latitude", "depth"]) {
+        if (!Number.isFinite(payload[key])) {
             return `Missing or invalid field: ${key}`;
         }
     }
-
+    if (Math.abs(payload.longitude) > 180 ||
+            Math.abs(payload.latitude) > 90) {
+        return "Longitude or latitude is outside its valid range.";
+    }
+    if (!Number.isFinite(payload.depth * 1000)) {
+        return "Depth in metres must be finite.";
+    }
+    if (payload.origin_time &&
+            (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(payload.origin_time)
+            || !Number.isFinite(Date.parse(payload.origin_time)))) {
+        return "Use an ISO-8601 origin time with timezone.";
+    }
+    if (payload.source_geometry &&
+            !["native", "point", "finite"].includes(payload.source_geometry)) {
+        return "Invalid source geometry.";
+    }
+    const bounds = {
+        strike: [0, 360], dip: [0, 90], rake: [-180, 180],
+        along_fraction: [0, 1], down_fraction: [0, 1]
+    };
+    for (const [name, value] of Object.entries(
+        payload.source_parameters || {}
+    )) {
+        if (!Number.isFinite(value)) {
+            return `Invalid source parameter: ${name}`;
+        }
+        if (bounds[name] &&
+                (value < bounds[name][0] || value > bounds[name][1])) {
+            return `Source parameter outside its range: ${name}`;
+        }
+        if (["length", "width", "area", "aspect_ratio"].includes(name) &&
+                value <= 0) {
+            return `Source parameter must be positive: ${name}`;
+        }
+        if (["ztor", "upper_seismogenic_depth",
+            "lower_seismogenic_depth"].includes(name) && value < 0) {
+            return `Source parameter must be nonnegative: ${name}`;
+        }
+    }
     return null;
 }
 
@@ -193,7 +238,12 @@ async function handleScenarioSubmit(event) {
         await loadRuns();
 
     } catch (submitError) {
-        setScenarioMessage(submitError.message, "error");
+        const fields = submitError.payload?.fields;
+        const message = fields
+            ? Object.entries(fields).map(([field, reason]) =>
+                `${field}: ${reason}`).join("; ")
+            : submitError.message;
+        setScenarioMessage(message, "error");
     }
 }
 

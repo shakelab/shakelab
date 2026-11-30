@@ -160,6 +160,13 @@ class ScenarioRepository:
                 event_data,
                 ["place", "location", "description", "name"],
             ),
+            event_id=self._first_value(event_data, ["event_id"]),
+            source_geometry=self._first_value(
+                event_data, ["source_geometry"],
+            ),
+            source_parameters=self._first_dict(
+                event_data, ["source_parameters"],
+            ),
         )
 
         status = _job_status(self._first_value(manifest, ["status", "state"]))
@@ -591,10 +598,7 @@ class ScenarioRepository:
         if elevation is None:
             return None
 
-        if elevation < 0:
-            return abs(elevation) / 1000.0
-
-        return None
+        return -elevation / 1000.0
 
     @staticmethod
     def _layers_from_manifest(manifest: JsonDict) -> list[ResultLayer]:

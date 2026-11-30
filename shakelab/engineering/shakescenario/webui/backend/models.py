@@ -30,6 +30,9 @@ class EventInfo:
     latitude: float | None = None
     longitude: float | None = None
     place: str | None = None
+    event_id: str | None = None
+    source_geometry: str | None = None
+    source_parameters: JsonDict = field(default_factory=dict)
 
     def to_dict(self) -> JsonDict:
         """Return a JSON-serializable representation."""
@@ -40,6 +43,9 @@ class EventInfo:
             "latitude": self.latitude,
             "longitude": self.longitude,
             "place": self.place,
+            "event_id": self.event_id,
+            "source_geometry": self.source_geometry,
+            "source_parameters": self.source_parameters,
         }
 
 

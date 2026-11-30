@@ -13,6 +13,7 @@ from .config import WebUIConfig
 from .errors import ArtifactError
 from .models import parse_run_id
 from .repository import ScenarioRepository
+from .submission import SubmissionError, parse_scenario
 
 
 def create_api_blueprint(config: WebUIConfig) -> Blueprint:
@@ -110,47 +111,37 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
     @api.post("/scenarios")
     def create_scenario():
         """Submit a new scenario to the ShakeScenario server."""
-        data = request.get_json(silent=True) or {}
-
-        required = [
-            "tag",
-            "model_id",
-            "origin_time",
-            "magnitude",
-            "longitude",
-            "latitude",
-            "depth",
-        ]
-
-        missing = [
-            name for name in required
-            if data.get(name) in (None, "")
-        ]
-
-        if missing:
+        try:
+            values = parse_scenario(request.get_json(silent=True))
+        except SubmissionError as exc:
             return jsonify({
                 "error": "invalid_request",
-                "message": "Missing required scenario parameters.",
-                "missing": missing,
+                "message": str(exc),
+                "fields": exc.fields,
+                "missing": exc.missing,
             }), 400
 
         try:
-            response = client.submit(
-                tag=data.get("tag"),
-                model_id=data["model_id"],
-                origin_time=data["origin_time"],
-                magnitude=data["magnitude"],
-                longitude=data["longitude"],
-                latitude=data["latitude"],
-                depth=data["depth"],
-            )
-
-            return jsonify(response), 202
-
-        except Exception as exc:
+            return jsonify(client.submit(**values)), 202
+        except RemoteError as exc:
+            current_app.logger.warning("Scenario rejected: %s", exc)
             return jsonify({
                 "error": "submission_failed",
                 "message": str(exc),
+            }), 502
+        except (OSError, EOFError):
+            current_app.logger.exception("Submission connection failed")
+            return jsonify({
+                "error": "server_unavailable",
+                "message": "Submission could not be confirmed. "
+                           "Check the archive before retrying.",
+            }), 503
+        except Exception:
+            current_app.logger.exception("Scenario submission failed")
+            return jsonify({
+                "error": "submission_failed",
+                "message": "Submission could not be confirmed. "
+                           "Check the archive before retrying.",
             }), 502
 
     # ------------------------------------------------------------------

@@ -1180,3 +1180,16 @@ The REST form uses a flat request, including depth in kilometres
 method submit_scenario(), rather than assembling its own nested TCP
 payload. The client owns the depth-to-elevation conversion. This
 increment preserves the current form and HTTP contract.
+
+
+### Event/source submission (completion increments 2b–2d)
+
+The form uses required explicit model and finite event coordinates,
+magnitude and signed positive-down depth. Label, event ID and time are
+optional; supplied origin times normalize to UTC. Source geometry can
+inherit the model or override it with native, point or finite. Focal
+angles and an expandable section for rupture dimensions, nucleation
+fractions and seismogenic bounds provide optional numeric overrides.
+Provider defaults and scaling remain server-owned; no dimensions or
+angles are invented by the browser. The REST endpoint rejects malformed
+inputs with structured field diagnostics before contacting the service.

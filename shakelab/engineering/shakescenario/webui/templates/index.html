@@ -192,12 +192,17 @@
                 </div>
 
                 <label>
-                    Origin time UTC
+                    Origin time (optional, ISO-8601)
                     <input
                         id="scenario-origin-time"
                         type="text"
-                        placeholder="2026-07-07T09:30:00Z"
-                        required>
+                        placeholder="2026-07-07T09:30:00Z">
+                </label>
+
+                <label>
+                    Event ID (optional)
+                    <input id="scenario-event-id" type="text"
+                           placeholder="External event identifier">
                 </label>
 
                 <label>
@@ -205,7 +210,7 @@
                     <input
                         id="scenario-magnitude"
                         type="number"
-                        step="0.1"
+                        step="any"
                         value="5.2"
                         required>
                 </label>
@@ -214,8 +219,8 @@
                     Longitude
                     <input
                         id="scenario-longitude"
-                        type="number"
-                        step="0.0001"
+                        type="number" min="-180" max="180"
+                        step="any"
                         value="13.1"
                         required>
                 </label>
@@ -224,23 +229,112 @@
                     Latitude
                     <input
                         id="scenario-latitude"
-                        type="number"
-                        step="0.0001"
+                        type="number" min="-90" max="90"
+                        step="any"
                         value="46.2"
                         required>
                 </label>
 
                 <label>
-                    Depth (km)
+                    Depth (km, positive down)
                     <input
                         id="scenario-depth"
                         type="number"
-                        step="0.1"
+                        step="any"
                         value="10.0"
                         required>
                 </label>
 
-                <div></div>
+                <div class="scenario-form-section">
+                    <h3>Source configuration</h3>
+                    <p class="form-help">
+                        Blank fields do not override model settings.
+                        The selected provider determines required parameters
+                        and resolves geometry and scaling.
+                    </p>
+                </div>
+
+                <label>
+                    Source geometry
+                    <select id="scenario-source-geometry">
+                        <option value="">Model default</option>
+                        <option value="native">Native distances</option>
+                        <option value="point">Point-source approximation</option>
+                        <option value="finite">Finite rectangular rupture</option>
+                    </select>
+                </label>
+
+                <label>
+                    Strike (degrees)
+                    <input id="scenario-source-strike" type="number"
+                           min="0" max="360" step="any">
+                </label>
+                <label>
+                    Dip (degrees)
+                    <input id="scenario-source-dip" type="number"
+                           min="0" max="90" step="any">
+                </label>
+                <label>
+                    Rake (degrees)
+                    <input id="scenario-source-rake" type="number"
+                           min="-180" max="180" step="any">
+                </label>
+
+                <details class="source-advanced">
+                    <summary>Advanced rupture parameters</summary>
+                    <p class="form-help">
+                        Optional overrides; automatic scaling is available
+                        only if configured in the model. Fractions refer
+                        to hypocentre position on the rupture plane.
+                    </p>
+                    <div class="source-advanced-grid">
+                        <label>
+                            Length (km)
+                            <input id="scenario-source-length"
+                                   type="number" step="any" min="0">
+                        </label>
+                        <label>
+                            Width (km)
+                            <input id="scenario-source-width"
+                                   type="number" step="any" min="0">
+                        </label>
+                        <label>
+                            Top depth (km)
+                            <input id="scenario-source-ztor"
+                                   type="number" step="any" min="0">
+                        </label>
+                        <label>
+                            Along-strike fraction
+                            <input id="scenario-source-along_fraction"
+                                   type="number" step="any" min="0" max="1">
+                        </label>
+                        <label>
+                            Down-dip fraction
+                            <input id="scenario-source-down_fraction"
+                                   type="number" step="any" min="0" max="1">
+                        </label>
+                        <label>
+                            Area (km²)
+                            <input id="scenario-source-area"
+                                   type="number" step="any" min="0">
+                        </label>
+                        <label>
+                            Aspect ratio (length / width)
+                            <input id="scenario-source-aspect_ratio"
+                                   type="number" step="any" min="0">
+                        </label>
+                        <label>
+                            Upper seismogenic depth (km)
+                            <input id="scenario-source-upper_seismogenic_depth"
+                                   type="number" step="any" min="0">
+                        </label>
+                        <label>
+                            Lower seismogenic depth (km)
+                            <input id="scenario-source-lower_seismogenic_depth"
+                                   type="number" step="any" min="0">
+                        </label>
+                    </div>
+                </details>
 
                 <div class="scenario-form-section">
                     <h3>Scenario</h3>
@@ -258,9 +352,7 @@
                     <input
                         id="scenario-tag"
                         type="text"
-                        value="Test scenario"
-                        placeholder="Optional scenario label"
-                        required>
+                        placeholder="Optional scenario label">
                 </label>
 
                 <div id="new-scenario-message" class="form-message"></div>

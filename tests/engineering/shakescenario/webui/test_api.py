@@ -726,3 +726,141 @@ def test_webui_submit_missing_field_preserves_http_contract(
     })
     assert response.status_code == 400
     assert response.get_json()["missing"] == ["depth"]
+
+
+@pytest.fixture
+def scenario_form():
+    return {
+        "model_id": "test", "magnitude": 5.2,
+        "longitude": 13.1, "latitude": 46.2, "depth": 0,
+    }
+
+
+@pytest.mark.parametrize("changes, field", [
+    ({"magnitude": True}, "magnitude"),
+    ({"magnitude": "nan"}, "magnitude"),
+    ({"longitude": 181}, "longitude"),
+    ({"latitude": -91}, "latitude"),
+    ({"depth": ""}, "depth"),
+    ({"depth": "1e308"}, "depth"),
+    ({"model_id": []}, "model_id"),
+    ({"tag": 4}, "tag"),
+    ({"event_id": False}, "event_id"),
+    ({"origin_time": "2026-02-30T12:00:00Z"}, "origin_time"),
+    ({"origin_time": "2026-01-01T12:00:00"}, "origin_time"),
+    ({"origin_time": "2026-01-01T12:00:00+01:99"}, "origin_time"),
+    ({"source_geometry": "automatic"}, "source_geometry"),
+    ({"source_parameters": []}, "source_parameters"),
+    ({"source_parameters": {"strike": 361}}, "source_parameters.strike"),
+    ({"source_parameters": {"dip": -1}}, "source_parameters.dip"),
+    ({"source_parameters": {"rake": 181}}, "source_parameters.rake"),
+    ({"source_parameters": {"width": 0}}, "source_parameters.width"),
+    ({"source_parameters": {"along_fraction": 2}},
+     "source_parameters.along_fraction"),
+    ({"source_parameters": {"ztor": -1}}, "source_parameters.ztor"),
+    ({"source_parameters": {"rake": True}}, "source_parameters.rake"),
+    ({"source_parameters": {"depth": 10}}, "source_parameters.depth"),
+    ({"unexpected": 1}, "request"),
+])
+def test_invalid_scenario_form(client, monkeypatch, scenario_form,
+                               changes, field):
+    def unexpected(*args, **kwargs):
+        pytest.fail("Invalid submission reached the TCP client.")
+
+    monkeypatch.setattr(ShakeScenarioClient, "submit_scenario", unexpected)
+    scenario_form.update(changes)
+    response = client.post("/api/v1/scenarios", json=scenario_form)
+    assert response.status_code == 400
+    assert field in response.get_json()["fields"]
+
+
+@pytest.mark.parametrize("data", [[], "text", 42, None])
+def test_scenario_requires_json_object(client, data):
+    response = client.post("/api/v1/scenarios", json=data)
+    assert response.status_code == 400
+    assert "request" in response.get_json()["fields"]
+
+
+def test_scenario_optional_fields_and_utc(client, scenario_form, monkeypatch):
+    calls = []
+
+    def submit(self, **kwargs):
+        calls.append(kwargs)
+        return {"job_id": 1, "status": "queued"}
+
+    monkeypatch.setattr(ShakeScenarioClient, "submit_scenario", submit)
+    response = client.post("/api/v1/scenarios", json=scenario_form)
+    assert response.status_code == 202
+    assert calls[-1]["depth_km"] == 0
+    assert calls[-1]["origin_time"] is None
+    assert calls[-1]["tag"] is None
+    assert "source_geometry" not in calls[-1]
+    assert "source_parameters" not in calls[-1]
+    scenario_form.update({
+        "origin_time": "2026-11-30T14:00:00+01:00",
+        "event_id": " event-42 ",
+        "source_geometry": "finite",
+        "source_parameters": {"strike": 0, "dip": 35, "rake": 90,
+                              "length": 20, "width": 12, "ztor": 0,
+                              "along_fraction": 0.5},
+    })
+    response = client.post("/api/v1/scenarios", json=scenario_form)
+    assert response.status_code == 202
+    assert calls[-1]["origin_time"] == "2026-11-30T13:00:00Z"
+    assert calls[-1]["event_id"] == "event-42"
+    assert calls[-1]["source_geometry"] == "finite"
+    assert calls[-1]["source_parameters"] == scenario_form["source_parameters"]
+
+
+def test_source_request_persisted(client, tcp_server, tmp_path,
+                                  monkeypatch, scenario_form):
+    tcp_server._config = SimpleNamespace(
+        defaults=SimpleNamespace(model_id="test", impact_config={}),
+        paths=SimpleNamespace(model_root=tmp_path / "models"),
+    )
+    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    monkeypatch.setattr(
+        tcp_server._executor, "submit", lambda *args: None,
+    )
+    scenario_form.update({
+        "event_id": "event-42", "source_geometry": "point",
+        "source_parameters": {"strike": 0, "rake": 0, "dip": 90},
+    })
+    response = client.post("/api/v1/scenarios", json=scenario_form)
+    assert response.status_code == 202
+    job_id = response.get_json()["job_id"]
+    request = tcp_server._db.get_job(job_id)["params"]
+    event = request["scenario"]["event"]
+    assert event["event_id"] == "event-42"
+    assert event["source_geometry"] == "point"
+    assert event["source_parameters"] == scenario_form["source_parameters"]
+    assert "origin_time" not in event
+    detail = client.get(f"/api/v1/runs/job_{job_id:06d}").get_json()
+    assert detail["event"]["depth_km"] == 0
+    assert detail["event"]["event_id"] == "event-42"
+    assert detail["event"]["source_geometry"] == "point"
+    assert detail["event"]["source_parameters"] == event["source_parameters"]
+
+
+def test_submission_offline(client, scenario_form):
+    response = client.post("/api/v1/scenarios", json=scenario_form)
+    assert response.status_code == 503
+    assert response.get_json()["error"] == "server_unavailable"
+
+
+def test_fractional_utc_and_signed_depth(client, scenario_form, monkeypatch):
+    calls = []
+
+    def submit(self, **kwargs):
+        calls.append(kwargs)
+        return {"job_id": 1, "status": "queued"}
+
+    monkeypatch.setattr(ShakeScenarioClient, "submit_scenario", submit)
+    scenario_form.update({
+        "depth": -0.5,
+        "origin_time": "2026-01-01T12:00:00.1+01:00",
+    })
+    response = client.post("/api/v1/scenarios", json=scenario_form)
+    assert response.status_code == 202
+    assert calls[-1]["depth_km"] == -0.5
+    assert calls[-1]["origin_time"] == "2026-01-01T11:00:00.100000Z"

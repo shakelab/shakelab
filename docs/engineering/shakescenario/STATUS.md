@@ -162,3 +162,23 @@ TCP handler with worker execution suppressed.
 Verification: static review; new tests await local execution.
 Next: increment 2b, input validation and event metadata. No changes
 to the scientific core, server protocol or deployment configuration.
+
+Verification update: the maintainer confirmed the 2a tests passed on
+`fc097095` (exact counts and logs not supplied).
+
+## Completion increments 2b–2d: event and source configuration
+
+Combined with maintainer approval. Form and REST validation distinguish
+missing values from zero, normalize timezone-aware origin time to UTC,
+allow optional label/event ID/time and expose focal angles, geometry
+selection and expandable rupture controls. Model selection remains
+explicit; signed depth is retained for compatibility with the canonical
+client. Source validation reuses the canonical validators; model-dependent
+geometry completeness and scaling remain resolved by the server. Detail
+shows submitted source overrides and event ID, not resolved geometry.
+Basic HTML escaping was added for shared display values and model options.
+
+Verification: static review; new Python and Node tests and manual browser
+inspection pending. No scientific core or TCP protocol changes. Next:
+2e–2f, product upload and submission feedback (including duplicate-submit
+protection). Full frontend escaping and real-model checks remain open.

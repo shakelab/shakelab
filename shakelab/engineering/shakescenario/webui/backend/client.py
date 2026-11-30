@@ -68,28 +68,31 @@ class Client:
     def submit(
         self,
         *,
-        tag: str | None,
         model_id: str,
-        origin_time: str,
         magnitude: float,
         longitude: float,
         latitude: float,
         depth: float,
+        tag: str | None = None,
+        origin_time: str | None = None,
+        event_id: str | None = None,
+        source_geometry: str | None = None,
+        source_parameters: dict[str, float] | None = None,
     ) -> dict[str, Any]:
-        """
-        Submit a new scenario.
-
-        Parameters
-        ----------
-        depth
-            Hypocentral depth in kilometres.
-        """
+        """Submit a scenario; depth is in km, positive downward."""
+        optional = {
+            "event_id": event_id,
+            "source_geometry": source_geometry,
+            "source_parameters": source_parameters,
+        }
         return self._client.submit_scenario(
-            tag=tag if tag else None,
+            tag=tag,
             model_id=model_id,
             origin_time=origin_time,
             magnitude=magnitude,
             longitude=longitude,
             latitude=latitude,
             depth_km=depth,
+            **{key: value for key, value in optional.items()
+               if value is not None},
         )

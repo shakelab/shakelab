@@ -78,3 +78,22 @@ maps `depth` to `depth_km` and delegates request construction and unit
 conversion to `ShakeScenarioClient.submit_scenario()`. The existing
 HTTP request and response contracts remain unchanged. Advanced source
 parameters and product uploads are separate completion increments.
+
+### Event and source overrides (2b–2d)
+
+Required JSON fields are model_id, magnitude, longitude, latitude and
+depth (signed km, positive down). Tag, event_id and origin_time are
+optional. A supplied ISO-8601 time must include a timezone and is
+normalized to UTC. The form starts with the current UTC time, but it
+can be cleared. Numeric zero is distinct from an absent field. Unknown
+request fields and invalid values return HTTP 400 with a fields object.
+
+Optional source_geometry is native, point or finite; omission preserves
+provider geometry. Source parameters are a numeric mapping using the
+canonical validator. The form exposes focal angles and common rupture
+parameters; omitted parameters inherit provider configuration. Scaling
+is configured in the model, not in the WebUI. Final geometry consistency
+and provider-specific required inputs remain server responsibilities.
+The archive detail exposes submitted overrides, not resolved rupture
+parameters. HTTP 503 on a lost submission connection means acceptance
+is not confirmed; inspect the archive before retrying.

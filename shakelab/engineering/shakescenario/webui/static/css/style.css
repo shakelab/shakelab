@@ -765,3 +765,28 @@ body {
     border-color: #991b1b;
     background: #991b1b;
 }
+
+.source-advanced {
+    grid-column: 1 / -1;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    padding: 10px 12px;
+}
+
+.source-advanced summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.source-advanced-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px 14px;
+}
+
+.form-help {
+    margin: 5px 0 10px;
+    color: var(--color-muted);
+    font-size: 12px;
+    line-height: 1.4;
+}
