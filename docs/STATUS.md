@@ -16,7 +16,10 @@ documentation review, not a new scientific validation.
 | Documentation work | docs/development-infrastructure |
 | Previous reviewed documentation commit | [cc9e63bd](https://github.com/shakelab/shakelab/commit/cc9e63bd0c10f7905e4060ae41bb0cecfc667398) |
 | CI on that commit | [10/10 jobs passed](https://github.com/shakelab/shakelab/actions/runs/46386880245), Linux/macOS, Python 3.10–3.14 |
-| Latest review increment | Documentation only; CI and local regression confirmation pending |
+| Documentation baseline | [57763f2b](https://github.com/shakelab/shakelab/commit/57763f2b28e9e992ade99c250d4b7cd6627c065c) |
+| CI on documentation baseline | [Passed](https://github.com/shakelab/shakelab/actions/runs/46392977562) |
+| Local regression (developer report) | 2924 passed, 5 subtests passed, 63.30 s; clean git diff --check |
+| Architecture audit | Initial inventory and targeted review; full static scan pending |
 
 Remote branch comparison against the baseline (2026-11-30):
 
@@ -36,9 +39,11 @@ other clones and unpushed modifications were not inspected.
   present in baseline; resume verification and WebUI work separately.
 - [Location](location/STATUS.md): recover and review the separate
   branch against current scientific and API contracts.
-- Documentation infrastructure: consistency review applied; inspect
-  the resulting diff, verify the local clone and CI, then agree on
-  integration. Next: audit actual dependencies.
+- Documentation infrastructure: local regression and CI confirmed;
+  integration into develop remains pending explicit approval.
+- [Architecture audit](ARCHITECTURE_AUDIT.md): initial findings and
+  scanner available on a separate audit branch; run and review the
+  full scan before proposing changes.
 
 ## Evidence and checkpoint policy
 

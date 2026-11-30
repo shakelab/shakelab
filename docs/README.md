@@ -75,6 +75,8 @@ version 3 or later.
 - [Development guidelines](DEVELOPMENT.md): engineering practice and
   collaboration workflow, for human and AI contributors.
 - [Roadmap](ROADMAP.md): development priorities and planned work.
+- [Architecture audit](ARCHITECTURE_AUDIT.md): implementation inventory,
+  dependency findings and review criteria.
 - [Status](STATUS.md): inspected repository baseline and active checkpoints.
 - [Decision records](decisions/README.md): significant design decisions.
 - [Agent instructions](../AGENTS.md): concise entry point for coding agents.
