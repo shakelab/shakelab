@@ -3,7 +3,7 @@
 [ShakeLab documentation](README.md) › Architecture
 
 Updated: 2026-11-30. Sections 1–13 originate from development
-guidelines v2.12 (2026-11-18), reproduced without changes.
+guidelines v2.12 (2026-11-18), retained and clarified in this review.
 
 This document defines durable architectural and scientific principles.
 The normative conventions are in [CONVENTIONS.md](CONVENTIONS.md);
@@ -30,7 +30,8 @@ documentation and interfaces.
 
 ## Current structure and target boundaries
 
-The current distribution is a single Python package, with subpackages
+At the inspected baseline the distribution is a single Python package,
+with subpackages
 for signals, seismicity, groundmotion, site, hazard, exploration,
 engineering, graphics and libutils. The actual dependency graph is
 not yet audited. The target direction is a shared foundation of
@@ -44,6 +45,12 @@ packaging contract. See [ADR 0002](decisions/0002-modular-packaging.md).
 Do not introduce a new core package, move existing modules or extract
 applications until dependencies, resource ownership, API compatibility
 and installation tests have been assessed.
+
+This architecture is a target contract. Existing code may not yet
+conform. Record deviations as technical debt or explicitly approved
+exceptions; do not silently treat an implementation detail as a new
+architectural rule. A domain-specific exception must state its scope,
+scientific rationale and impact on interoperability.
 
 ## Contents
 
@@ -131,9 +138,11 @@ exists at the appropriate level.
 
 Avoid circular dependencies. When one appears, first check whether a
 responsibility sits at the wrong level. Local or dynamic imports are
-acceptable for genuinely optional or deferred dependencies (for
-example a convenience method on a primitive that delegates to a higher
-module), never to conceal a wrong structure.
+acceptable for genuinely optional dependencies or deferred loading,
+never to conceal a wrong structure. A lazy import does not reverse or
+remove a dependency. If a convenience operation needs a higher layer,
+place it in that layer or document and review an explicit architectural
+exception; the lower layer must remain independently usable.
 
 ### 4. One canonical implementation
 
@@ -322,7 +331,8 @@ measurable benefit.
 
 ### 13. Reproducibility
 
-Results must be reproducible. Stochastic methods (sampling,
+Deterministic calculations must be reproducible within justified
+numerical tolerances. Stochastic methods (sampling,
 simulations, Monte Carlo, random meshes) take an explicit seed,
 through a parameter named `seed` (an integer, `None` for a
 non-reproducible run, or a `numpy.random.Generator`), and never use
@@ -330,6 +340,11 @@ the global NumPy or Python random state
 ([conventions, Random numbers](CONVENTIONS.md#5-random-numbers-and-reproducibility)).
 Library code does not depend on wall-clock time, environment variables
 or the iteration order of unordered containers in ways that change
-scientific results.
+scientific results without explicit input. Capture the effective
+parameters, input and model identities, software version or commit,
+random seed or initial generator state where relevant, and numerical
+environment in reproducible workflows. A seed alone is not a guarantee
+of identical results across versions, platforms or changed algorithms.
+See [CONVENTIONS.md](CONVENTIONS.md) for the numerical conventions.
 
 ---

@@ -15,6 +15,10 @@ alongside infrastructure work on separately scoped branches.
   checkpoints for active work.
 - Preserve existing guidelines and links; review before integration.
 
+Exit: maintainer-reviewed documentation, no unresolved internal link
+errors in changed documents, clean documentation-only diff and passing
+required regression checks.
+
 ## 2. Architecture and dependency audit
 
 - Inventory imports, public interfaces, dependencies, resource files
@@ -23,6 +27,9 @@ alongside infrastructure work on separately scoped branches.
   time, geometry, units and domain abstractions without speculative moves.
 - Review historical branches individually; integrate location work
   against current APIs with tests. Do not merge old branches blindly.
+
+Exit: a reproducible dependency inventory, a reviewed target graph,
+identified compatibility risks and a prioritized remediation plan.
 
 ## 3. Scientific API consolidation (continuing)
 
@@ -39,6 +46,11 @@ alongside infrastructure work on separately scoped branches.
   reuse, scientific results, invented interfaces, redundant code and
   reproducibility; do not infer success from generated code alone.
 
+Exit per domain: documented supported APIs and limitations, justified
+scientific references and passing regression/integration checks.
+Consolidation is ongoing; packaging pilots need not wait for every
+domain, but their own dependency closure must be reviewed.
+
 ## 4. Modular packaging (after audit)
 
 Investigate independent Python distributions in a monorepo, retaining
@@ -48,6 +60,11 @@ installation, upgrade, uninstall, imports, resource loading, dependency
 isolation and compatibility before migration. Extract applications
 only where justified by their own lifecycle and boundaries.
 
+Exit per distribution: independent clean installation and resource
+access, compatible shared namespace, tested upgrade/uninstall behavior
+and full relevant integration tests. No release without a migration
+plan for existing users.
+
 ## 5. Optional agent integration (later)
 
 Evaluate validated declarative workflow configurations, machine-readable
@@ -56,3 +73,7 @@ adapters such as MCP only where use cases justify them. Keep the
 scientific core free of model/provider dependencies. Do not build
 a parallel AI-only API or prematurely standardize an entire workflow
 language.
+
+Exit per adapter: a demonstrated use case, schema validation, unchanged
+scientific results relative to the Python API, reproducible execution
+and explicit permissions for external effects.

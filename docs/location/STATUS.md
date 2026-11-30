@@ -4,7 +4,8 @@
 
 Updated: 2026-11-30.
 
-The remote branch a-develop contains one exclusive commit,
+At the inspected baseline, remote branch a-develop contains one
+exclusive commit,
 [f5e6e037](https://github.com/shakelab/shakelab/commit/f5e6e0377c36ec0831b65784a2d5d66bc1055838),
 adding earthquake location and travel-time tools, reference layered
 models, examples and tests under the location namespace. It is not

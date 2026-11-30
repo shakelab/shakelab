@@ -2,8 +2,8 @@
 
 [ShakeLab documentation](README.md) › Status
 
-Updated: 2026-11-30. This is the initial documentation checkpoint.
-It records the inspected remote baseline, not a new scientific validation.
+Updated: 2026-11-30. This records the inspected remote baseline and
+documentation review, not a new scientific validation.
 
 ## Inspected baseline
 
@@ -14,7 +14,9 @@ It records the inspected remote baseline, not a new scientific validation.
 | Remote develop and master | Both at the code baseline when inspected |
 | Package version at baseline | 0.0.2 (alpha) |
 | Documentation work | docs/development-infrastructure |
-| Tests in this increment | Not run; documentation-only changes |
+| Previous reviewed documentation commit | [cc9e63bd](https://github.com/shakelab/shakelab/commit/cc9e63bd0c10f7905e4060ae41bb0cecfc667398) |
+| CI on that commit | [10/10 jobs passed](https://github.com/shakelab/shakelab/actions/runs/46386880245), Linux/macOS, Python 3.10–3.14 |
+| Latest review increment | Documentation only; CI and local regression confirmation pending |
 
 Remote branch comparison against the baseline (2026-11-30):
 
@@ -34,8 +36,9 @@ other clones and unpushed modifications were not inspected.
   present in baseline; resume verification and WebUI work separately.
 - [Location](location/STATUS.md): recover and review the separate
   branch against current scientific and API contracts.
-- Documentation infrastructure: review this reorganization, check
-  references and agree on integration; then audit actual dependencies.
+- Documentation infrastructure: consistency review applied; inspect
+  the resulting diff, verify the local clone and CI, then agree on
+  integration. Next: audit actual dependencies.
 
 ## Evidence and checkpoint policy
 
@@ -46,6 +49,22 @@ and independently scientifically validated. Link to logs, references,
 issues and commits when available. Archive or remove superseded detail
 rather than accumulating an indefinite chronological transcript.
 Never treat a conversational report as independent verification.
+
+Use a compact structure for active domain checkpoints:
+
+- scope, branch and exact code revision (or explicitly unknown);
+- implemented behavior and known limitations;
+- verification evidence: command, platform, result, log or CI link,
+  and whether reported or independently inspected;
+- pending checks, blockers and next bounded action.
+
+A checkpoint is a dated observation. Refresh it after a meaningful
+increment; do not copy all commit history, complete test logs or open
+issue details. The top-level status links domain records rather than
+repeating them. In parallel work, keep changes scoped to the affected
+checkpoint and reconcile conflicting baselines before integration.
+When no active handover is needed, archive durable decisions in ADRs
+and use Git history for superseded checkpoints.
 
 The new packaging layout, maturity labels and AI adapters are planned
 or proposed, not implemented. See [ROADMAP.md](ROADMAP.md).

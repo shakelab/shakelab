@@ -10,6 +10,8 @@
 seismology. It is meant for seismologists, geophysicists and engineers
 working on the analysis of ground-motion data, ground-motion modelling,
 site response, seismic hazard and rapid seismic impact assessment.
+It provides reusable scientific components for both human-driven and
+AI-assisted workflows, through the same public Python APIs.
 
 > [!IMPORTANT]
 > ShakeLab is under active development and has not reached a stable
@@ -19,8 +21,9 @@ site response, seismic hazard and rapid seismic impact assessment.
 
 ## Contents
 
-The library is organised in subpackages, which can be used
-independently:
+The library is organised in domain subpackages, currently installed
+as a single distribution. Their actual dependency boundaries are under
+review:
 
 | Subpackage | Content |
 |---|---|

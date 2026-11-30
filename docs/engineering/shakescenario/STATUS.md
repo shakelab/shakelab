@@ -8,7 +8,8 @@ Updated: 2026-11-30.
 ## Remote baseline
 
 Code commit [991e7c51](https://github.com/shakelab/shakelab/commit/991e7c51372f8e978de0e4259e9ad1a9f6348c0a)
-is present in both develop and master. Recent commits add optional
+was present in both develop and master at inspection. Recent commits
+add optional
 ShakeMap/IMT attachment uploads, binary submit framing, client and
 CLI interfaces, documentation and tests; the final commit allows
 bounded server processing time after transfer.

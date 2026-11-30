@@ -2,7 +2,7 @@
 
 # ShakeLab conventions
 
-*Version 1.0, 14 November 2026*
+*Version 1.1, 30 November 2026*
 
 This document lists the scientific and technical conventions adopted
 across the ShakeLab library: how time, coordinates, units and numbers
@@ -13,7 +13,10 @@ The conventions are **normative**. A module that intentionally departs
 from one of them declares it in the "Conventions" section of its module
 docstring. Code that does not yet comply is considered technical debt
 and is being corrected; see the [development guidelines](DEVELOPMENT.md)
-for the principles behind these choices.
+and [architecture](ARCHITECTURE.md) for the principles behind these
+choices. The conventions describe the intended contracts, not proof
+that all existing implementations conform. Exceptions are explicit,
+scoped and reviewed, not inferred from legacy behavior.
 
 ## Contents
 
@@ -124,7 +127,8 @@ gal) happen only in I/O and presentation.
 Stochastic functions and configurations (sampling, simulations, Monte
 Carlo, random meshes) take a parameter named `seed`:
 
-- an integer makes the result reproducible;
+- an integer makes the random sequence reproducible for a fixed
+  generator, implementation, initial conditions and call sequence;
 - `None` (the default) uses a new generator with fresh entropy
   (`numpy.random.default_rng()`): the result is not reproducible;
 - functions may also accept a `numpy.random.Generator`, to continue
@@ -135,16 +139,23 @@ The global random states of NumPy (`numpy.random.seed`,
 configurations stored as files (JSON) the seed is an integer or
 `null`. Library code never depends on wall-clock time, environment
 variables or the iteration order of unordered containers in ways that
-change scientific results.
+change scientific results without explicit input. Reproduction across
+software versions, platforms and numerical backends is assessed using
+justified tolerances, not assumed bitwise equality. When an existing
+`Generator` is supplied, record its initial state (or reproducible
+construction) if the run must be reproduced. A `None` seed does not by
+itself provide a reproducible run.
 
 ## 6. Supported versions
 
 | Item | Requirement |
 |---|---|
-| Python | >= 3.10 (tested on 3.10 to 3.14) |
+| Python | >= 3.10 (CI matrix: 3.10 to 3.14 on Linux and macOS) |
 | NumPy | >= 1.24, compatible with NumPy 2.x |
 | SciPy | >= 1.10 |
 | Optional extras | `plot` (matplotlib >= 3.7, for the figures), `webui` (Flask), `dev` (pytest); `all` installs every run-time extra, including the wxPython GUI dependency |
 
-`pyproject.toml` is the single source of the version requirements and
-of the package version (`shakelab.__version__`).
+`pyproject.toml` is the single source of declared dependency requirements
+and of the package version (`shakelab.__version__`). The CI workflow
+specifies the tested platform/version matrix; a declared requirement is
+not evidence of successful testing on every compatible environment.
