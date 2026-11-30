@@ -85,3 +85,50 @@ test("invalid geometry is rejected", () => {
     f.values["scenario-source-geometry"] = "automatic";
     assert.match(f.validate(), /geometry/);
 });
+
+
+test("model capability distinguishes scaled and unscaled finite geometry", () => {
+    const f = fixture();
+    const message = (provider, geometry) => vm.runInContext(
+        "getSourceConfiguration(" + JSON.stringify({ providers: [provider] }) +
+        ", " + JSON.stringify(geometry) + ")", f.ctx
+    );
+    const provider = {
+        id: "gmpe", backend: "gmpe", source_geometry: "finite",
+        source_scaling: { model: "WellsCoppersmith1994", style: "auto",
+            epsilon: 0 }, source_parameters: { aspect_ratio: 2 }
+    };
+    assert.match(message(provider, ""), /automatic construction/);
+    assert.match(message(provider, ""), /WellsCoppersmith1994/);
+    assert.doesNotMatch(message(provider, "point"), /automatic construction/);
+    assert.match(message({ ...provider, source_scaling: null }, "finite"),
+        /scaling not configured/);
+    assert.match(message({ id: "imt", backend: "imt" }, "finite"),
+        /No GMPE provider/);
+});
+
+test("expert rectangle supplies derived area and aspect ratio", () => {
+    const f = fixture();
+    f.values["scenario-source-length"] = "20";
+    f.values["scenario-source-width"] = "8";
+    assert.deepEqual(f.read().source_parameters,
+        { length: 20, width: 8, aspect_ratio: 2.5, area: 160 });
+    f.values["scenario-source-aspect_ratio"] = "3";
+    assert.equal(f.read().source_parameters.aspect_ratio, 3);
+});
+
+
+test("provider defaults are not misrepresented as a guaranteed scaling result",
+    () => {
+        const f = fixture();
+        const value = vm.runInContext(
+            'getSourceConfiguration({providers: [{id:"gmpe", backend:"gmpe",' +
+            'source_geometry:"finite",source_scaling:{model:"test",style:"all",' +
+            'epsilon:0},source_parameters:{area:100}}]}, "")', f.ctx
+        );
+        assert.match(value, /explicit model size may bypass scaling/);
+        assert.match(vm.runInContext(
+            'getSourceConfiguration(undefined, "finite")', f.ctx
+        ), /not verified/);
+    }
+);

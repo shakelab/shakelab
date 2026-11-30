@@ -440,6 +440,47 @@ def model_paths(model_root: Path, model_id: str) -> dict[str, Any]:
     return _manifest_model_paths(model_dir)
 
 
+def describe_model(model_root: Path, model_id: str) -> dict[str, Any]:
+    """Describe configured provider capabilities without loading exposure.
+
+    This is configuration metadata, not a guarantee of runtime coverage
+    or successful rupture resolution for a particular event.
+    """
+    from shakelab.engineering.gmdata.associator import GroundMotionModel
+    from shakelab.groundmotion.providers import (
+        resolve_provider_geometry,
+        validate_source_scaling,
+    )
+
+    paths = model_paths(model_root, model_id)
+    ground_motion = GroundMotionModel.from_json(
+        paths["ground_motion_path"], validate=True,
+    )
+    providers = []
+    for provider in ground_motion.providers:
+        item = {
+            "id": provider.id,
+            "backend": provider.provider,
+            "default": provider.default,
+        }
+        if provider.provider == "gmpe":
+            config = provider.config
+            item.update({
+                "source_geometry": resolve_provider_geometry(
+                    config.get("source_geometry"),
+                    config.get("point_source_distances"),
+                ),
+                "source_scaling": validate_source_scaling(
+                    config.get("source_scaling"),
+                ),
+                "source_parameters": dict(
+                    config.get("source_parameters") or {},
+                ),
+            })
+        providers.append(item)
+    return {"model_id": model_id, "providers": providers}
+
+
 def load_model(model_root: Path, model_id: str) -> ScenarioModel:
     """
     Load all scientific model components for a given model_id.

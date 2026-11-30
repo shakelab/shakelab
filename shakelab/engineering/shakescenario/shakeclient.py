@@ -170,10 +170,14 @@ class ShakeScenarioClient:
             req_id=self._req_id(),
         )
 
-    def models_list(self) -> dict[str, Any]:
+    def models_list(
+        self, *, include_capabilities: bool = False,
+    ) -> dict[str, Any]:
+        """List models; optionally include provider configuration metadata."""
         return self._client.request(
             "models.list",
-            payload={},
+            payload={"include_capabilities": True}
+            if include_capabilities else {},
             req_id=self._req_id(),
         )
 

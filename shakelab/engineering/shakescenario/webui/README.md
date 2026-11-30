@@ -97,3 +97,37 @@ and provider-specific required inputs remain server responsibilities.
 The archive detail exposes submitted overrides, not resolved rupture
 parameters. HTTP 503 on a lost submission connection means acceptance
 is not confirmed; inspect the archive before retrying.
+
+### Automatic finite sources (2d bis)
+
+Configure each regional GMPE provider with source_geometry finite and
+source_scaling, plus an appropriate shape constraint, e.g. aspect_ratio.
+The following is an illustrative provider config fragment, not a
+calibrated NEI configuration:
+
+```json
+{
+  "source_geometry": "finite",
+  "source_scaling": {
+    "model": "WellsCoppersmith1994", "style": "auto",
+    "strict": false, "epsilon": 0.0
+  },
+  "source_parameters": {
+    "aspect_ratio": 2.0,
+    "upper_seismogenic_depth": 0.0,
+    "lower_seismogenic_depth": 15.0
+  }
+}
+```
+
+Strike and dip must be supplied by the model or event; some scaling
+styles also require rake. Remove legacy point_source_distances and any
+fixed dimensions if the desired default is magnitude-based size.
+Model default inherits the configured geometry. Selecting finite on an
+unscaled provider still requests explicit geometry; no implicit law is
+introduced. The form shows provider-specific settings from the server.
+For both explicit length and width, the form sends their product and
+ratio as explicit overrides unless entered separately. Other inherited
+constraints are not removed. Completed-run details summarize distinct
+resolved sources from source_trace.json, including the relation actually
+used. Configuration metadata is not a guarantee of runtime validity.

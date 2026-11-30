@@ -68,6 +68,7 @@ from shakelab.engineering.shakescenario.models import (
     JobStatus,
     ServerConfig,
     ServerInfo,
+    describe_model,
     load_model,
     load_server_config,
     model_paths,
@@ -396,7 +397,7 @@ class ShakeScenarioServer:
             return self._op_list(payload)
 
         if op == "models.list":
-            return self._op_models_list()
+            return self._op_models_list(payload)
 
         if op == "get":
             return self._op_get(payload)
@@ -589,9 +590,27 @@ class ShakeScenarioServer:
         )
         return {"jobs": rows}
 
-    def _op_models_list(self) -> dict[str, Any]:
-        mids = list_models(self._config.paths.model_root)
-        return {"model_ids": mids}
+    def _op_models_list(
+        self, payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        root = self._config.paths.model_root
+        mids = list_models(root)
+        result = {"model_ids": mids}
+        include = (payload or {}).get("include_capabilities", False)
+        if not isinstance(include, bool):
+            raise ValueError("include_capabilities must be boolean.")
+        if include:
+            capabilities = {}
+            for model_id in mids:
+                try:
+                    capabilities[model_id] = describe_model(root, model_id)
+                except (ValueError, TypeError, OSError, OverflowError):
+                    capabilities[model_id] = {
+                        "model_id": model_id,
+                        "error": "Provider configuration unavailable.",
+                    }
+            result["capabilities"] = capabilities
+        return result
 
     def _op_get(self, payload: dict[str, Any]) -> dict[str, Any]:
         job_id = payload.get("job_id")

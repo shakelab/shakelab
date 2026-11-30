@@ -763,3 +763,24 @@ ShakeScenario follows a few deliberate architectural rules:
 This separation allows the same engineering functionality to be used
 directly as a Python library, through the ShakeScenario service, or
 through the WebUI.
+
+
+### Model capability discovery and operational finite sources
+
+The existing models.list TCP operation accepts the optional boolean
+include_capabilities. The canonical Python method
+`models_list(include_capabilities=True)` returns the unchanged model_ids
+list plus a capabilities mapping keyed by model ID. Entries describe
+configured provider backends and GMPE geometry, scaling and defaults;
+individual unreadable provider configurations are marked unavailable.
+The ordinary CLI listing remains unchanged. This metadata does not
+validate exposure coverage or guarantee a particular event can resolve.
+
+For rapid impact scenarios using finite sources, configure the regional
+GMPE provider with source_geometry finite, a suitable source_scaling
+relation and shape/seismogenic constraints. The model default then
+constructs finite ruptures automatically when required inputs are
+available. Do not retain incompatible fixed dimensions or the legacy
+point_source_distances flag. The core retains opt-in scaling for other
+applications. The actual scaling used and resolved geometry are recorded
+in source_trace.json and summarized by the WebUI in completed-run details.

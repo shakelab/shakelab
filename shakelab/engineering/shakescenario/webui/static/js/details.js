@@ -96,6 +96,25 @@ function renderDetails(run) {
 
     const event = run.event || {};
 
+    const resolved = (run.resolved_sources || []).map((source) => {
+        const rupture = source.rupture;
+        const scaling = source.scaling;
+        const quantity = (value, units) => Number.isFinite(value)
+            ? `${value.toFixed(2)} ${units}` : "not available";
+        const size = rupture ? [
+            `L = ${quantity(rupture.length_km, "km")}`,
+            `W = ${quantity(rupture.width_km, "km")}`,
+            `Ztor = ${quantity(rupture.ztor_km, "km")}`,
+            `A = ${quantity(rupture.area_km2, "km²")}`
+        ].join("; ") : "No finite rupture";
+        const law = scaling?.used_model
+            ? `Scaling: ${scaling.used_model} (${scaling.used_style})` +
+                (scaling.estimate?.extrapolated ? " [extrapolated]" : "")
+            : "Scaling not used";
+        return `${source.provider_id}: ${source.source_geometry}; ` +
+            `${size}; ${law}`;
+    });
+
     const html = [
         detailRow("Scenario ID", run.job_id),
         detailRow("Model", run.model_id),
@@ -110,6 +129,10 @@ function renderDetails(run) {
         detailRow("Source overrides", Object.entries(
             event.source_parameters || {}
         ).map(([name, value]) => `${name} = ${value}`).join("; ")),
+        ...resolved.map(value => detailRow("Resolved source", value)),
+        ...(run.source_trace_error ? [
+            detailRow("Source trace", run.source_trace_error)
+        ] : []),
         detailRow("Status", run.status),
         detailRow("Status source", {
             server: "Calculation server",

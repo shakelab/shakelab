@@ -206,7 +206,19 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
         run = repository.read_run(
             job_id, job=job, server_available=registry_available,
         )
-        return jsonify(run.to_dict())
+        detail = run.to_dict()
+        if run.status == "completed" and run.has_run_directory:
+            try:
+                summary = repository.read_source_summary(job_id)
+                if summary is not None:
+                    detail["resolved_sources"] = summary
+            except ArtifactError:
+                current_app.logger.warning(
+                    "Unable to read source trace for %s", job_id,
+                    exc_info=True,
+                )
+                detail["source_trace_error"] = "Source trace unavailable."
+        return jsonify(detail)
 
     @api.delete("/runs/<job_id>")
     def delete_run(job_id: str):

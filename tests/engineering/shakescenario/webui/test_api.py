@@ -864,3 +864,136 @@ def test_fractional_utc_and_signed_depth(client, scenario_form, monkeypatch):
     assert response.status_code == 202
     assert calls[-1]["depth_km"] == -0.5
     assert calls[-1]["origin_time"] == "2026-01-01T11:00:00.100000Z"
+
+
+def test_model_capabilities_through_tcp(client, tcp_server, tmp_path,
+                                        monkeypatch):
+    from shakelab.engineering.shakescenario import models
+
+    config = {
+        "type": "ShakeLabGroundMotion", "schema_version": "1.0.0",
+        "providers": [{
+            "id": "gmpe", "provider": "gmpe", "default": True,
+            "config": {
+                "gmpe_name": "ChiouYoungs2014",
+                "source_geometry": "finite",
+                "source_scaling": {"model": "WellsCoppersmith1994"},
+                "source_parameters": {"aspect_ratio": 2},
+            },
+        }],
+    }
+    path = tmp_path / "groundmotion.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    tcp_server._config = SimpleNamespace(
+        paths=SimpleNamespace(model_root=tmp_path),
+    )
+    monkeypatch.setattr(shakeserver, "list_models",
+                        lambda root: ["test", "broken"])
+
+    def model_paths(root, model_id):
+        if model_id == "broken":
+            raise ValueError("bad model")
+        return {"ground_motion_path": path}
+
+    monkeypatch.setattr(models, "model_paths", model_paths)
+    direct = ShakeScenarioClient("127.0.0.1", 6000)
+    assert direct.models_list() == {"model_ids": ["test", "broken"]}
+    response = client.get("/api/v1/models")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["model_ids"] == ["test", "broken"]
+    p = data["capabilities"]["test"]["providers"][0]
+    assert p["source_geometry"] == "finite"
+    assert p["source_scaling"]["model"] == "WellsCoppersmith1994"
+    assert p["source_scaling"]["style"] == "auto"
+    assert p["source_parameters"] == {"aspect_ratio": 2}
+    assert "error" in data["capabilities"]["broken"]
+
+
+def test_resolved_source_summary(client, tmp_path):
+    _make_run(tmp_path, "job_000001", {"status": "completed"})
+    folder = tmp_path / "runs" / "job_000001" / "results"
+    folder.mkdir()
+    record = {
+        "source_geometry": "finite",
+        "rupture": {"length_km": 20, "width_km": 10, "area_km2": 200,
+                    "ztor_km": 2},
+        "scaling": {"used_model": "WellsCoppersmith1994",
+                    "used_style": "reverse"},
+        "builder_origins": {"area": "scaling"},
+    }
+    trace = {
+        "type": "ShakeScenarioSourceTrace", "providers": {
+            "gmpe": {"evaluations": [
+                dict(record, imt="PGA"), dict(record, imt="SA(1.0)"),
+                dict(record, rupture=dict(record["rupture"], length_km=21)),
+            ]},
+        },
+    }
+    path = folder / "source_trace.json"
+    path.write_text(json.dumps(trace), encoding="utf-8")
+    detail = client.get("/api/v1/runs/job_000001").get_json()
+    resolved = detail["resolved_sources"]
+    assert len(resolved) == 2
+    assert resolved[0]["evaluation_count"] == 2
+    assert resolved[0]["rupture"]["length_km"] == 20
+    assert resolved[0]["scaling"]["used_model"] == "WellsCoppersmith1994"
+    assert "resolved_sources" not in client.get(
+        "/api/v1/runs"
+    ).get_json()["runs"][0]
+    path.write_text("{", encoding="utf-8")
+    detail = client.get("/api/v1/runs/job_000001").get_json()
+    assert detail["status"] == "completed"
+    assert "source_trace_error" in detail
+
+
+@pytest.mark.parametrize("expert", [False, True])
+def test_model_default_resolves_scaled_or_explicit_source(
+    client, tcp_server, tmp_path, monkeypatch, expert,
+):
+    from shakelab.groundmotion.providers import GroundMotionProvider
+
+    tcp_server._config = SimpleNamespace(
+        defaults=SimpleNamespace(model_id="test", impact_config={}),
+        paths=SimpleNamespace(model_root=tmp_path / "models"),
+    )
+    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    monkeypatch.setattr(
+        tcp_server._executor, "submit", lambda *args: None,
+    )
+    form = {
+        "model_id": "test", "magnitude": 6.2, "longitude": 13,
+        "latitude": 46, "depth": 7,
+        "source_parameters": {"strike": 120, "dip": 35, "rake": 90},
+    }
+    if expert:
+        # The WebUI supplies the consistent area and ratio with L and W.
+        form["source_parameters"].update({
+            "length": 20, "width": 8, "area": 160, "aspect_ratio": 2.5,
+        })
+    response = client.post("/api/v1/scenarios", json=form)
+    assert response.status_code == 202
+    job_id = response.get_json()["job_id"]
+    request = tcp_server._db.get_job(job_id)["params"]
+    data = request["scenario"]["event"]
+    assert "source_geometry" not in data
+    event = shakeserver._build_scenario_event(data)
+    provider = GroundMotionProvider.gmpe(
+        "AbrahamsonEtAl2014",
+        config={
+            "source_geometry": "finite",
+            "source_scaling": {"model": "WellsCoppersmith1994"},
+            "source_parameters": {
+                "aspect_ratio": 2, "lower_seismogenic_depth": 15,
+            },
+        },
+    )
+    source = provider.resolve_source(event)
+    assert source.geometry == "finite"
+    if expert:
+        assert source.rupture.length == pytest.approx(20)
+        assert source.rupture.width == pytest.approx(8)
+        assert source.build_result.scaling_estimate is None
+    else:
+        assert source.build_result.scaling_model == "WellsCoppersmith1994"
+        assert source.build_result.parameter_origins["area"] == "scaling"

@@ -33,7 +33,7 @@ class Client:
 
     def list_models(self) -> dict[str, Any]:
         """Return the registered exposure models."""
-        return self._client.models_list()
+        return self._client.models_list(include_capabilities=True)
 
     def list_jobs(self) -> dict[int, dict[str, Any]]:
         """Fetch all job records using the existing paginated TCP API."""

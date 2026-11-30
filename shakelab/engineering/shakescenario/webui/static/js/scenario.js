@@ -27,6 +27,57 @@ function getScenarioModelIds(payload) {
     return [];
 }
 
+let scenarioCapabilities = {};
+
+function getSourceConfiguration(capability, geometry) {
+    if (!capability || !Array.isArray(capability.providers)) {
+        return "Provider settings not verified. Check the model configuration.";
+    }
+    const providers = capability.providers.filter(p => p.backend === "gmpe");
+    if (!providers.length) {
+        return "No GMPE provider configured. Source geometry overrides " +
+            "do not construct a rupture for imported ground-motion products.";
+    }
+    return providers.map((provider) => {
+        const mode = geometry || provider.source_geometry;
+        const params = provider.source_parameters || {};
+        const defaults = Object.entries(params).map(([key, value]) =>
+            `${key} = ${value}`).join(", ");
+        let message = `${provider.id}: ${mode}`;
+        if (mode === "finite") {
+            if (provider.source_scaling) {
+                const scaling = provider.source_scaling;
+                message += ` – automatic construction configured (${scaling.model}, ` +
+                    `style: ${scaling.style}, epsilon: ${scaling.epsilon})`;
+                if (Object.hasOwn(params, "area") ||
+                        (Object.hasOwn(params, "length") &&
+                         Object.hasOwn(params, "width"))) {
+                    message += "; explicit model size may bypass scaling";
+                }
+                if (!["length", "width", "aspect_ratio"].some(
+                    key => Object.hasOwn(params, key)
+                )) {
+                    message += "; shape constraint may be required";
+                }
+            } else {
+                message += " – explicit geometry; scaling not configured";
+            }
+        }
+        return message + (defaults ? `. Model defaults: ${defaults}.` : ".");
+    }).join("\n");
+}
+
+function updateSourceConfiguration() {
+    const model = document.getElementById("scenario-model");
+    const geometry = document.getElementById("scenario-source-geometry");
+    const info = document.getElementById("scenario-source-info");
+    if (model && geometry && info) {
+        info.textContent = getSourceConfiguration(
+            scenarioCapabilities[model.value], geometry.value
+        );
+    }
+}
+
 function setScenarioMessage(text, cssClass = "") {
     const message = document.getElementById("new-scenario-message");
 
@@ -45,13 +96,16 @@ async function populateScenarioModels() {
         return;
     }
 
+    scenarioCapabilities = {};
     selector.innerHTML = `
         <option value="">Loading models...</option>
     `;
+    updateSourceConfiguration();
 
     try {
         const payload = await getModels();
         const modelIds = getScenarioModelIds(payload);
+        scenarioCapabilities = payload?.capabilities || {};
 
         if (modelIds.length === 0) {
             selector.innerHTML = `
@@ -67,6 +121,7 @@ async function populateScenarioModels() {
             option.textContent = modelId;
             selector.appendChild(option);
         }
+        updateSourceConfiguration();
 
     } catch (error) {
         selector.innerHTML = `
@@ -146,6 +201,16 @@ function readScenarioForm() {
         const input = number("scenario-source-" + name);
         if (input !== null) {
             parameters[name] = input;
+        }
+    }
+    // A fully specified expert rectangle supersedes inherited size/shape.
+    // Other model constraints (e.g. depth bounds) remain in force.
+    if (parameters.length > 0 && parameters.width > 0) {
+        if (!Object.hasOwn(parameters, "aspect_ratio")) {
+            parameters.aspect_ratio = parameters.length / parameters.width;
+        }
+        if (!Object.hasOwn(parameters, "area")) {
+            parameters.area = parameters.length * parameters.width;
         }
     }
     if (Object.keys(parameters).length) {
@@ -269,6 +334,12 @@ function bindNewScenarioDialog() {
     if (form) {
         form.addEventListener("submit", handleScenarioSubmit);
     }
+    ["scenario-model", "scenario-source-geometry"].forEach((id) => {
+        const control = document.getElementById(id);
+        if (control) {
+            control.addEventListener("change", updateSourceConfiguration);
+        }
+    });
 
     if (modal) {
         modal.addEventListener("click", (event) => {

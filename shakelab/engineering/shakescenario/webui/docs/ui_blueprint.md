@@ -1193,3 +1193,16 @@ fractions and seismogenic bounds provide optional numeric overrides.
 Provider defaults and scaling remain server-owned; no dimensions or
 angles are invented by the browser. The REST endpoint rejects malformed
 inputs with structured field diagnostics before contacting the service.
+
+
+### Automatic finite sources (2d bis)
+
+Model metadata is requested through models.list with include_capabilities
+and includes provider-specific geometry, scaling and source defaults.
+The unchanged model_ids list remains available to older clients. The
+form shows the selected provider settings and identifies unconfigured
+scaling instead of claiming automatic construction. Advanced dimensions
+remain collapsed. When both dimensions are entered, the form derives
+area and aspect ratio unless supplied separately. Completed-run detail
+summarizes distinct resolved sources from the archived trace; no
+scientific geometry is reconstructed by the browser.

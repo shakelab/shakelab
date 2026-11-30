@@ -44,7 +44,7 @@ async function getServer() {
 }
 
 async function getModels() {
-    return requestJson(`${API_BASE}/models`);
+    return requestJson(`${API_BASE}/models`, { cache: "no-store" });
 }
 
 async function submitScenario(data) {

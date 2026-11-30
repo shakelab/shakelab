@@ -222,6 +222,60 @@ class ScenarioRepository:
             has_run_directory=has_directory,
         )
 
+    def read_source_summary(self, job_id: str) -> list[JsonDict] | None:
+        """Summarize distinct resolved source snapshots from the trace.
+
+        Repeated IMT/site evaluations with the same source are grouped.
+        Legacy runs need not contain a source trace.
+        """
+        run_dir = self._require_run_dir(job_id)
+        path = self._artifact_path(job_id, "source_trace")
+        if not path.exists():
+            return None
+        trace = self._read_json(path)
+        if (
+            not isinstance(trace, dict)
+            or trace.get("type") != "ShakeScenarioSourceTrace"
+            or not isinstance(trace.get("providers"), dict)
+        ):
+            raise invalid_artifact()
+        summaries = []
+        for provider_id, provider in trace["providers"].items():
+            if not isinstance(provider, dict):
+                raise invalid_artifact()
+            evaluations = provider.get("evaluations")
+            if not isinstance(evaluations, list):
+                raise invalid_artifact()
+            groups = {}
+            for record in evaluations:
+                if not isinstance(record, dict):
+                    raise invalid_artifact()
+                rupture = record.get("rupture")
+                scaling = record.get("scaling")
+                if rupture is not None and not isinstance(rupture, dict):
+                    raise invalid_artifact()
+                if scaling is not None and not isinstance(scaling, dict):
+                    raise invalid_artifact()
+                item = {
+                    "provider_id": provider_id,
+                    "source_geometry": record.get("source_geometry"),
+                    "rupture": None if rupture is None else {
+                        key: rupture.get(key) for key in (
+                            "strike", "dip", "length_km", "width_km",
+                            "area_km2", "ztor_km", "along_fraction",
+                            "down_fraction",
+                        )
+                    },
+                    "scaling": scaling,
+                    "builder_origins": record.get("builder_origins"),
+                }
+                key = json.dumps(item, sort_keys=True, allow_nan=False)
+                if key not in groups:
+                    groups[key] = dict(item, evaluation_count=0)
+                groups[key]["evaluation_count"] += 1
+            summaries.extend(groups.values())
+        return summaries
+
     def list_models(self) -> list[JsonDict]:
         """Return available input models."""
         models_dir = self.config.models_dir

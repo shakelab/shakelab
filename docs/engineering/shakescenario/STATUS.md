@@ -182,3 +182,19 @@ Verification: static review; new Python and Node tests and manual browser
 inspection pending. No scientific core or TCP protocol changes. Next:
 2e–2f, product upload and submission feedback (including duplicate-submit
 protection). Full frontend escaping and real-model checks remain open.
+
+Verification update: the maintainer confirmed tests passed on
+`17fa0983` and approved the initial visual form layout.
+
+## Completion increment 2d bis: automatic finite source workflow
+
+Model-level finite geometry with configured scaling is the preferred
+operational setup; no global scientific defaults were introduced.
+The opt-in models.list capability metadata describes each provider
+without loading exposure, and the WebUI distinguishes automatic from
+explicit geometry. The model selector precedes source settings.
+Explicit expert length and width derive area and ratio when omitted;
+other inherited constraints remain active. Completed-run detail groups
+resolved source snapshots from the existing trace. Configuration
+recipe documented; actual NEI configuration is external and unchanged.
+Static review only; Python/Node/browser tests pending. Next: 2e–2f.

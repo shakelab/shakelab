@@ -246,6 +246,23 @@
                 </label>
 
                 <div class="scenario-form-section">
+                    <h3>Scenario</h3>
+                </div>
+
+                <label>
+                    Model
+                    <select id="scenario-model" required>
+                        <option value="">Loading models...</option>
+                    </select>
+                </label>
+
+                <label>
+                    Label
+                    <input id="scenario-tag" type="text"
+                           placeholder="Optional scenario label">
+                </label>
+
+                <div class="scenario-form-section">
                     <h3>Source configuration</h3>
                     <p class="form-help">
                         Blank fields do not override model settings.
@@ -258,9 +275,9 @@
                     Source geometry
                     <select id="scenario-source-geometry">
                         <option value="">Model default</option>
-                        <option value="native">Native distances</option>
                         <option value="point">Point-source approximation</option>
                         <option value="finite">Finite rectangular rupture</option>
+                        <option value="native">Native distances (expert)</option>
                     </select>
                 </label>
 
@@ -280,12 +297,17 @@
                            min="-180" max="180" step="any">
                 </label>
 
+                <p id="scenario-source-info" class="source-info"
+                   aria-live="polite"></p>
+
                 <details class="source-advanced">
                     <summary>Advanced rupture parameters</summary>
                     <p class="form-help">
-                        Optional overrides; automatic scaling is available
-                        only if configured in the model. Fractions refer
-                        to hypocentre position on the rupture plane.
+                        Normally leave these fields blank. If both length
+                        and width are supplied, area and aspect ratio are
+                        calculated from them unless explicitly overridden.
+                        Other model constraints remain active. Fractions
+                        refer to hypocentre position on the rupture plane.
                     </p>
                     <div class="source-advanced-grid">
                         <label>
@@ -335,25 +357,6 @@
                         </label>
                     </div>
                 </details>
-
-                <div class="scenario-form-section">
-                    <h3>Scenario</h3>
-                </div>
-
-                <label>
-                    Model
-                    <select id="scenario-model" required>
-                        <option value="">Loading models...</option>
-                    </select>
-                </label>
-
-                <label>
-                    Label
-                    <input
-                        id="scenario-tag"
-                        type="text"
-                        placeholder="Optional scenario label">
-                </label>
 
                 <div id="new-scenario-message" class="form-message"></div>
 
