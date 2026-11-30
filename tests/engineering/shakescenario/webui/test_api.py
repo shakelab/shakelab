@@ -625,3 +625,104 @@ def test_valid_nonempty_impact_and_point_fallback(client, tmp_path):
     features = client.get(base + "/layer/damage").get_json()["features"]
     assert features[0]["geometry"]["coordinates"] == [13.0, 46.0]
     assert features[0]["properties"]["damage_d4_d5"] == 5
+
+
+@pytest.mark.parametrize("depth", [0.0, 8.5, 15.0])
+def test_webui_submit_delegates_to_canonical_client(
+    client, monkeypatch, depth,
+):
+    """The REST adapter delegates, including the depth unit contract."""
+    calls = []
+
+    def submit(self, **kwargs):
+        calls.append(kwargs)
+        return {"job_id": 42, "status": "queued"}
+
+    monkeypatch.setattr(ShakeScenarioClient, "submit_scenario", submit)
+    form = {
+        "tag": "Test scenario",
+        "model_id": "test",
+        "origin_time": "2026-01-01T12:00:00Z",
+        "magnitude": 5.2,
+        "longitude": 13.1,
+        "latitude": 46.2,
+        "depth": depth,
+    }
+    response = client.post("/api/v1/scenarios", json=form)
+    assert response.status_code == 202
+    assert response.get_json() == {"job_id": 42, "status": "queued"}
+    expected = dict(form)
+    expected["depth_km"] = expected.pop("depth")
+    assert calls == [expected]
+
+
+@pytest.mark.parametrize("depth", [0.0, 8.5, "12.5"])
+def test_webui_and_python_submit_persist_equivalent_requests(
+    client, tcp_server, tmp_path, monkeypatch, depth,
+):
+    """Exercise Flask, canonical client, TCP, SQLite and run storage."""
+    tcp_server._config = SimpleNamespace(
+        defaults=SimpleNamespace(model_id="test", impact_config={}),
+        paths=SimpleNamespace(model_root=tmp_path / "models"),
+    )
+    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    monkeypatch.setattr(
+        tcp_server._executor, "submit", lambda *args: None,
+    )
+    form = {
+        "tag": "Test scenario",
+        "model_id": "test",
+        "origin_time": "2026-01-01T12:00:00Z",
+        "magnitude": 5.2,
+        "longitude": 13.1,
+        "latitude": 46.2,
+        "depth": depth,
+    }
+    response = client.post("/api/v1/scenarios", json=form)
+    assert response.status_code == 202
+    web_id = response.get_json()["job_id"]
+
+    kwargs = dict(form)
+    kwargs["depth_km"] = kwargs.pop("depth")
+    direct = ShakeScenarioClient("127.0.0.1", 6000).submit_scenario(
+        **kwargs,
+    )
+    direct_id = direct["job_id"]
+    assert direct_id != web_id
+    web_job = tcp_server._db.get_job(web_id)
+    direct_job = tcp_server._db.get_job(direct_id)
+    assert web_job["params"] == direct_job["params"]
+    assert web_job["status"] == direct_job["status"] == "queued"
+    event = web_job["params"]["scenario"]["event"]
+    assert event["hypocentre"]["elevation"] == -1000.0 * float(depth)
+    assert event["hypocentre"]["longitude"] == 13.1
+    assert event["hypocentre"]["latitude"] == 46.2
+    assert event["magnitude"] == 5.2
+    assert event["origin_time"] == form["origin_time"]
+    assert web_job["tag"] == form["tag"]
+    for job_id in (web_id, direct_id):
+        request = tcp_server._job_dir(job_id) / "request.json"
+        assert json.loads(request.read_text(encoding="utf-8")) == (
+            web_job["params"]
+        )
+
+
+def test_webui_submit_missing_field_preserves_http_contract(
+    client, monkeypatch,
+):
+    def unexpected(*args, **kwargs):
+        pytest.fail("Incomplete request reached the canonical client.")
+
+    monkeypatch.setattr(
+        ShakeScenarioClient, "submit_scenario", unexpected,
+    )
+    response = client.post("/api/v1/scenarios", json={
+        "tag": "Test scenario",
+        "model_id": "test",
+        "origin_time": "2026-01-01T12:00:00Z",
+        "magnitude": 5.2,
+        "longitude": 13.1,
+        "latitude": 46.2,
+    })
+    assert response.status_code == 400
+    assert response.get_json()["missing"] == ["depth"]

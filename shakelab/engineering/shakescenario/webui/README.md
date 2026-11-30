@@ -68,3 +68,13 @@ valid for existing runs. An empty assets list is valid only when
 explicitly present in a result. Historical JSON asset lists remain
 supported. The path checks assume trusted local filesystem writers;
 they do not prevent races with hostile local filesystem modification.
+
+## Scenario submission
+
+The existing JSON POST /api/v1/scenarios accepts the flat form fields
+`tag`, `model_id`, `origin_time`, `magnitude`, `longitude`,
+`latitude` and `depth` (kilometres, positive down). The WebUI adapter
+maps `depth` to `depth_km` and delegates request construction and unit
+conversion to `ShakeScenarioClient.submit_scenario()`. The existing
+HTTP request and response contracts remain unchanged. Advanced source
+parameters and product uploads are separate completion increments.

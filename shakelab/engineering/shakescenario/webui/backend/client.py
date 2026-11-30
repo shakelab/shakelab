@@ -84,24 +84,12 @@ class Client:
         depth
             Hypocentral depth in kilometres.
         """
-        payload: dict[str, Any] = {
-            "models": {
-                "model_id": model_id,
-            },
-            "scenario": {
-                "event": {
-                    "origin_time": origin_time,
-                    "magnitude": float(magnitude),
-                    "hypocentre": {
-                        "longitude": float(longitude),
-                        "latitude": float(latitude),
-                        "elevation": -1000.0 * float(depth),
-                    },
-                },
-            },
-        }
-
-        if tag:
-            payload["tag"] = tag
-
-        return self._client.submit(payload)
+        return self._client.submit_scenario(
+            tag=tag if tag else None,
+            model_id=model_id,
+            origin_time=origin_time,
+            magnitude=magnitude,
+            longitude=longitude,
+            latitude=latitude,
+            depth_km=depth,
+        )

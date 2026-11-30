@@ -1170,3 +1170,13 @@ and empty layer inventories are valid for existing run directories. An
 explicitly empty result is not equivalent to a missing result. These are
 filesystem boundary and basic structural checks, not complete scientific
 schema validation or protection against hostile local filesystem races.
+
+
+### Canonical scenario submission (completion increment 2a)
+
+The implemented submission endpoint is POST /api/v1/scenarios.
+The REST form uses a flat request, including depth in kilometres
+(positive down). The WebUI adapter calls the canonical Python client
+method submit_scenario(), rather than assembling its own nested TCP
+payload. The client owns the depth-to-elevation conversion. This
+increment preserves the current form and HTTP contract.

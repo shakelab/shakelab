@@ -142,3 +142,23 @@ Tests and browser verification remain pending. Path validation is not
 race-proof against hostile local filesystem writers. Scientific schema
 validation, HTML escaping, crash recovery and refresh remain separate
 work. Next: verify this checkpoint and proceed to submission.
+
+Verification update: the maintainer confirmed all checks passed on
+`a83649a6` (including the application regression and Node tests as
+requested; exact Python counts and logs not supplied). Increment 1
+is locally regression-verified. Browser and deployment checks remain.
+
+## Completion increment 2a: canonical scenario submission
+
+Base: `a83649a6`. The WebUI adapter delegates to the existing
+ShakeScenarioClient.submit_scenario() method, removing duplicated
+TCP payload assembly and depth conversion. The REST field depth
+remains in kilometres, positive down, and maps to depth_km.
+The current form, required fields and HTTP response are unchanged.
+Tests exercise the adapter directly and compare persisted requests
+from the REST route and the canonical Python client through the real
+TCP handler with worker execution suppressed.
+
+Verification: static review; new tests await local execution.
+Next: increment 2b, input validation and event metadata. No changes
+to the scientific core, server protocol or deployment configuration.
