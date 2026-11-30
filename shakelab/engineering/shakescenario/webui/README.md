@@ -56,3 +56,15 @@ dependencies), from the repository root:
 ```sh
 node --test tests/engineering/shakescenario/webui/test_service_status.cjs
 ```
+
+## Artifact access
+
+Run IDs are validated for every REST run endpoint. Manifest paths and
+model geometry references must stay below their configured roots;
+absolute paths, traversal and descendant symbolic links are rejected.
+Missing required artifacts return HTTP 404; malformed or unsafe ones
+return 422. Empty layer lists and absent optional error logs remain
+valid for existing runs. An empty assets list is valid only when
+explicitly present in a result. Historical JSON asset lists remain
+supported. The path checks assume trusted local filesystem writers;
+they do not prevent races with hostile local filesystem modification.

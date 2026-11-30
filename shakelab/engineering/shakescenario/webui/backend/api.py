@@ -10,6 +10,7 @@ from shakelab.engineering.shakescenario.protocol import RemoteError
 
 from .client import Client
 from .config import WebUIConfig
+from .errors import ArtifactError
 from .models import parse_run_id
 from .repository import ScenarioRepository
 
@@ -19,6 +20,25 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
     api = Blueprint("api", __name__, url_prefix="/api/v1")
     repository = ScenarioRepository(config)
     client = Client(config)
+
+    @api.errorhandler(ArtifactError)
+    def artifact_error(exc):
+        """Return a structured response without local path disclosure."""
+        return jsonify({
+            "error": exc.code, "message": str(exc),
+        }), exc.status
+
+    @api.before_request
+    def validate_run_identifier():
+        job_id = (request.view_args or {}).get("job_id")
+        if job_id is not None:
+            try:
+                parse_run_id(job_id)
+            except ValueError as exc:
+                return jsonify({
+                    "error": "invalid_run", "message": str(exc),
+                }), 400
+        return None
 
     # ------------------------------------------------------------------
     # Backend and server status

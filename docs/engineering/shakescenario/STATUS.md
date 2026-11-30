@@ -128,3 +128,17 @@ tests await local execution. Node.js is a development-only tool, not
 an application dependency. Browser/operational verification is still
 required. Next: REST run and artifact path validation (increment 1e).
 Automatic recovery of interrupted jobs remains open.
+
+## Completion increment 1e: REST artifact robustness
+
+Base: `d91e37c4`. The maintainer reported six Node.js service tests
+passed (78.7 ms); no Python result for 1d was explicitly supplied.
+Run ID validation applies to all REST run routes. Artifact paths,
+metadata, model geometry and logs are confined to trusted roots;
+symlink descendants are rejected. Required missing results return
+404, invalid or unsafe artifacts 422. Optional absent logs and empty
+layer inventories remain valid. Historical asset lists are supported.
+Tests and browser verification remain pending. Path validation is not
+race-proof against hostile local filesystem writers. Scientific schema
+validation, HTML escaping, crash recovery and refresh remain separate
+work. Next: verify this checkpoint and proceed to submission.

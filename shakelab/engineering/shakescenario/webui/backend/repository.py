@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,9 @@ from typing import Any
 from shakelab.engineering.shakescenario.models import JobStatus
 
 from .config import WebUIConfig
+from .errors import (
+    ArtifactError, confined_path, invalid_artifact, missing_artifact,
+)
 from .models import (
     EventInfo,
     JsonDict,
@@ -52,8 +56,10 @@ class ScenarioRepository:
     def has_run_directory(self, job_id: str) -> bool:
         """Check for a canonical, non-symlink run directory."""
         parse_run_id(job_id)
-        path = self._run_dir(job_id)
-        return path.is_dir() and not path.is_symlink()
+        try:
+            return self._run_dir(job_id).is_dir()
+        except ArtifactError:
+            return False
 
     def list_runs(
         self, jobs: dict[int, JsonDict] | None = None,
@@ -84,15 +90,16 @@ class ScenarioRepository:
         ]
 
     @staticmethod
-    def _read_metadata(path: Path) -> JsonDict:
+    def _read_metadata(root: Path, relative: str) -> JsonDict:
         """Read summary metadata without breaking the whole archive."""
         try:
+            path = confined_path(root, relative)
             value = ScenarioRepository._read_json(path, default={})
             if isinstance(value, dict):
                 return value
             LOGGER.warning("Invalid run metadata object: %s", path)
         except (OSError, ValueError):
-            LOGGER.warning("Unable to read run metadata: %s", path)
+            LOGGER.warning("Unable to read run metadata: %s", relative)
         return {}
 
     def read_run(
@@ -100,21 +107,21 @@ class ScenarioRepository:
         server_available: bool = False,
     ) -> ScenarioRun:
         """Read a run summary; a server record takes status precedence."""
-        run_dir = self._run_dir(job_id)
         has_directory = self.has_run_directory(job_id)
         manifest = {}
         request = {}
         has_error = False
         if has_directory:
-            manifest = self._read_metadata(run_dir / "manifest.json")
-            request = self._read_metadata(run_dir / "request.json")
-            for path in (
-                run_dir / "logs" / "error.log", run_dir / "error.txt",
-            ):
+            run_dir = self._run_dir(job_id)
+            manifest = self._read_metadata(run_dir, "manifest.json")
+            request = self._read_metadata(run_dir, "request.json")
+            for relative in ("logs/error.log", "error.txt"):
                 try:
+                    path = confined_path(run_dir, relative)
                     has_error = has_error or self._has_non_empty_file(path)
-                except OSError:
-                    LOGGER.warning("Unable to inspect run error: %s", path)
+                except (OSError, ArtifactError):
+                    LOGGER.warning("Unable to inspect run error: %s",
+                                   relative)
 
         error = manifest.get("error")
         if not isinstance(error, dict):
@@ -228,12 +235,14 @@ class ScenarioRepository:
 
     def list_layers(self, job_id: str) -> list[ResultLayer]:
         """Return available layers for a run."""
-        run_dir = self._run_dir(job_id)
-        manifest = self._read_json(run_dir / "manifest.json", default={})
+        run_dir = self._require_run_dir(job_id)
+        manifest = self._read_manifest(run_dir)
 
         layers = self._layers_from_manifest(manifest)
 
         if layers:
+            for layer in layers:
+                confined_path(run_dir, layer.path)
             return layers
 
         layers = self._guess_layers(run_dir)
@@ -253,22 +262,21 @@ class ScenarioRepository:
 
     def read_layer(self, job_id: str, layer_name: str) -> JsonDict:
         """Read or build one GeoJSON result layer."""
-        run_dir = self._run_dir(job_id)
+        run_dir = self._require_run_dir(job_id)
 
         for layer in self.list_layers(job_id):
             if layer.name != layer_name:
                 continue
 
             if layer.path:
-                return self._read_json(run_dir / layer.path, default={})
+                return self._read_geojson(
+                    confined_path(run_dir, layer.path),
+                )
 
         if layer_name in ("damage", "impact", "assets"):
             return self._build_damage_layer(job_id)
 
-        return {
-            "type": "FeatureCollection",
-            "features": [],
-        }
+        raise missing_artifact()
 
     def read_impact_assets_summary(self, job_id: str) -> list[AssetImpact]:
         """Read asset-level impact summary for the impact table."""
@@ -306,80 +314,70 @@ class ScenarioRepository:
         return items[:10]
 
     def read_error(self, job_id: str) -> str | None:
-        """Read the error text associated with a failed run."""
-        for path in [
-            self._run_dir(job_id) / "logs" / "error.log",
-            self._run_dir(job_id) / "error.txt",
-        ]:
+        """Read an optional error log from a verified run directory."""
+        run_dir = self._require_run_dir(job_id)
+        for relative in ("logs/error.log", "error.txt"):
+            path = confined_path(run_dir, relative)
             if path.exists():
-                return path.read_text(
-                    encoding="utf-8",
-                    errors="replace",
-                )
-
+                if not path.is_file():
+                    raise invalid_artifact()
+                try:
+                    return path.read_text(
+                        encoding="utf-8", errors="replace",
+                    )
+                except FileNotFoundError as exc:
+                    raise missing_artifact() from exc
+                except OSError as exc:
+                    raise invalid_artifact() from exc
         return None
 
     def _run_dir(self, job_id: str) -> Path:
-        """Return the directory associated with a run."""
-        return self.config.runs_dir / job_id
+        """Return a confined canonical run path."""
+        parse_run_id(job_id)
+        return confined_path(self.config.runs_dir, job_id)
 
-    def _impact_assets_path(self, job_id: str) -> Path:
-        """Return the canonical impact-assets path for a run."""
-        run_dir = self._run_dir(job_id)
-        manifest = self._read_json(run_dir / "manifest.json", default={})
-        artifacts = manifest.get("artifacts", {})
+    def _require_run_dir(self, job_id: str) -> Path:
+        path = self._run_dir(job_id)
+        if not path.is_dir():
+            raise missing_artifact()
+        return path
 
-        if isinstance(artifacts, dict):
-            value = artifacts.get("impact_assets")
-            if value:
-                return run_dir / str(value)
+    def _read_manifest(self, run_dir: Path) -> JsonDict:
+        manifest = self._read_json(
+            confined_path(run_dir, "manifest.json"), default={},
+        )
+        if not isinstance(manifest, dict):
+            raise invalid_artifact()
+        return manifest
 
-        return run_dir / "results" / "impact_assets.json"
-
-    def _impact_summary_path(self, job_id: str) -> Path:
-        """Return the canonical impact-summary path for a run."""
-        run_dir = self._run_dir(job_id)
-        manifest = self._read_json(run_dir / "manifest.json", default={})
-        artifacts = manifest.get("artifacts", {})
-
-        if isinstance(artifacts, dict):
-            value = artifacts.get("impact_summary")
-            if value:
-                return run_dir / str(value)
-
-        return run_dir / "results" / "impact_summary.json"
-
-    def _read_impact_assets(self, job_id: str) -> list[JsonDict]:
-        """Read asset-level impact results."""
-        impact = self._read_json(
-            self._impact_assets_path(job_id),
-            default={},
+    def _artifact_path(self, job_id: str, name: str) -> Path:
+        run_dir = self._require_run_dir(job_id)
+        artifacts = self._read_manifest(run_dir).get("artifacts", {})
+        if not isinstance(artifacts, dict):
+            raise invalid_artifact()
+        return confined_path(
+            run_dir, artifacts.get(name, f"results/{name}.json"),
         )
 
-        if isinstance(impact, list):
-            return [item for item in impact if isinstance(item, dict)]
+    def _impact_assets_path(self, job_id: str) -> Path:
+        return self._artifact_path(job_id, "impact_assets")
 
-        if not isinstance(impact, dict):
-            return []
+    def _impact_summary_path(self, job_id: str) -> Path:
+        return self._artifact_path(job_id, "impact_summary")
 
-        assets = impact.get("assets", [])
-
-        if not isinstance(assets, list):
-            return []
-
-        return [item for item in assets if isinstance(item, dict)]
+    def _read_impact_assets(self, job_id: str) -> list[JsonDict]:
+        return self._read_impact_assets_object(job_id)["assets"]
 
     def _read_impact_summary(self, job_id: str) -> JsonDict:
         """Read aggregate impact summary."""
         summary = self._read_json(
             self._impact_summary_path(job_id),
-            default={},
         )
 
         if isinstance(summary, dict):
             return summary
 
-        return {}
+        raise invalid_artifact()
 
     def _model_geometry_path(self, job_id: str) -> Path | None:
         """Return the geometry file associated with a run model."""
@@ -388,7 +386,16 @@ class ScenarioRepository:
         if not run.model_id:
             return None
 
-        return self.config.models_dir / run.model_id / "geometry.geojson"
+        model_id = run.model_id
+        if (
+            not isinstance(model_id, str)
+            or Path(model_id).name != model_id
+            or model_id in (".", "..")
+        ):
+            raise invalid_artifact()
+        return confined_path(
+            self.config.models_dir, f"{model_id}/geometry.geojson",
+        )
 
     def _read_model_geometry(self, job_id: str) -> JsonDict:
         """Read the geometry GeoJSON associated with a run."""
@@ -400,36 +407,42 @@ class ScenarioRepository:
                 "features": [],
             }
 
-        return self._read_json(path, default={
-            "type": "FeatureCollection",
-            "features": [],
-        })
+        if not path.exists():
+            return {"type": "FeatureCollection", "features": []}
+        return self._read_geojson(path)
 
     def read_impact_assets_object(self, job_id: str) -> JsonDict:
         """Read the canonical impact-assets JSON object."""
         return self._read_impact_assets_object(job_id)
 
     def _read_impact_assets_object(self, job_id: str) -> JsonDict:
-        """Read the canonical impact-assets JSON object."""
-        impact = self._read_json(
-            self._impact_assets_path(job_id),
-            default={},
-        )
-
-        if isinstance(impact, dict):
-            return impact
-
+        """Read a canonical or historical impact-assets object."""
+        impact = self._read_json(self._impact_assets_path(job_id))
         if isinstance(impact, list):
-            return {
-                "assets": [
-                    item for item in impact
-                    if isinstance(item, dict)
-                ]
-            }
-
-        return {
-            "assets": [],
-        }
+            impact = {"assets": impact}
+        if not isinstance(impact, dict):
+            raise invalid_artifact()
+        assets = impact.get("assets")
+        if not isinstance(assets, list):
+            raise invalid_artifact()
+        for asset in assets:
+            if not isinstance(asset, dict):
+                raise invalid_artifact()
+            for key in ("damage", "ground_motion", "reference_location"):
+                if asset.get(key) is not None and not isinstance(
+                    asset[key], dict,
+                ):
+                    raise invalid_artifact()
+            damage = asset.get("damage") or {}
+            for key in ("expected_counts", "probabilities"):
+                if damage.get(key) is not None and not isinstance(
+                    damage[key], dict,
+                ):
+                    raise invalid_artifact()
+            pga = (asset.get("ground_motion") or {}).get("PGA")
+            if pga is not None and not isinstance(pga, (dict, int, float)):
+                raise invalid_artifact()
+        return impact
 
     def _build_damage_layer(self, job_id: str) -> JsonDict:
         """Build the damage GeoJSON layer for one run."""
@@ -495,6 +508,8 @@ class ScenarioRepository:
         probabilities = damage.get("probabilities") or {}
         ground_motion = impact.get("ground_motion") or {}
         pga = ground_motion.get("PGA") or {}
+        if isinstance(pga, (int, float)):
+            pga = {"median": pga}
         location = impact.get("reference_location") or {}
 
         d0 = self._as_number(expected.get("D0")) or 0
@@ -587,24 +602,26 @@ class ScenarioRepository:
         artifacts = manifest.get("artifacts", {})
 
         if not isinstance(artifacts, dict):
-            return []
+            raise invalid_artifact()
 
-        layers_data = artifacts.get("layers")
+        layers_data = artifacts.get("layers", [])
 
         if not isinstance(layers_data, list):
-            return []
+            raise invalid_artifact()
 
         layers = []
 
         for item in layers_data:
             if not isinstance(item, dict):
-                continue
+                raise invalid_artifact()
 
             name = item.get("name")
             path = item.get("path")
 
-            if not name or not path:
-                continue
+            if not isinstance(name, str) or not name:
+                raise invalid_artifact()
+            if not isinstance(path, str) or not path:
+                raise invalid_artifact()
 
             layers.append(ResultLayer(
                 name=str(name),
@@ -620,16 +637,21 @@ class ScenarioRepository:
         """Guess available layers if no manifest declaration exists."""
         layers = []
         candidate_dirs = [
-            run_dir / "results" / "layers",
-            run_dir / "layers",
+            confined_path(run_dir, "results/layers"),
+            confined_path(run_dir, "layers"),
             run_dir,
         ]
 
         for directory in candidate_dirs:
             if not directory.exists():
                 continue
+            if not directory.is_dir():
+                raise invalid_artifact()
 
             for path in sorted(directory.glob("*.geojson")):
+                confined_path(run_dir, str(path.relative_to(run_dir)))
+                if not path.is_file():
+                    raise invalid_artifact()
                 layers.append(ResultLayer(
                     name=path.stem,
                     layer_type="geojson",
@@ -640,18 +662,59 @@ class ScenarioRepository:
         return layers
 
     @staticmethod
-    def _read_json(path: Path, default: Any = None) -> Any:
-        """Read a JSON file, returning a default value if absent."""
-        if not path.exists():
-            return default
+    def _read_geojson(path: Path) -> JsonDict:
+        value = ScenarioRepository._read_json(path)
+        if (
+            not isinstance(value, dict)
+            or value.get("type") != "FeatureCollection"
+            or not isinstance(value.get("features"), list)
+            or any(not isinstance(item, dict)
+                   or item.get("type") != "Feature"
+                   for item in value["features"])
+        ):
+            raise invalid_artifact()
+        return value
 
-        with path.open("r", encoding="utf-8") as file:
-            return json.load(file)
+    @staticmethod
+    def _read_json(path: Path, default: Any = None) -> Any:
+        """Read JSON; an explicit default permits an absent file."""
+        try:
+            if not path.exists():
+                if default is not None:
+                    return default
+                raise missing_artifact()
+            if not path.is_file():
+                raise invalid_artifact()
+            with path.open("r", encoding="utf-8") as file:
+                return json.load(
+                    file,
+                    parse_constant=ScenarioRepository._reject_constant,
+                    parse_float=ScenarioRepository._finite_float,
+                )
+        except ArtifactError:
+            raise
+        except FileNotFoundError as exc:
+            if default is not None:
+                return default
+            raise missing_artifact() from exc
+        except (OSError, ValueError) as exc:
+            raise invalid_artifact() from exc
+
+    @staticmethod
+    def _reject_constant(value: str) -> None:
+        raise invalid_artifact()
+
+    @staticmethod
+    def _finite_float(value: str) -> float:
+        number = float(value)
+        if not math.isfinite(number):
+            raise invalid_artifact()
+        return number
 
     @staticmethod
     def _has_non_empty_file(path: Path) -> bool:
-        """Return true if path exists and contains data."""
-        return path.exists() and path.stat().st_size > 0
+        """Return true if a regular file exists and contains data."""
+        return path.is_file() and path.stat().st_size > 0
 
     @staticmethod
     def _first_value(
@@ -686,9 +749,10 @@ class ScenarioRepository:
             return None
 
         try:
-            return float(value)
-        except (TypeError, ValueError):
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
             return None
+        return number if math.isfinite(number) else None
 
     @staticmethod
     def _as_number(value: Any) -> float | int | None:
@@ -698,7 +762,10 @@ class ScenarioRepository:
 
         try:
             number = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+        if not math.isfinite(number):
             return None
 
         if number.is_integer():

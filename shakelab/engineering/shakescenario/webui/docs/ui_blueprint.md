@@ -1158,3 +1158,15 @@ Current working order:
 5. align Flask API with the current data directory structure;
 6. test with one or more sample `runs/job_*` directories.
 
+
+
+### Run artifact validation (completion increment 1e)
+
+All run routes require canonical job IDs. Artifact readers reject absolute
+paths, traversal and descendant symbolic links below the configured run
+and model roots. Missing required results return structured HTTP 404;
+malformed or unsafe artifacts return HTTP 422. Optional absent error logs
+and empty layer inventories are valid for existing run directories. An
+explicitly empty result is not equivalent to a missing result. These are
+filesystem boundary and basic structural checks, not complete scientific
+schema validation or protection against hostile local filesystem races.

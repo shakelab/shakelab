@@ -452,3 +452,176 @@ def test_unexpected_ping_not_online(client, monkeypatch, capabilities):
     assert response.status_code == 503
     assert response.get_json()["status"] == "offline"
     assert client.get("/api/v1/status").get_json()["status"] == "online"
+
+
+@pytest.mark.parametrize("suffix", [
+    "", "/error", "/layers", "/layer/damage", "/impact-assets",
+    "/download/json", "/download/geojson",
+])
+def test_all_run_routes_validate_id(client, suffix):
+    response = client.get("/api/v1/runs/job_invalid" + suffix)
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "invalid_run"
+
+
+@pytest.mark.parametrize("suffix", [
+    "/error", "/layers", "/layer/damage", "/impact-assets",
+    "/download/json", "/download/geojson",
+])
+def test_missing_run_artifact_routes(client, suffix):
+    response = client.get("/api/v1/runs/job_000001" + suffix)
+    assert response.status_code == 404
+    assert response.get_json()["error"] == "artifact_not_found"
+
+
+def test_pending_run_has_no_results(client, tmp_path):
+    folder = tmp_path / "runs" / "job_000001"
+    folder.mkdir()
+    base = "/api/v1/runs/job_000001"
+    assert client.get(base + "/layers").get_json() == {"layers": []}
+    assert client.get(base + "/error").get_json()["error"] is None
+    for suffix in ("/impact-assets", "/download/json", "/layer/damage",
+                   "/download/geojson", "/layer/nonexistent"):
+        assert client.get(base + suffix).status_code == 404
+
+
+@pytest.mark.parametrize("relative", [
+    "../secret.json", "/tmp/secret.json", "C:/secret.json",
+    "results/../../secret.json", "results\\secret.json",
+])
+def test_manifest_artifact_path_rejected(client, tmp_path, relative):
+    _make_run(tmp_path, "job_000001", {
+        "artifacts": {"impact_assets": relative},
+    })
+    response = client.get("/api/v1/runs/job_000001/download/json")
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "invalid_artifact"
+    assert relative not in response.get_json()["message"]
+
+
+def test_manifest_layer_path_rejected(client, tmp_path):
+    _make_run(tmp_path, "job_000001", {"artifacts": {"layers": [
+        {"name": "damage", "path": "../secret.geojson"},
+    ]}})
+    for suffix in ("/layers", "/layer/damage", "/download/geojson"):
+        assert client.get("/api/v1/runs/job_000001" + suffix).status_code == 422
+
+
+@pytest.mark.parametrize("kind", ["file", "directory", "manifest", "log"])
+def test_symlink_artifact_rejected(client, tmp_path, kind):
+    _make_run(tmp_path, "job_000001", {})
+    folder = tmp_path / "runs" / "job_000001"
+    secret = tmp_path / "secret.json"
+    secret.write_text('{"assets": [], "secret": "private"}', encoding="utf-8")
+    suffix = "/download/json"
+    if kind == "file":
+        (folder / "results").mkdir()
+        (folder / "results" / "impact_assets.json").symlink_to(secret)
+    elif kind == "directory":
+        (folder / "results").symlink_to(tmp_path, target_is_directory=True)
+    elif kind == "manifest":
+        (folder / "manifest.json").unlink()
+        (folder / "manifest.json").symlink_to(secret)
+    else:
+        (folder / "error.txt").symlink_to(secret)
+        suffix = "/error"
+    response = client.get("/api/v1/runs/job_000001" + suffix)
+    assert response.status_code == 422
+    assert "private" not in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("content", [
+    "{", "null", "{}", '{"assets": [null]}',
+    '{"assets": [{"damage": "invalid"}]}',
+])
+def test_corrupt_impact_artifact(client, tmp_path, content):
+    _make_run(tmp_path, "job_000001", {})
+    results = tmp_path / "runs" / "job_000001" / "results"
+    results.mkdir()
+    (results / "impact_assets.json").write_text(content, encoding="utf-8")
+    for suffix in ("/download/json", "/impact-assets", "/layer/damage"):
+        response = client.get("/api/v1/runs/job_000001" + suffix)
+        assert response.status_code == 422
+
+
+@pytest.mark.parametrize("content", ['{"assets": []}', "[]"])
+def test_valid_empty_impact_artifact(client, tmp_path, content):
+    _make_run(tmp_path, "job_000001", {})
+    results = tmp_path / "runs" / "job_000001" / "results"
+    results.mkdir()
+    (results / "impact_assets.json").write_text(content, encoding="utf-8")
+    response = client.get("/api/v1/runs/job_000001/download/json")
+    assert response.status_code == 200
+    assert response.get_json() == {"assets": []}
+
+
+def test_model_geometry_path_rejected(client, tmp_path):
+    _make_run(tmp_path, "job_000001", {"model_id": "../outside"})
+    results = tmp_path / "runs" / "job_000001" / "results"
+    results.mkdir()
+    (results / "impact_assets.json").write_text(
+        '{"assets": []}', encoding="utf-8",
+    )
+    response = client.get("/api/v1/runs/job_000001/layer/damage")
+    assert response.status_code == 422
+
+
+def test_valid_declared_geojson_layer(client, tmp_path):
+    _make_run(tmp_path, "job_000001", {"artifacts": {"layers": [
+        {"name": "damage", "path": "damage.geojson"},
+    ]}})
+    folder = tmp_path / "runs" / "job_000001"
+    data = {"type": "FeatureCollection", "features": []}
+    (folder / "damage.geojson").write_text(json.dumps(data), encoding="utf-8")
+    response = client.get("/api/v1/runs/job_000001/layer/damage")
+    assert response.status_code == 200
+    assert response.get_json() == data
+    (folder / "damage.geojson").write_text("{}", encoding="utf-8")
+    assert client.get("/api/v1/runs/job_000001/layer/damage").status_code == 422
+
+
+def test_symlink_run_excluded(client, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "manifest.json").write_text(
+        '{"status":"completed"}', encoding="utf-8",
+    )
+    (tmp_path / "runs" / "job_000001").symlink_to(
+        outside, target_is_directory=True,
+    )
+    assert client.get("/api/v1/runs").get_json()["runs"] == []
+    response = client.get("/api/v1/runs/job_000001/download/json")
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "1e999"])
+def test_nonfinite_json_rejected(client, tmp_path, value):
+    _make_run(tmp_path, "job_000001", {})
+    results = tmp_path / "runs" / "job_000001" / "results"
+    results.mkdir()
+    (results / "impact_assets.json").write_text(
+        '{"assets": [], "value": ' + value + "}", encoding="utf-8",
+    )
+    assert client.get("/api/v1/runs/job_000001/download/json").status_code == 422
+
+
+def test_valid_nonempty_impact_and_point_fallback(client, tmp_path):
+    _make_run(tmp_path, "job_000001", {"model_id": "test"})
+    folder = tmp_path / "runs" / "job_000001" / "results"
+    folder.mkdir()
+    data = {"assets": [{
+        "id": "A", "name": "Test asset",
+        "reference_location": {"longitude": 13.0, "latitude": 46.0},
+        "damage": {"expected_counts": {"D4": 2, "D5": 3}},
+        "ground_motion": {"PGA": {"median": 0.1}},
+    }]}
+    (folder / "impact_assets.json").write_text(
+        json.dumps(data), encoding="utf-8",
+    )
+    base = "/api/v1/runs/job_000001"
+    assert client.get(base + "/download/json").get_json() == data
+    assets = client.get(base + "/impact-assets").get_json()["assets"]
+    assert assets[0]["d4_d5"] == 5
+    features = client.get(base + "/layer/damage").get_json()["features"]
+    assert features[0]["geometry"]["coordinates"] == [13.0, 46.0]
+    assert features[0]["properties"]["damage_d4_d5"] == 5
