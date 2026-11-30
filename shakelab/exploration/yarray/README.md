@@ -471,7 +471,7 @@ with other array methods. The figures are in
 ## 6. Conventions
 
 These conventions are specific to array processing; the general ones
-of ShakeLab are in [`docs/conventions.md`](../../../docs/conventions.md).
+of ShakeLab are in [`docs/CONVENTIONS.md`](../../../docs/CONVENTIONS.md).
 
 - **Coordinates** are East, North, Up in metres. When they are
   computed from geographic positions, the origin of the local frame is

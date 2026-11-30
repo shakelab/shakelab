@@ -9,7 +9,7 @@ clarifications. Sections 1–13 are now in
 
 These guidelines apply to human and AI contributors. Scientific and
 architectural principles are in [ARCHITECTURE.md](ARCHITECTURE.md);
-normative scientific conventions are in [conventions.md](conventions.md).
+normative scientific conventions are in [CONVENTIONS.md](CONVENTIONS.md).
 
 ## Development workflow
 
@@ -91,7 +91,7 @@ where it improves reproducibility, rather than wrapping every function.
 | Document | Authoritative content |
 | --- | --- |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Durable architecture and scientific design |
-| [conventions.md](conventions.md) | Normative units, time, geometry and numerical conventions |
+| [CONVENTIONS.md](CONVENTIONS.md) | Normative units, time, geometry and numerical conventions |
 | This file | Engineering workflow, API and coding practice |
 | [ROADMAP.md](ROADMAP.md) | Ordered priorities and proposed work |
 | [STATUS.md](STATUS.md) | Current repository baseline and validation checkpoints |
@@ -370,7 +370,7 @@ module never requires an optional dependency.
 
 `pyproject.toml` is the single source of the package metadata, the
 version and the dependency requirements; the supported versions are
-listed in [conventions.md](conventions.md#6-supported-versions).
+listed in [CONVENTIONS.md](CONVENTIONS.md#6-supported-versions).
 
 ### 20. Applications, configuration and visualization
 
@@ -473,7 +473,7 @@ information between places:
 - `README.md` in every folder of the package: an introduction to that
   part of ShakeLab for its users (model below);
 - `docs/`: user-facing documentation, organized by subpackage as the
-  package (below), with the library-wide [conventions](conventions.md)
+  package (below), with the library-wide [conventions](CONVENTIONS.md)
   and the project documents at the top level;
 - `examples/` (repository root): short scripts organized by subpackage
   as the package, with an index in `examples/README.md`. They
@@ -490,7 +490,7 @@ The user-visible development history belongs to the changelog; current
 work, validation evidence and open points belong to STATUS checkpoints
 and linked issues, never to user-facing READMEs or guides. Durable
 architecture and scientific contracts belong to ARCHITECTURE.md and
-conventions.md; roadmap priorities and decision rationale have their
+CONVENTIONS.md; roadmap priorities and decision rationale have their
 own documents. Do not duplicate those sources.
 
 #### Organization of `docs/`
@@ -631,7 +631,7 @@ Rules of style:
   their language (`python`, `sh`, `json`); relative links to the
   guides and examples.
 - Library-wide conventions are not repeated: link to
-  [conventions](conventions.md).
+  [conventions](CONVENTIONS.md).
 - When a folder contains subfolders with their own README, its README
   presents them in "Structure" and links to them.
 

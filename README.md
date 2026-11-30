@@ -109,11 +109,11 @@ The documentation is available at [shakelab.org](http://shakelab.org)
 
 - [Documentation](docs/README.md): the starting point, with the ideas
   behind ShakeLab, its subpackages and the map of all the guides;
-- [Conventions](docs/conventions.md): time, coordinates, units and
+- [Conventions](docs/CONVENTIONS.md): time, coordinates, units and
   numerical representation adopted across the library;
 - [Architecture](docs/ARCHITECTURE.md): scientific and architectural
   principles;
-- [Development guidelines](docs/development.md): engineering practice
+- [Development guidelines](docs/DEVELOPMENT.md): engineering practice
   and collaboration workflow;
 - [Roadmap](docs/ROADMAP.md) and [status](docs/STATUS.md): priorities
   and active development checkpoints;
@@ -134,7 +134,7 @@ The documentation is available at [shakelab.org](http://shakelab.org)
 Bug reports, suggestions and contributions are welcome through
 [GitHub issues](https://github.com/shakelab/shakelab/issues) and pull
 requests. New code should follow the
-[development guidelines](docs/development.md) and come with tests.
+[development guidelines](docs/DEVELOPMENT.md) and come with tests.
 
 ## License
 

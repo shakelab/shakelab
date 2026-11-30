@@ -6,9 +6,9 @@ Updated: 2026-11-30. Sections 1–13 originate from development
 guidelines v2.12 (2026-11-18), reproduced without changes.
 
 This document defines durable architectural and scientific principles.
-The normative conventions are in [conventions.md](conventions.md);
+The normative conventions are in [CONVENTIONS.md](CONVENTIONS.md);
 engineering practice and public API contracts are in
-[development.md](development.md). [ROADMAP.md](ROADMAP.md) orders
+[DEVELOPMENT.md](DEVELOPMENT.md). [ROADMAP.md](ROADMAP.md) orders
 planned work; [STATUS.md](STATUS.md) records evidence and open work.
 These principles apply equally to human and AI contributors.
 
@@ -256,7 +256,7 @@ component orientation, normalization, sampling conventions, model
 definitions and reference quantities. Where several conventions exist
 in practice, state which one ShakeLab implements and apply it
 consistently. The conventions adopted library-wide are listed in
-[conventions.md](conventions.md); a module that needs a different one
+[CONVENTIONS.md](CONVENTIONS.md); a module that needs a different one
 must declare it.
 
 Metadata read from a source may provide defaults, but explicit user
@@ -273,7 +273,7 @@ Physical quantities keep clear semantics. Units are stated in the API
 and documentation, never left to be inferred from variable names.
 ShakeLab uses SI units internally, with a short list of declared
 exceptions where established practice requires it
-([conventions, Units](conventions.md#3-units)).
+([conventions, Units](CONVENTIONS.md#3-units)).
 
 Conversions happen at identifiable boundaries (I/O, a named conversion
 function, a clearly named property such as `depth_km`), never repeated
@@ -290,7 +290,7 @@ well-defined reference system and deterministic semantics; ambiguous
 timestamps are not accepted. Operations that change temporal extent,
 sampling or reference time update or preserve the related metadata
 consistently. The concrete time conventions are in
-[conventions, Time](conventions.md#1-time).
+[conventions, Time](CONVENTIONS.md#1-time).
 
 ### 11. Spatial and coordinate semantics
 
@@ -301,7 +301,7 @@ transformations are explicit and centralized in the geodetic module.
 Quantities in incompatible reference systems are never combined
 silently. The concrete conventions, including the order of coordinates
 and the vertical reference, are in
-[conventions, Space and coordinates](conventions.md#2-space-and-coordinates).
+[conventions, Space and coordinates](CONVENTIONS.md#2-space-and-coordinates).
 
 ### 12. Scientific algorithms and numerics
 
@@ -327,7 +327,7 @@ simulations, Monte Carlo, random meshes) take an explicit seed,
 through a parameter named `seed` (an integer, `None` for a
 non-reproducible run, or a `numpy.random.Generator`), and never use
 the global NumPy or Python random state
-([conventions, Random numbers](conventions.md#5-random-numbers-and-reproducibility)).
+([conventions, Random numbers](CONVENTIONS.md#5-random-numbers-and-reproducibility)).
 Library code does not depend on wall-clock time, environment variables
 or the iteration order of unordered containers in ways that change
 scientific results.

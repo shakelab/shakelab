@@ -12,7 +12,7 @@ through the public API.
 The conventions are **normative**. A module that intentionally departs
 from one of them declares it in the "Conventions" section of its module
 docstring. Code that does not yet comply is considered technical debt
-and is being corrected; see the [development guidelines](development.md)
+and is being corrected; see the [development guidelines](DEVELOPMENT.md)
 for the principles behind these choices.
 
 ## Contents

@@ -344,7 +344,7 @@ objects have no plotting methods.
 ## 7. Conventions
 
 The general conventions of ShakeLab are in
-[`docs/conventions.md`](../../docs/conventions.md); these are specific
+[`docs/CONVENTIONS.md`](../../docs/CONVENTIONS.md); these are specific
 to waveforms and metadata.
 
 - **Source identifiers** are `NET.STA.LOC.CHA`, with an empty location

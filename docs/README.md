@@ -26,7 +26,7 @@ The library follows a few principles, which the user meets everywhere:
   explicit in its interface: units and conventions are declared,
   relevant choices are parameters rather than hidden defaults, and
   methods are validated against references, published results and
-  synthetic data. The [conventions](conventions.md) shared by all the
+  synthetic data. The [conventions](CONVENTIONS.md) shared by all the
   library (time, coordinates, units) are written down.
 - **Objects and primitives.** Every module works on the objects of
   ShakeLab (records, streams, metadata, spectra, array data) and
@@ -65,11 +65,11 @@ version 3 or later.
 
 **Library-wide**
 
-- [Conventions](conventions.md): time, coordinates, units and
+- [Conventions](CONVENTIONS.md): time, coordinates, units and
   numerical representation adopted across the library.
 - [Architecture](ARCHITECTURE.md): durable scientific and architectural
   principles.
-- [Development guidelines](development.md): engineering practice and
+- [Development guidelines](DEVELOPMENT.md): engineering practice and
   collaboration workflow, for human and AI contributors.
 - [Roadmap](ROADMAP.md): development priorities and planned work.
 - [Status](STATUS.md): inspected repository baseline and active checkpoints.

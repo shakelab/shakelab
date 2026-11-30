@@ -3,8 +3,8 @@
 Use the repository as the authoritative working context. These
 instructions apply to coding agents and complement human review.
 
-- Read [architecture](docs/ARCHITECTURE.md), [conventions](docs/conventions.md),
-  [development guidelines](docs/development.md), [roadmap](docs/ROADMAP.md)
+- Read [architecture](docs/ARCHITECTURE.md), [conventions](docs/CONVENTIONS.md),
+  [development guidelines](docs/DEVELOPMENT.md), [roadmap](docs/ROADMAP.md)
   and [status](docs/STATUS.md); then read the affected module documentation,
   code, tests and active checkpoint.
 - Verify branch, commit and working tree before changing anything.
@@ -24,4 +24,4 @@ instructions apply to coding agents and complement human review.
   without authorization. Escalate significant scientific or API decisions
   to maintainers.
 
-The detailed rules are in [development.md](docs/development.md).
+The detailed rules are in [DEVELOPMENT.md](docs/DEVELOPMENT.md).
