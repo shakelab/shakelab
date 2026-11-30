@@ -76,9 +76,24 @@ prevents canceled workers from claiming reused IDs after reset; and
 publishes terminal status after database metadata. Tests cover active
 jobs, cancellation, stale worker generations and purge errors.
 
-Verification: source diff reviewed; regression execution pending on the
-maintainer's checkout. No new test pass is claimed. Recovery of stale
-active jobs after a server crash and filesystem/SQLite crash atomicity
-remain open; reset without purge retains its existing directory collision
-limitation. Next: verify this increment, then delegate WebUI deletion to
-the server and use authoritative job status in the archive.
+Verification: source diff reviewed; the maintainer reported all tests
+passed after the published lifecycle commit `30214f8b`. Exact commands,
+counts and logs were not supplied. Recovery of stale active jobs after
+a server crash and filesystem/SQLite crash atomicity remain open; reset
+without purge retains its existing directory collision limitation.
+
+## Completion increment 1b: canonical WebUI deletion
+
+Base: `30214f8b`. The REST DELETE route validates canonical run IDs
+and delegates to the TCP client with purge enabled. The filesystem
+repository no longer has a deletion method. Structured TCP error codes
+distinguish active and unknown jobs without parsing error strings;
+the existing response envelope and RuntimeError compatibility are
+preserved. The WebUI returns HTTP 409, 404, 400, 503 or 502 as appropriate.
+Historical filesystem-only runs cannot be deleted through this route.
+An unconfirmed deletion must not be retried automatically.
+
+Verification: static review; new Flask/TCP/SQLite integration tests
+and REST failure cases await execution on the maintainer's checkout.
+Next: use the server's job status in archive and detail views, retaining
+historical filesystem-only inspection and handling offline operation.

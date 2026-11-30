@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 
-from flask import Blueprint, jsonify, request, Response
+from flask import Blueprint, current_app, jsonify, request, Response
+
+from shakelab.engineering.shakescenario.protocol import RemoteError
 
 from .client import Client
 from .config import WebUIConfig
+from .models import parse_run_id
 from .repository import ScenarioRepository
 
 
@@ -146,25 +149,68 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
 
     @api.delete("/runs/<job_id>")
     def delete_run(job_id: str):
-        """Delete one scenario run."""
+        """Delete a terminal job via the authoritative TCP service."""
         try:
-            deleted = repository.delete_run(job_id)
-
+            numeric_id = parse_run_id(job_id)
         except ValueError as exc:
             return jsonify({
                 "error": "invalid_run",
                 "message": str(exc),
             }), 400
 
-        if not deleted:
+        try:
+            result = client.delete_job(numeric_id)
+        except RemoteError as exc:
+            if exc.code == "JOB_NOT_FOUND":
+                return jsonify({
+                    "error": "not_found",
+                    "message": f"Scenario job not found: {job_id}",
+                }), 404
+            if exc.code == "JOB_ACTIVE":
+                return jsonify({
+                    "error": "job_active",
+                    "message": "An active scenario cannot be deleted.",
+                }), 409
+
+            current_app.logger.exception("Deletion failed for %s", job_id)
             return jsonify({
-                "error": "not_found",
-                "message": f"Scenario run not found: {job_id}",
-            }), 404
+                "error": "deletion_failed",
+                "message": "Server could not complete the deletion. "
+                           "Refresh the archive before retrying.",
+            }), 502
+        except (OSError, EOFError):
+            current_app.logger.exception(
+                "Deletion connection failed for %s", job_id
+            )
+            return jsonify({
+                "error": "server_unavailable",
+                "message": "Deletion could not be confirmed. "
+                           "Refresh the archive before retrying.",
+            }), 503
+        except Exception:
+            current_app.logger.exception("Deletion failed for %s", job_id)
+            return jsonify({
+                "error": "deletion_failed",
+                "message": "Deletion could not be confirmed. "
+                           "Refresh the archive before retrying.",
+            }), 502
+
+        if (
+            result.get("job_id") != numeric_id
+            or result.get("deleted") is not True
+            or result.get("purge") is not True
+            or not isinstance(result.get("purged"), bool)
+        ):
+            return jsonify({
+                "error": "deletion_failed",
+                "message": "Unexpected deletion response. "
+                           "Refresh the archive before retrying.",
+            }), 502
 
         return jsonify({
             "job_id": job_id,
             "deleted": True,
+            "purged": result["purged"],
         })
 
     @api.get("/runs/<job_id>/error")

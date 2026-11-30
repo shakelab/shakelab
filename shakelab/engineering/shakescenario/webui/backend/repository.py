@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import shutil
 from pathlib import Path
 from typing import Any
 
@@ -236,39 +235,6 @@ class ScenarioRepository:
                 )
 
         return None
-
-    def delete_run(self, job_id: str) -> bool:
-        """Delete one scenario run directory.
-
-        The deletion is restricted to directories inside ``runs_dir`` whose
-        name starts with ``job_``. This prevents accidental removal of files
-        outside the scenario archive.
-        """
-        run_dir = self._validated_run_dir(job_id)
-
-        if not run_dir.exists():
-            return False
-
-        if not run_dir.is_dir():
-            raise ValueError(f"Run path is not a directory: {job_id}")
-
-        shutil.rmtree(run_dir)
-        return True
-
-    def _validated_run_dir(self, job_id: str) -> Path:
-        """Return a validated run directory path."""
-        if not job_id.startswith("job_"):
-            raise ValueError(f"Invalid run identifier: {job_id}")
-
-        runs_dir = self.config.runs_dir.resolve()
-        run_dir = (runs_dir / job_id).resolve()
-
-        try:
-            run_dir.relative_to(runs_dir)
-        except ValueError as exc:
-            raise ValueError(f"Invalid run path: {job_id}") from exc
-
-        return run_dir
 
     def _run_dir(self, job_id: str) -> Path:
         """Return the directory associated with a run."""

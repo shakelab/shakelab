@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
 
 JsonDict = dict[str, Any]
+
+
+def parse_run_id(run_id: str) -> int:
+    """Convert a canonical run directory name to a SQLite job ID."""
+    if not re.fullmatch(r"job_[0-9]{6,19}", run_id):
+        raise ValueError("Invalid run identifier.")
+    job_id = int(run_id[4:])
+    if not 0 < job_id <= 2**63 - 1 or run_id != f"job_{job_id:06d}":
+        raise ValueError("Invalid run identifier.")
+    return job_id
 
 
 @dataclass(frozen=True)

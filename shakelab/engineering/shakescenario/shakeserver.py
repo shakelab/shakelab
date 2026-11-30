@@ -103,6 +103,14 @@ SOURCE_TRACE = "source_trace.json"
 JOB_ERROR_LOG = "error.log"
 
 
+class _JobOperationError(ValueError):
+    """A rejected job operation with a machine-readable error code."""
+
+    def __init__(self, code: str, message: str) -> None:
+        self.code = code
+        super().__init__(message)
+
+
 def _safe_json(obj: Any) -> Any:
     """
     Return an object suitable for JSON serialization.
@@ -331,10 +339,14 @@ class ShakeScenarioServer:
                                 )
                             res = self._dispatch(op, payload)
                     except Exception as exc:  # noqa: BLE001
+                        code = (
+                            exc.code if isinstance(exc, _JobOperationError)
+                            else "SERVER_ERROR"
+                        )
                         self._send_error(
                             conn,
                             req_id=req_id,
-                            code="SERVER_ERROR",
+                            code=code,
                             message=str(exc),
                         )
                         if op == "submit" and req.get("attachment") is not None:
@@ -633,14 +645,16 @@ class ShakeScenarioServer:
         with self._submission_lock:
             job = self._db.get_job(job_id)
             if job is None:
-                raise ValueError(f"Job not found: {job_id}")
+                raise _JobOperationError(
+                    "JOB_NOT_FOUND", f"Job not found: {job_id}"
+                )
             if job["status"] not in (
                 JobStatus.COMPLETED.value,
                 JobStatus.FAILED.value,
                 JobStatus.CANCELED.value,
             ):
-                raise ValueError(
-                    f"Cannot delete active job: {job_id}."
+                raise _JobOperationError(
+                    "JOB_ACTIVE", f"Cannot delete active job: {job_id}."
                 )
 
             purged = False

@@ -494,6 +494,15 @@ Future interaction:
 - quick search;
 - right-click or action menu for downloads/logs.
 
+Implemented deletion contract: `DELETE /api/v1/runs/<job_id>`
+delegates to the TCP service with purge enabled. Only terminal jobs
+registered in the server database can be deleted. A job that is still
+active returns HTTP 409; an unknown job returns 404; an invalid run
+identifier returns 400. If the service is unreachable or deletion fails,
+the WebUI must not fall back to deleting files directly. The archive
+can still contain historical filesystem-only runs; these are read-only
+with respect to deletion through this endpoint.
+
 ---
 
 ### 7.7 Footer

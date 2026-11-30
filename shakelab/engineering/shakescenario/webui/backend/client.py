@@ -35,6 +35,10 @@ class Client:
         """Return the registered exposure models."""
         return self._client.models_list()
 
+    def delete_job(self, job_id: int) -> dict[str, Any]:
+        """Delete a terminal job and its artifacts through the server."""
+        return self._client.delete_job(job_id, purge=True)
+
     def submit(
         self,
         *,

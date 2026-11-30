@@ -48,6 +48,15 @@ class ProtocolError(RuntimeError):
     """Raised on protocol framing/decoding errors."""
 
 
+class RemoteError(RuntimeError):
+    """An error response returned by the ShakeScenario server."""
+
+    def __init__(self, code: str, message: str) -> None:
+        self.code = code
+        self.message = message
+        super().__init__(f"{code}: {message}")
+
+
 def _recvall(sock: socket.socket, n: int) -> bytes:
     """
     Receive exactly n bytes from a socket.
@@ -162,7 +171,7 @@ class ProtocolClient:
             err = resp.get("error", {})
             code = err.get("code", "ERROR")
             msg = err.get("message", "Unknown error.")
-            raise RuntimeError(f"{code}: {msg}")
+            raise RemoteError(code, msg)
 
         result = resp.get("result", {})
         if isinstance(result, dict):
@@ -230,9 +239,9 @@ class ProtocolClient:
             resp = recv_message(sock)
         if not resp.get("ok", False):
             error = resp.get("error", {})
-            raise RuntimeError(
-                f"{error.get('code', 'ERROR')}: "
-                f"{error.get('message', 'Unknown error.')}"
+            raise RemoteError(
+                error.get("code", "ERROR"),
+                error.get("message", "Unknown error."),
             )
         result = resp.get("result", {})
         return result if isinstance(result, dict) else {"result": result}
