@@ -67,8 +67,14 @@ version 3 or later.
 
 - [Conventions](conventions.md): time, coordinates, units and
   numerical representation adopted across the library.
-- [Development guidelines](development.md): architecture, scientific
-  semantics and engineering practice, for contributors.
+- [Architecture](ARCHITECTURE.md): durable scientific and architectural
+  principles.
+- [Development guidelines](development.md): engineering practice and
+  collaboration workflow, for human and AI contributors.
+- [Roadmap](ROADMAP.md): development priorities and planned work.
+- [Status](STATUS.md): inspected repository baseline and active checkpoints.
+- [Decision records](decisions/README.md): significant design decisions.
+- [Agent instructions](../AGENTS.md): concise entry point for coding agents.
 - [Changelog](../CHANGELOG.md): notable changes, deprecations and
   scientific corrections.
 

@@ -111,8 +111,14 @@ The documentation is available at [shakelab.org](http://shakelab.org)
   behind ShakeLab, its subpackages and the map of all the guides;
 - [Conventions](docs/conventions.md): time, coordinates, units and
   numerical representation adopted across the library;
-- [Development guidelines](docs/development.md): architecture and
-  coding principles for contributors;
+- [Architecture](docs/ARCHITECTURE.md): scientific and architectural
+  principles;
+- [Development guidelines](docs/development.md): engineering practice
+  and collaboration workflow;
+- [Roadmap](docs/ROADMAP.md) and [status](docs/STATUS.md): priorities
+  and active development checkpoints;
+- [Decision records](docs/decisions/README.md) and
+  [agent instructions](AGENTS.md): design rationale and coding-agent entry point;
 - [Signals](docs/signals/signals.md): waveforms, metadata and
   response, spectra, formats, FDSN and SeedLink;
 - [YARRAY](docs/exploration/yarray.md): seismic-array processing

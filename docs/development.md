@@ -1,309 +1,144 @@
-# ShakeLab development and architecture guidelines
-
-*Version 2.12, 18 November 2026*
+# ShakeLab development guidelines
 
 [ShakeLab documentation](README.md) › Development guidelines
 
-This document defines the design philosophy of ShakeLab and the
-principles that all contributions follow. Parts I to III state
-principles. The concrete scientific and technical conventions (time,
-coordinates, units, numerical representation, supported versions) are
-normative and are listed in [conventions.md](conventions.md).
+Updated: 2026-11-30. Engineering practice from v2.12 (2026-11-18),
+sections 14–27, retained below with documentation-organization
+clarifications. Sections 1–13 are now in
+[ARCHITECTURE.md](ARCHITECTURE.md), with the original numbering.
 
-The guidelines apply to human developers and to AI assistants working
-on the code base alike.
+These guidelines apply to human and AI contributors. Scientific and
+architectural principles are in [ARCHITECTURE.md](ARCHITECTURE.md);
+normative scientific conventions are in [conventions.md](conventions.md).
+
+## Development workflow
+
+1. Inspect the actual branch, commit and working tree. Read relevant
+   architecture, conventions, roadmap, status and affected module docs.
+   Do not assume chat history reflects the current repository.
+2. Agree on a bounded objective, scientific contract and acceptance
+   criteria. Identify canonical implementations and compatibility risks.
+   Obtain maintainer agreement for significant scientific, architectural
+   or public API decisions before implementation.
+3. Use a purpose-named branch, for example `feature/location-models`,
+   `fix/miniseed-timestamps` or `docs/development-infrastructure`.
+   Use small coherent commits. Do not rewrite history, discard local
+   changes, merge, publish releases or modify unrelated branches
+   without authorization. Recheck the base before updating a ref.
+4. Implement and review the change. Inspect relevant tests and examples;
+   use existing conventions, dependencies and public APIs. Record
+   assumptions and rejected alternatives when they matter.
+5. Run relevant unit, contract, regression and integration tests.
+   Scientific changes require appropriate independent reference
+   comparisons, analytical cases or externally sourced benchmarks.
+   Tests derived solely from the implementation cannot establish
+   scientific validity. Record exact commands, commit, environment,
+   results and limitations. Distinguish CI, local, field and hardware
+   evidence; do not report an unexecuted test as passed.
+6. Update affected documentation, accepted decision records and the
+   relevant checkpoint. Record the next action, not chat transcripts.
+   Keep the top-level status concise and link domain checkpoints.
+7. Review changes before integration. Use issues and pull requests
+   for parallel or nontrivial work. Human maintainers retain authority
+   over scientific validation, sensitive operational changes and release
+   decisions.
+
+Baseline local verification from the repository root:
+
+```sh
+git status --short
+git rev-parse HEAD
+python -m pip install -e ".[dev]"
+python -m pytest
+```
+
+Use targeted tests during development, then the appropriate wider
+regression suite. Do not require hardware, credentials or private data
+for the default test suite. Keep reproducible fixtures and reference
+data licensed and small, or document how to obtain them. Report skipped
+tests, missing dependencies and platform constraints.
+
+## AI-assisted development and use
+
+Read [AGENTS.md](../AGENTS.md) as the short entry point; it delegates
+to the same source of truth used by human contributors. Store decisions
+and evidence in the repository so work can resume across users, tools
+and machines. Do not commit credentials, private datasets or chat logs.
+
+Make public APIs discoverable with explicit signatures, type hints,
+numpydoc documentation and examples. Specify units, array shapes,
+reference frames, mutability, side effects, errors, validity ranges and
+scientific assumptions where relevant. Examples should be checked
+against the installed API; consider selected executable integration
+examples in CI separately from the existing didactic examples.
+
+Identify API maturity in the affected documentation where useful:
+stable (explicitly supported), provisional (usable but evolving),
+experimental (research or validation pending), and deprecated (documented
+replacement). These labels are proposed for incremental adoption; no
+existing API is automatically promoted to stable by this document.
+Maintain the public API and compatibility rules in sections 17 and 18.
+
+Treat generated code, tests and explanations as reviewable contributions,
+not evidence of correctness. Verify actual imports and signatures before
+using them. Never silently invent scientific inputs, fill gaps or replace
+a canonical algorithm. Avoid adding agent-specific dependencies to the
+scientific core. Use a documented configuration schema for workflows
+where it improves reproducibility, rather than wrapping every function.
+
+## Document ownership
+
+| Document | Authoritative content |
+| --- | --- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Durable architecture and scientific design |
+| [conventions.md](conventions.md) | Normative units, time, geometry and numerical conventions |
+| This file | Engineering workflow, API and coding practice |
+| [ROADMAP.md](ROADMAP.md) | Ordered priorities and proposed work |
+| [STATUS.md](STATUS.md) | Current repository baseline and validation checkpoints |
+| [Decision records](decisions/README.md) | Rationale and consequences of significant decisions |
+| [README.md](README.md) | User documentation index |
 
 ## Contents
 
-- [Part I. Architecture](#part-i-architecture)
-- [Part II. Scientific semantics](#part-ii-scientific-semantics)
-- [Part III. Engineering practice](#part-iii-engineering-practice)
+- [Architecture and scientific semantics (sections 1–13)](ARCHITECTURE.md)
+- [Part III. Engineering practice (sections 14–27)](#part-iii-engineering-practice)
 
----
+## Relocated sections
 
-## Part I. Architecture
+<a id="part-i-architecture"></a>
+[Part I. Architecture](ARCHITECTURE.md#part-i-architecture)
 
-### 1. Project identity
+<a id="part-ii-scientific-semantics"></a>
+[Part II. Scientific semantics](ARCHITECTURE.md#part-ii-scientific-semantics)
 
-ShakeLab is a modular scientific Python framework for seismology,
-engineering seismology, monitoring, geophysical data processing and
-related scientific and operational applications. It is expected to
-expand into further scientific and technical domains.
+The following links preserve navigation from the former combined guide.
 
-The current modules, classes, formats and applications do not define
-the boundaries of ShakeLab. They are implementations of the
-architecture, not the architecture itself. ShakeLab must evolve as a
-coherent scientific framework, not as a collection of scripts or
-project-specific solutions.
-
-Its design objectives are:
-
-- scientific correctness and transparency;
-- modularity, composability and reusability;
-- clear separation of responsibilities;
-- intentionally designed, reasonably stable public APIs;
-- limited and justified dependencies;
-- computational efficiency;
-- applicability to both research and operational workflows.
-
-ShakeLab is a library of functions for seismologists, geophysicists
-and engineers. A feature should not merely solve its immediate use
-case: whenever reasonable, it should become a reusable scientific
-capability of the library. Modules that are not used by other parts of
-the code base are still library functionality, and are maintained and
-improved as such.
-
-### 2. Scientific software first
-
-Scientific meaning takes precedence over programming convenience.
-Abstractions and APIs should reflect scientific concepts, not the
-incidental structure of input files, user interfaces or individual
-research workflows.
-
-Important scientific assumptions must remain visible in the code and
-in the API. Do not hide scientifically relevant choices behind
-implementation details or unexplained defaults.
-
-Scientific proposals are evaluated critically before implementation.
-Check, as relevant: dimensional and mathematical consistency, physical
-interpretation, limiting behavior, numerical stability, sensitivity to
-sampling, validity range and compatibility with established
-definitions. If a formulation is questionable, resolve the scientific
-issue before embedding it in the library. Scientific coding is not
-mere translation of an idea into Python.
-
-### 3. Layers and dependency direction
-
-Organize functionality by conceptual responsibility. A recurring
-layering, from the top down, is:
-
-```
-user-facing interfaces and applications
-        |
-orchestration
-        |
-scientific algorithms
-        |
-domain abstractions
-        |
-low-level operations
-        |
-fundamental representations (primitives)
-```
-
-Dependencies flow downward: each layer may use the layers below it,
-never those above. A lower-level component must remain usable without
-importing the components that consume it. The scientific core must not
-depend on any application, user interface, service or deployment.
-
-Not every subsystem needs every layer. Do not create artificial layers
-to reproduce the diagram; place each responsibility that genuinely
-exists at the appropriate level.
-
-Avoid circular dependencies. When one appears, first check whether a
-responsibility sits at the wrong level. Local or dynamic imports are
-acceptable for genuinely optional or deferred dependencies (for
-example a convenience method on a primitive that delegates to a higher
-module), never to conceal a wrong structure.
-
-### 4. One canonical implementation
-
-This is the fundamental principle of ShakeLab. Each scientific
-operation has one authoritative implementation, placed at the lowest
-level at which its meaning is complete and reusable. Higher levels
-expose convenience interfaces, coordinate or apply the operation to
-collections, and delegate to the canonical implementation:
-
-```
-canonical implementation         e.g. great_circle_distance()
-        |
-domain-object interface          e.g. WgsPoint.epicentral_distance_to()
-        |
-collection-level delegation
-        |
-high-level workflow, CLI, service, GUI
-```
-
-When a concept exists for individual objects and for collections, the
-operation belongs to the element. Collections coordinate and delegate,
-and add only behavior that genuinely belongs to the collection:
-selection, grouping, synchronization, aggregation and cross-element
-validation.
-
-Scientific functionality first exists as a reusable Python API.
-Scripts, command-line tools, notebooks, services, web and graphical
-applications consume that API; they never reimplement it. One
-scientific core, multiple access mechanisms.
-
-### 5. Representation, computation and orchestration
-
-Keep three concerns distinguishable. *Representation* defines what the
-data or scientific objects are. *Computation* implements
-transformations, measurements, models and algorithms. *Orchestration*
-decides which components are used and in which order.
-
-Do not embed workflow decisions inside scientific algorithms, and do
-not duplicate scientific calculations inside orchestration code.
-
-More generally, each class, function and module has one clear
-responsibility: parsers parse, converters convert, calculators
-calculate, aggregators aggregate, renderers render, clients
-communicate, orchestrators orchestrate. These are not naming rules;
-the point is that distinct responsibilities remain separable. A class
-that manages representation, computation, configuration, persistence
-and visualization at once is crossing boundaries.
-
-### 6. Domain objects and data representation
-
-Represent meaningful scientific concepts explicitly rather than
-propagating loose dictionaries, tuples or unrelated arrays. A domain
-object represents a coherent concept, maintains its invariants,
-exposes the operations that naturally belong to it and separates
-internal representation from external use.
-
-Domain objects are not universal service containers. An object
-representing scientific data does not need to read every format,
-implement every analysis, render itself, manage configuration or
-orchestrate workflows. Place such operations in the appropriate
-conversion, scientific, I/O or orchestration layer.
-
-Conversely, do not introduce custom classes when a scalar, a NumPy
-array or a standard collection already expresses the concept clearly.
-Use NumPy arrays where array semantics are natural, preserve dtype
-intentionally and state expected shapes where ambiguity could produce
-wrong results.
-
-### 7. Generality, composition and extensibility
-
-Functionality should be reusable beyond the dataset or project that
-motivated it. Avoid assumptions about one experiment, station,
-network, region, dataset, file location, deployment or workflow,
-unless they are intrinsic to the scientific concept.
-
-Avoid premature abstraction as well. Generalize when there is a
-genuine conceptual commonality, not because two pieces of code look
-similar. Prefer small abstractions that can evolve over frameworks
-designed for hypothetical requirements. The target is simple, general,
-explicit and composable, not maximally abstract.
-
-Build complex functionality by composing small operations with clear
-semantics, each independently useful, rather than monolithic functions
-that mix loading, preprocessing, calculation, visualization and
-export. High-level convenience workflows compose canonical operations;
-they are not alternative implementations.
-
-When several implementations play the same conceptual role (formats,
-ground-motion models, providers), define a small contract around that
-role, so that consumers do not grow chains of implementation-specific
-conditionals. Choose the simplest mechanism that expresses the
-contract: a documented convention, duck typing, a `typing.Protocol`, a
-base class or composition. Do not create abstract base classes
-preemptively.
-
-Before adding functionality, classify it as general scientific,
-domain-specific but reusable, application-specific, deployment
-configuration or one-off analysis, and place it accordingly. When an
-application reveals a missing general capability, extract the
-scientific concept rather than moving the application workflow into
-the core.
-
-New scientific domains are not forced into existing abstractions
-because those abstractions exist. Decide whether the new functionality
-uses existing primitives, extends an existing domain, belongs as a
-sibling domain or needs a new abstraction. Reuse a concept when its
-semantics match, not when its data structure looks similar. The
-architecture grows by adding coherent components, not by overloading
-existing ones.
-
----
-
-## Part II. Scientific semantics
-
-### 8. Scientific explicitness and metadata
-
-Make scientifically relevant conventions explicit: units, coordinate
-systems, reference frames, time references, sign conventions,
-component orientation, normalization, sampling conventions, model
-definitions and reference quantities. Where several conventions exist
-in practice, state which one ShakeLab implements and apply it
-consistently. The conventions adopted library-wide are listed in
-[conventions.md](conventions.md); a module that needs a different one
-must declare it.
-
-Metadata read from a source may provide defaults, but explicit user
-input takes precedence over metadata-derived or inferred values, and
-the precedence must be predictable. Distinguish mandatory, optional,
-inferred and explicitly provided values. Do not silently override
-explicit parameters with metadata, and do not invent missing mandatory
-information. Inference is acceptable only when it is scientifically
-well defined and documented.
-
-### 9. Units and physical quantities
-
-Physical quantities keep clear semantics. Units are stated in the API
-and documentation, never left to be inferred from variable names.
-ShakeLab uses SI units internally, with a short list of declared
-exceptions where established practice requires it
-([conventions, Units](conventions.md#3-units)).
-
-Conversions happen at identifiable boundaries (I/O, a named conversion
-function, a clearly named property such as `depth_km`), never repeated
-or hidden across several layers. Scientifically different quantities
-remain distinct even when their arithmetic is similar: organize code
-by physical meaning, not by similarity of formulas.
-
-### 10. Time semantics
-
-Time is scientific data, not a generic scalar. Distinguish absolute
-time, relative time, duration, sampling interval and sample index, and
-make conversions between them explicit. Absolute times have a
-well-defined reference system and deterministic semantics; ambiguous
-timestamps are not accepted. Operations that change temporal extent,
-sampling or reference time update or preserve the related metadata
-consistently. The concrete time conventions are in
-[conventions, Time](conventions.md#1-time).
-
-### 11. Spatial and coordinate semantics
-
-Coordinates are scientific data, not generic vectors. Distinguish
-geographic, projected and local metric coordinates, distances,
-directions, orientations and reference frames. Coordinate
-transformations are explicit and centralized in the geodetic module.
-Quantities in incompatible reference systems are never combined
-silently. The concrete conventions, including the order of coordinates
-and the vertical reference, are in
-[conventions, Space and coordinates](conventions.md#2-space-and-coordinates).
-
-### 12. Scientific algorithms and numerics
-
-When implementing a scientific method: understand its mathematical
-formulation, assumptions and validity domain; define its inputs and
-outputs; map mathematical quantities clearly to code; keep it separate
-from I/O and visualization; handle meaningful boundary conditions. Do
-not alter an established formulation because another form is easier to
-implement. If ShakeLab deliberately implements a particular variant,
-say so and cite the reference.
-
-Do not assume that mathematically equivalent formulations are
-numerically equivalent. Pay attention to precision, conditioning,
-overflow and underflow, boundary effects, missing values, array shapes
-and unnecessary copies. Vectorize with NumPy when it improves clarity
-and efficiency, not when it obscures the algorithm without a
-measurable benefit.
-
-### 13. Reproducibility
-
-Results must be reproducible. Stochastic methods (sampling,
-simulations, Monte Carlo, random meshes) take an explicit seed,
-through a parameter named `seed` (an integer, `None` for a
-non-reproducible run, or a `numpy.random.Generator`), and never use
-the global NumPy or Python random state
-([conventions, Random numbers](conventions.md#5-random-numbers-and-reproducibility)).
-Library code does not depend on wall-clock time, environment variables
-or the iteration order of unordered containers in ways that change
-scientific results.
-
----
+<a id="1-project-identity"></a>
+- [1. Project identity](ARCHITECTURE.md#1-project-identity)
+<a id="2-scientific-software-first"></a>
+- [2. Scientific software first](ARCHITECTURE.md#2-scientific-software-first)
+<a id="3-layers-and-dependency-direction"></a>
+- [3. Layers and dependency direction](ARCHITECTURE.md#3-layers-and-dependency-direction)
+<a id="4-one-canonical-implementation"></a>
+- [4. One canonical implementation](ARCHITECTURE.md#4-one-canonical-implementation)
+<a id="5-representation-computation-and-orchestration"></a>
+- [5. Representation, computation and orchestration](ARCHITECTURE.md#5-representation-computation-and-orchestration)
+<a id="6-domain-objects-and-data-representation"></a>
+- [6. Domain objects and data representation](ARCHITECTURE.md#6-domain-objects-and-data-representation)
+<a id="7-generality-composition-and-extensibility"></a>
+- [7. Generality, composition and extensibility](ARCHITECTURE.md#7-generality-composition-and-extensibility)
+<a id="8-scientific-explicitness-and-metadata"></a>
+- [8. Scientific explicitness and metadata](ARCHITECTURE.md#8-scientific-explicitness-and-metadata)
+<a id="9-units-and-physical-quantities"></a>
+- [9. Units and physical quantities](ARCHITECTURE.md#9-units-and-physical-quantities)
+<a id="10-time-semantics"></a>
+- [10. Time semantics](ARCHITECTURE.md#10-time-semantics)
+<a id="11-spatial-and-coordinate-semantics"></a>
+- [11. Spatial and coordinate semantics](ARCHITECTURE.md#11-spatial-and-coordinate-semantics)
+<a id="12-scientific-algorithms-and-numerics"></a>
+- [12. Scientific algorithms and numerics](ARCHITECTURE.md#12-scientific-algorithms-and-numerics)
+<a id="13-reproducibility"></a>
+- [13. Reproducibility](ARCHITECTURE.md#13-reproducibility)
 
 ## Part III. Engineering practice
 
@@ -639,7 +474,7 @@ information between places:
   part of ShakeLab for its users (model below);
 - `docs/`: user-facing documentation, organized by subpackage as the
   package (below), with the library-wide [conventions](conventions.md)
-  and these guidelines at the top level;
+  and the project documents at the top level;
 - `examples/` (repository root): short scripts organized by subpackage
   as the package, with an index in `examples/README.md`. They
   illustrate interfaces, configurations and functionality, with
@@ -651,9 +486,12 @@ information between places:
 - [`CHANGELOG.md`](../CHANGELOG.md) (repository root), recording
   user-visible changes, deprecations and scientific corrections.
 
-The development history and the state of the work (blocks, commits,
-open points) belong to the changelog and to the project notes, never
-to READMEs or guides.
+The user-visible development history belongs to the changelog; current
+work, validation evidence and open points belong to STATUS checkpoints
+and linked issues, never to user-facing READMEs or guides. Durable
+architecture and scientific contracts belong to ARCHITECTURE.md and
+conventions.md; roadmap priorities and decision rationale have their
+own documents. Do not duplicate those sources.
 
 #### Organization of `docs/`
 
@@ -676,7 +514,8 @@ to READMEs or guides.
   to the entry point and to the overview of its subpackage:
   `[ShakeLab documentation](../README.md) › [Signals](signals.md) ›
   Waveforms`.
-- No other `README.md` is used inside `docs/`.
+- No other user-guide `README.md` is used inside `docs/`. The decision
+  index is a separate project-maintenance document.
 
 #### Figures
 
@@ -933,4 +772,3 @@ of lines.
 A user should not need to understand an application to use a
 scientific algorithm, and an application should not need to reproduce
 an algorithm to use it.
-
