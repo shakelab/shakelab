@@ -131,20 +131,61 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
     @api.get("/runs")
     def runs():
         """Return available scenario runs."""
-        items = [
-            run.to_dict()
-            for run in repository.list_runs()
-        ]
+        try:
+            jobs = client.list_jobs()
+        except Exception:
+            current_app.logger.warning(
+                "Unable to retrieve job registry; using filesystem archive.",
+                exc_info=True,
+            )
+            jobs = None
 
         return jsonify({
-            "runs": items,
+            "runs": [run.to_dict() for run in repository.list_runs(jobs)],
+            "registry_available": jobs is not None,
         })
 
     @api.get("/runs/<job_id>")
     def run_detail(job_id: str):
-        """Return details for one scenario run."""
-        run = repository.read_run(job_id)
+        """Return details with the current server state when available."""
+        try:
+            numeric_id = parse_run_id(job_id)
+        except ValueError as exc:
+            return jsonify({
+                "error": "invalid_run", "message": str(exc),
+            }), 400
 
+        job = None
+        registry_available = False
+        try:
+            job = client.get_job(numeric_id)
+            registry_available = True
+        except RemoteError as exc:
+            if exc.code == "JOB_NOT_FOUND":
+                registry_available = True
+            else:
+                current_app.logger.warning(
+                    "Unable to retrieve job %s", job_id, exc_info=True,
+                )
+        except Exception:
+            current_app.logger.warning(
+                "Unable to retrieve job %s", job_id, exc_info=True,
+            )
+
+        if job is None and not repository.has_run_directory(job_id):
+            if registry_available:
+                return jsonify({
+                    "error": "not_found",
+                    "message": f"Scenario run not found: {job_id}",
+                }), 404
+            return jsonify({
+                "error": "server_unavailable",
+                "message": "Run existence could not be verified.",
+            }), 503
+
+        run = repository.read_run(
+            job_id, job=job, server_available=registry_available,
+        )
         return jsonify(run.to_dict())
 
     @api.delete("/runs/<job_id>")

@@ -114,6 +114,11 @@ function renderArchive(runs) {
 
     const rows = sortedRuns.map((run) => {
         const event = run.event || {};
+        const canDelete = run.registered === true &&
+            ["completed", "failed", "canceled"].includes(run.status);
+        const deleteTitle = canDelete
+            ? "Delete scenario"
+            : "Only registered terminal jobs can be deleted";
 
         return `
             <tr data-job="${run.job_id}">
@@ -124,13 +129,14 @@ function renderArchive(runs) {
                 <td>${formatTableNumber(event.latitude, 4)}</td>
                 <td>${formatTableNumber(event.depth_km, 1)}</td>
                 <td>${safeValue(run.model_id)}</td>
-                <td>${renderStatus(run.status)}</td>
+                <td>${renderStatus(run.status, run.status_source)}</td>
                 <td class="scenario-actions">
                     <button
                         type="button"
                         class="delete-run-button"
                         data-delete-job="${run.job_id}"
-                        title="Delete scenario">
+                        title="${deleteTitle}"
+                        ${canDelete ? "" : "disabled"}>
                         🗑
                     </button>
                 </td>
@@ -146,7 +152,7 @@ function renderArchive(runs) {
 /**
  * Render status pill.
  */
-function renderStatus(status) {
+function renderStatus(status, source) {
 
     const value = (status || "").toLowerCase();
 
@@ -160,9 +166,13 @@ function renderStatus(status) {
         css = "status-failed";
     }
 
+    const label = ["queued", "running", "completed", "failed", "canceled"]
+        .includes(value) ? value : "unknown";
+    const suffix = source === "server" ? "" :
+        (source === "manifest" || source === "error_log" ? " (archive)" : "");
     return `
         <span class="status-pill ${css}">
-            ${safeValue(status)}
+            ${label}${suffix}
         </span>
     `;
 }

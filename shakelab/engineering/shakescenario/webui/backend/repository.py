@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from shakelab.engineering.shakescenario.models import JobStatus
 
 from .config import WebUIConfig
 from .models import (
@@ -14,10 +17,30 @@ from .models import (
     AssetImpact,
     ResultLayer,
     ScenarioRun,
+    parse_run_id,
 )
 from .layers import build_impact_geojson
 
 LOGGER = logging.getLogger(__name__)
+
+JOB_STATES = {status.value for status in JobStatus}
+
+
+def _job_status(value: Any) -> str:
+    """Return a recognized status or unknown."""
+    if isinstance(value, str) and value in JOB_STATES:
+        return value
+    return "unknown"
+
+
+def _utc_timestamp(value: Any) -> str | None:
+    """Convert database Unix seconds to a UTC presentation timestamp."""
+    if not isinstance(value, (int, float)):
+        return None
+    try:
+        return datetime.fromtimestamp(value, tz=timezone.utc).isoformat()
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 class ScenarioRepository:
@@ -26,42 +49,83 @@ class ScenarioRepository:
     def __init__(self, config: WebUIConfig):
         self.config = config
 
-    def list_runs(self) -> list[ScenarioRun]:
-        """Return summaries of available calculated runs."""
+    def has_run_directory(self, job_id: str) -> bool:
+        """Check for a canonical, non-symlink run directory."""
+        parse_run_id(job_id)
+        path = self._run_dir(job_id)
+        return path.is_dir() and not path.is_symlink()
+
+    def list_runs(
+        self, jobs: dict[int, JsonDict] | None = None,
+    ) -> list[ScenarioRun]:
+        """Combine registered jobs with historical filesystem runs.
+
+        None denotes unavailable server data; an empty dictionary
+        denotes a successful server response with no registered jobs.
+        """
         runs_dir = self.config.runs_dir
+        job_ids = set(jobs or {})
+        if runs_dir.is_dir():
+            for path in runs_dir.iterdir():
+                try:
+                    job_id = parse_run_id(path.name)
+                except ValueError:
+                    continue
+                if self.has_run_directory(path.name):
+                    job_ids.add(job_id)
 
-        if not runs_dir.exists():
-            return []
+        return [
+            self.read_run(
+                f"job_{job_id:06d}",
+                job=(jobs or {}).get(job_id),
+                server_available=jobs is not None,
+            )
+            for job_id in sorted(job_ids, reverse=True)
+        ]
 
-        runs = []
+    @staticmethod
+    def _read_metadata(path: Path) -> JsonDict:
+        """Read summary metadata without breaking the whole archive."""
+        try:
+            value = ScenarioRepository._read_json(path, default={})
+            if isinstance(value, dict):
+                return value
+            LOGGER.warning("Invalid run metadata object: %s", path)
+        except (OSError, ValueError):
+            LOGGER.warning("Unable to read run metadata: %s", path)
+        return {}
 
-        for path in sorted(runs_dir.iterdir(), reverse=True):
-            if not path.is_dir():
-                continue
-
-            if not path.name.startswith("job_"):
-                continue
-
-            runs.append(self.read_run(path.name))
-
-        return runs
-
-    def read_run(self, job_id: str) -> ScenarioRun:
-        """Read one scenario run summary."""
+    def read_run(
+        self, job_id: str, *, job: JsonDict | None = None,
+        server_available: bool = False,
+    ) -> ScenarioRun:
+        """Read a run summary; a server record takes status precedence."""
         run_dir = self._run_dir(job_id)
-        manifest = self._read_json(run_dir / "manifest.json", default={})
-        request = self._read_json(run_dir / "request.json", default={})
-
-        error_path = run_dir / "logs" / "error.log"
-        legacy_error_path = run_dir / "error.txt"
-        has_error = self._has_non_empty_file(error_path)
-        has_error = has_error or self._has_non_empty_file(legacy_error_path)
+        has_directory = self.has_run_directory(job_id)
+        manifest = {}
+        request = {}
+        has_error = False
+        if has_directory:
+            manifest = self._read_metadata(run_dir / "manifest.json")
+            request = self._read_metadata(run_dir / "request.json")
+            for path in (
+                run_dir / "logs" / "error.log", run_dir / "error.txt",
+            ):
+                try:
+                    has_error = has_error or self._has_non_empty_file(path)
+                except OSError:
+                    LOGGER.warning("Unable to inspect run error: %s", path)
 
         error = manifest.get("error")
         if not isinstance(error, dict):
             error = None
 
-        event_data = self._extract_event_data(request, manifest)
+        if job is not None:
+            request = self._first_dict(job, ["params"])
+
+        event_data = self._extract_event_data(
+            request, manifest if job is None else {},
+        )
         hypocentre = self._first_dict(
             event_data,
             ["hypocentre", "hypocenter", "source", "location"],
@@ -91,38 +155,57 @@ class ScenarioRepository:
             ),
         )
 
-        status = self._first_value(
-            manifest,
-            ["status", "state"],
-            default="failed" if has_error else "completed",
-        )
+        status = _job_status(self._first_value(manifest, ["status", "state"]))
+        status_source = "manifest" if status != "unknown" else "unknown"
+        if status == "unknown" and has_error:
+            status = "failed"
+            status_source = "error_log"
 
-        model_id = self._first_value(
-            manifest,
-            ["model_id", "model", "exposure_model"],
-        )
-
+        model_id = None
+        if job is None:
+            model_id = self._first_value(
+                manifest, ["model_id", "model", "exposure_model"],
+            )
         if model_id is None:
             model_id = self._first_value(
                 self._first_dict(request, ["models", "model"]),
                 ["model_id", "id", "name"],
             )
 
+        created_at = self._first_value(
+            manifest, ["created_at", "creation_time", "started_at"],
+        )
+        completed_at = self._first_value(
+            manifest, ["completed_at", "end_time", "finished_at"],
+        )
+        if job is not None:
+            status = _job_status(job.get("status"))
+            status_source = "server"
+            created_at = _utc_timestamp(job.get("created_at"))
+            completed_at = _utc_timestamp(job.get("ended_at"))
+            if status != "failed":
+                error = None
+                has_error = False
+            else:
+                message = job.get("error")
+                has_error = True
+                if error is None and isinstance(message, str) and message:
+                    error = {"message": message}
+
         return ScenarioRun(
             job_id=job_id,
-            status=str(status),
+            status=status,
             model_id=model_id,
             event=event,
-            created_at=self._first_value(
-                manifest,
-                ["created_at", "creation_time", "started_at"],
-            ),
-            completed_at=self._first_value(
-                manifest,
-                ["completed_at", "end_time", "finished_at"],
-            ),
+            created_at=created_at,
+            completed_at=completed_at,
             has_error=has_error,
             error=error,
+            status_source=status_source,
+            registered=True if job is not None else (
+                False if server_available else None
+            ),
+            has_run_directory=has_directory,
         )
 
     def list_models(self) -> list[JsonDict]:

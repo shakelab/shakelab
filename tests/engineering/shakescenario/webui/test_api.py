@@ -25,9 +25,14 @@ from shakelab.engineering.shakescenario.webui.backend.config import (
 
 
 @pytest.fixture
-def client(tmp_path: Path):
+def client(tmp_path: Path, monkeypatch):
     """Create a Flask client backed by an isolated temporary archive."""
     (tmp_path / "runs").mkdir()
+
+    def offline(*args, **kwargs):
+        raise ConnectionRefusedError("test server offline")
+
+    monkeypatch.setattr(protocol.socket, "create_connection", offline)
     config = WebUIConfig(
         home=tmp_path,
         server_host="127.0.0.1",
@@ -244,3 +249,164 @@ def test_delete_requires_confirmation(client, monkeypatch, result):
     )
     response = client.delete("/api/v1/runs/job_000001")
     assert response.status_code == 502
+
+
+@pytest.mark.parametrize("status", list(JobStatus))
+def test_registry_status_overrides_manifest(client, tcp_server, tmp_path,
+                                            status):
+    job_id = tcp_server._db.create_job({
+        "models": {"model_id": "test"},
+        "scenario": {"event": {
+            "magnitude": 5.2,
+            "hypocentre": {
+                "longitude": 13.0, "latitude": 46.0, "elevation": -8000,
+            },
+        }},
+    })
+    tcp_server._db.update_status(job_id, status)
+    name = tcp_server._job_dir(job_id).name
+    _make_run(tmp_path, name, {"status": "completed", "model_id": "old"})
+    archive = client.get("/api/v1/runs").get_json()
+    assert archive["registry_available"] is True
+    run = archive["runs"][0]
+    assert run["status"] == status.value
+    assert run["status_source"] == "server"
+    assert run["registered"] is True
+    assert run["has_run_directory"] is True
+    assert run["model_id"] == "test"
+    assert run["event"]["depth_km"] == 8.0
+    assert run["created_at"].endswith("+00:00")
+    detail = client.get(f"/api/v1/runs/{name}").get_json()
+    assert detail == run
+
+
+def test_registry_only_job(client, tcp_server):
+    job_id = tcp_server._db.create_job({"models": {"model_id": "test"}})
+    name = tcp_server._job_dir(job_id).name
+    run = client.get("/api/v1/runs").get_json()["runs"][0]
+    assert run["job_id"] == name
+    assert run["status"] == "queued"
+    assert run["has_run_directory"] is False
+    assert client.get(f"/api/v1/runs/{name}").get_json() == run
+
+
+def test_registered_failure_without_manifest(client, tcp_server):
+    job_id = tcp_server._db.create_job({})
+    tcp_server._db.update_error(job_id, "missing Vs30")
+    tcp_server._db.update_status(job_id, JobStatus.FAILED)
+    name = tcp_server._job_dir(job_id).name
+    run = client.get(f"/api/v1/runs/{name}").get_json()
+    assert run["status"] == "failed"
+    assert run["has_error"] is True
+    assert run["error"] == {"message": "missing Vs30"}
+
+
+def test_historical_run_online(client, tcp_server, tmp_path):
+    _make_run(tmp_path, "job_000005", {"status": "completed"})
+    archive = client.get("/api/v1/runs").get_json()
+    assert archive["registry_available"] is True
+    run = archive["runs"][0]
+    assert run["registered"] is False
+    assert run["status_source"] == "manifest"
+    assert run["status"] == "completed"
+    assert client.get("/api/v1/runs/job_000005").get_json() == run
+
+
+def test_offline_archive(client, tmp_path):
+    _make_run(tmp_path, "job_000001", {"status": "completed"})
+    (tmp_path / "runs" / "job_000002").mkdir()
+    archive = client.get("/api/v1/runs").get_json()
+    assert archive["registry_available"] is False
+    runs = {run["job_id"]: run for run in archive["runs"]}
+    assert runs["job_000001"]["registered"] is None
+    assert runs["job_000001"]["status_source"] == "manifest"
+    assert runs["job_000002"]["status"] == "unknown"
+    assert runs["job_000002"]["status_source"] == "unknown"
+    assert client.get("/api/v1/runs/job_000002").get_json() == (
+        runs["job_000002"]
+    )
+
+
+def test_corrupt_manifest_does_not_break_archive(client, tmp_path):
+    _make_run(tmp_path, "job_000001", {"status": "completed"})
+    folder = tmp_path / "runs" / "job_000002"
+    folder.mkdir()
+    (folder / "manifest.json").write_text("{", encoding="utf-8")
+    (tmp_path / "runs" / "job_invalid").mkdir()
+    archive = client.get("/api/v1/runs").get_json()
+    runs = {run["job_id"]: run for run in archive["runs"]}
+    assert len(runs) == 2
+    assert runs["job_000002"]["status"] == "unknown"
+    assert runs["job_000001"]["status"] == "completed"
+
+
+def test_missing_detail_online(client, tcp_server):
+    assert client.get("/api/v1/runs/job_000001").status_code == 404
+
+
+def test_missing_detail_offline(client):
+    assert client.get("/api/v1/runs/job_000001").status_code == 503
+    assert client.get("/api/v1/runs/job_invalid").status_code == 400
+
+
+def test_registry_pagination(client, tcp_server):
+    for _ in range(501):
+        tcp_server._db.create_job({})
+    archive = client.get("/api/v1/runs").get_json()
+    assert archive["registry_available"] is True
+    runs = archive["runs"]
+    assert len(runs) == 501
+    assert runs[0]["job_id"] == "job_000501"
+    assert runs[-1]["job_id"] == "job_000001"
+
+
+def test_registry_partial_failure_falls_back(client, tmp_path, monkeypatch):
+    _make_run(tmp_path, "job_000001", {"status": "completed"})
+
+    def list_jobs(self, *, limit, offset):
+        if offset:
+            raise ConnectionRefusedError("offline")
+        return {"jobs": [
+            {"id": i, "status": "running"} for i in range(1, 501)
+        ]}
+
+    monkeypatch.setattr(ShakeScenarioClient, "list_jobs", list_jobs)
+    archive = client.get("/api/v1/runs").get_json()
+    assert archive["registry_available"] is False
+    assert len(archive["runs"]) == 1
+    assert archive["runs"][0]["registered"] is None
+    assert archive["runs"][0]["status"] == "completed"
+
+
+def test_offline_error_log_status(client, tmp_path):
+    folder = tmp_path / "runs" / "job_000001"
+    folder.mkdir()
+    (folder / "error.txt").write_text("Calculation failed", encoding="utf-8")
+    run = client.get("/api/v1/runs/job_000001").get_json()
+    assert run["status"] == "failed"
+    assert run["status_source"] == "error_log"
+    assert run["registered"] is None
+
+
+def test_registered_run_without_manifest(client, tcp_server):
+    job_id = tcp_server._db.create_job({})
+    folder = tcp_server._job_dir(job_id)
+    folder.mkdir()
+    for status in (JobStatus.QUEUED, JobStatus.RUNNING, JobStatus.CANCELED):
+        tcp_server._db.update_status(job_id, status)
+        run = client.get(f"/api/v1/runs/{folder.name}").get_json()
+        assert run["status"] == status.value
+        assert run["status_source"] == "server"
+        assert run["has_run_directory"] is True
+
+
+def test_historical_manifest_model_precedence(client, tmp_path):
+    _make_run(
+        tmp_path, "job_000001", {"status": "completed", "model_id": "old"},
+    )
+    folder = tmp_path / "runs" / "job_000001"
+    (folder / "request.json").write_text(
+        json.dumps({"models": {"model_id": "request"}}), encoding="utf-8",
+    )
+    run = client.get("/api/v1/runs/job_000001").get_json()
+    assert run["model_id"] == "old"

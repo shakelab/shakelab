@@ -503,6 +503,14 @@ the WebUI must not fall back to deleting files directly. The archive
 can still contain historical filesystem-only runs; these are read-only
 with respect to deletion through this endpoint.
 
+The server job registry is authoritative for live status. Archive and
+detail responses combine registry records with filesystem metadata.
+Historical runs are marked as archived; unknown status is never inferred
+as completed. A missing run directory does not hide a registered job.
+If TCP is unavailable, the filesystem remains readable and registry
+membership is unverified. Only verified registered terminal jobs enable
+the deletion control.
+
 ---
 
 ### 7.7 Footer

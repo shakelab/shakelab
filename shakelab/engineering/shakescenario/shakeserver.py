@@ -599,7 +599,9 @@ class ShakeScenarioServer:
             raise ValueError("Missing 'job_id'.")
         job = self._db.get_job(int(job_id))
         if job is None:
-            raise ValueError(f"Job not found: {job_id}")
+            raise _JobOperationError(
+                "JOB_NOT_FOUND", f"Job not found: {job_id}"
+            )
         return job
 
     def _op_cancel(self, payload: dict[str, Any]) -> dict[str, Any]:

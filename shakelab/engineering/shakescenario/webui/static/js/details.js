@@ -101,7 +101,17 @@ function renderDetails(run) {
         detailRow("Longitude", formatCoordinate(event.longitude)),
         detailRow("Latitude", formatCoordinate(event.latitude)),
         detailRow("Depth", formatDepth(event.depth_km)),
-        detailRow("Status", run.status)
+        detailRow("Status", run.status),
+        detailRow("Status source", {
+            server: "Calculation server",
+            manifest: "Archived manifest",
+            error_log: "Archived error log",
+            unknown: "Not available"
+        }[run.status_source] || "Not available"),
+        detailRow("Registered", run.registered === true ? "Yes" :
+            (run.registered === false ? "No" : "Not verified")),
+        detailRow("Run directory", run.has_run_directory ?
+            "Available" : "Missing")
     ].join("");
 
     const panel = document.getElementById("event-details");

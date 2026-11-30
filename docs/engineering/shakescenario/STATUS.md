@@ -93,7 +93,23 @@ preserved. The WebUI returns HTTP 409, 404, 400, 503 or 502 as appropriate.
 Historical filesystem-only runs cannot be deleted through this route.
 An unconfirmed deletion must not be retried automatically.
 
-Verification: static review; new Flask/TCP/SQLite integration tests
-and REST failure cases await execution on the maintainer's checkout.
-Next: use the server's job status in archive and detail views, retaining
-historical filesystem-only inspection and handling offline operation.
+Verification: the maintainer reported all checks passed on
+`aed01f9b`, including an empty git diff --check result. Exact test
+counts and logs were not supplied.
+
+## Completion increment 1c: authoritative job status
+
+Base: `aed01f9b`. Archive and detail use TCP registry state for
+registered jobs and retain historical filesystem-only inspection.
+Registry lookup failure is explicit; missing manifest no longer
+implies completed. The archive includes registered jobs without run
+directories. Status provenance, registry membership and directory
+availability are exposed; deletion controls require a verified
+terminal job. GET of an unknown TCP job now returns JOB_NOT_FOUND.
+
+Verification: static review; new regression and socket-pair integration
+tests await local execution. Registry listing uses offset pagination
+and is not an atomic snapshot. Server and WebUI must share a run root.
+Full artifact path protection, service indicators, refresh and crash
+recovery remain open. Next: distinguish WebUI and calculation service
+availability (increment 1d).

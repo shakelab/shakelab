@@ -55,6 +55,9 @@ class ScenarioRun:
     completed_at: str | None = None
     has_error: bool = False
     error: JsonDict | None = None
+    status_source: str = "unknown"
+    registered: bool | None = None
+    has_run_directory: bool = False
 
     def to_dict(self) -> JsonDict:
         """Return a JSON-serializable representation."""
@@ -67,6 +70,9 @@ class ScenarioRun:
             "completed_at": self.completed_at,
             "has_error": self.has_error,
             "error": self.error,
+            "status_source": self.status_source,
+            "registered": self.registered,
+            "has_run_directory": self.has_run_directory,
         }
 
 

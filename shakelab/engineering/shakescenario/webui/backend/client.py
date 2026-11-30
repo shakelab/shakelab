@@ -35,6 +35,32 @@ class Client:
         """Return the registered exposure models."""
         return self._client.models_list()
 
+    def list_jobs(self) -> dict[int, dict[str, Any]]:
+        """Fetch all job records using the existing paginated TCP API."""
+        jobs = {}
+        limit = 500
+        offset = 0
+        while True:
+            result = self._client.list_jobs(limit=limit, offset=offset)
+            page = result.get("jobs")
+            if not isinstance(page, list) or len(page) > limit:
+                raise ValueError("Invalid job list response.")
+            for job in page:
+                job_id = job.get("id") if isinstance(job, dict) else None
+                if type(job_id) is not int or not 0 < job_id <= 2**63 - 1:
+                    raise ValueError("Invalid job ID in list response.")
+                jobs[job_id] = job
+            if len(page) < limit:
+                return jobs
+            offset += len(page)
+
+    def get_job(self, job_id: int) -> dict[str, Any]:
+        """Retrieve one job from the TCP service."""
+        job = self._client.get_job(job_id)
+        if job.get("id") != job_id:
+            raise ValueError("Unexpected job ID in server response.")
+        return job
+
     def delete_job(self, job_id: int) -> dict[str, Any]:
         """Delete a terminal job and its artifacts through the server."""
         return self._client.delete_job(job_id, purge=True)
