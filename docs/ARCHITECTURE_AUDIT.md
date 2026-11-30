@@ -335,3 +335,6 @@ event representation, FDSN adapters and application packages is open.
 
 The audit is complete only after these results have been inspected
 and the target graph and remediation plan reviewed by maintainers.
+The [target architecture proposal](ARCHITECTURE_TARGET.md) now records
+candidate domain ownership, shared contracts and a migration sequence.
+It does not resolve the remaining runtime or packaging checks.

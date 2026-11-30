@@ -31,3 +31,35 @@ uploaded products, with the intended model and configuration.
 Review WebUI behavior and interfaces next, then deployment scripts.
 Use a dedicated feature branch; do not mix these changes with the
 documentation-only increment. Record actual test commands and results.
+
+## Next application milestone (handover)
+
+The maintainer chose to pause the broad architecture work after
+[the target design proposal](../../ARCHITECTURE_TARGET.md) and complete
+ShakeScenario independently. The code baseline remains 991e7c51;
+verify remote HEAD and any local WebUI/deployment work at resumption.
+The documentation/audit branches are not yet integrated into develop.
+Read the checkpoint and proposal from the audit branch if needed;
+do not assume they are already present on a feature branch.
+
+Suggested scope, in order:
+
+1. Verify the actual end-to-end server/client workflow, including
+   optional ShakeMap/IMT uploads, with the intended scenario model;
+   check scientific results against agreed references if discrepancies
+   remain. Inspect existing logs before repeating completed work.
+2. Review and complete the WebUI against its existing blueprint and
+   implemented API/REST endpoints. Confirm run listing/selection,
+   event metadata, damage layers, asset details, run status, outputs,
+   errors and submission behavior where implemented or in scope.
+3. Harmonize CLI/configuration and prepare reproducible server/WebUI
+   installation, service and upgrade instructions/scripts. Check
+   local and intended deployment environments, not only unit tests.
+4. Execute regression and integration checks; record versions,
+   commands, actual results and remaining operational limitations.
+
+This is a proposed completion checklist, not evidence that these
+features are missing or complete. Confirm the scope against current
+code and the maintainer's priorities. Retain the current scientific
+interfaces and application layout; no PEP 420 migration, shared model
+redesign or repository extraction is required for this milestone.

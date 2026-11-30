@@ -19,7 +19,8 @@ documentation review, not a new scientific validation.
 | Documentation baseline | [57763f2b](https://github.com/shakelab/shakelab/commit/57763f2b28e9e992ade99c250d4b7cd6627c065c) |
 | CI on documentation baseline | [Passed](https://github.com/shakelab/shakelab/actions/runs/46392977562) |
 | Local regression (developer report) | 2924 passed, 5 subtests passed, 63.30 s; clean git diff --check |
-| Architecture audit | Full static scan at 192eae36, zero parse errors; target architecture under review |
+| Architecture audit | Full static scan at 192eae36, zero parse errors; review at d8ab9a9a |
+| Target design | [Proposal](ARCHITECTURE_TARGET.md) drafted; decisions and runtime checks pending |
 
 Remote branch comparison against the baseline (2026-11-30):
 
@@ -35,16 +36,22 @@ other clones and unpushed modifications were not inspected.
 
 ## Active work
 
-- [ShakeScenario](engineering/shakescenario/STATUS.md): transfer support
-  present in baseline; resume verification and WebUI work separately.
+- [ShakeScenario](engineering/shakescenario/STATUS.md): immediate next
+  development priority, on a separate feature branch. Complete WebUI,
+  operational verification and deployment tooling without requiring
+  architectural migration.
 - [Location](location/STATUS.md): recover and review the separate
   branch against current scientific and API contracts.
 - Documentation infrastructure: local regression and CI confirmed;
   integration into develop remains pending explicit approval.
-- [Architecture audit](ARCHITECTURE_AUDIT.md): initial findings and
-  scanner and static results reviewed on the audit branch. Site and
-  Seismicity require maturity-aware design, including shared contracts
-  with Location; proposed boundaries are not yet approved.
+- [Architecture audit](ARCHITECTURE_AUDIT.md): static scan and targeted
+  source review complete for the inspected baseline. Remaining runtime,
+  API, resource and packaging checks are open.
+- [Target architecture](ARCHITECTURE_TARGET.md): proposed ownership and
+  dependency policy, shared medium/event/unit contracts and migration
+  sequence. Pause this work for the ShakeScenario milestone. Review
+  open decisions before updating normative documents or restructuring.
+  No scientific code or packaging changes in the target-design increment.
 
 ## Evidence and checkpoint policy
 

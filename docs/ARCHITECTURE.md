@@ -33,8 +33,11 @@ documentation and interfaces.
 At the inspected baseline the distribution is a single Python package,
 with subpackages
 for signals, seismicity, groundmotion, site, hazard, exploration,
-engineering, graphics and libutils. The actual dependency graph is
-not yet audited. The target direction is a shared foundation of
+engineering, graphics and libutils. The explicit static dependency
+inventory is recorded in [ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md);
+runtime and packaging checks remain open. The detailed scientific
+boundaries in [ARCHITECTURE_TARGET.md](ARCHITECTURE_TARGET.md) are a
+proposal, not normative contracts. The target direction is a shared foundation of
 scientific primitives, domain algorithms and higher-level composition,
 with applications and adapters above them. This is a conceptual
 layering, not an assertion that current imports conform to it.

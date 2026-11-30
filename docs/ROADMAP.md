@@ -7,7 +7,7 @@ in [ARCHITECTURE.md](ARCHITECTURE.md), evidence in [STATUS.md](STATUS.md).
 Priorities are not release promises. Scientific work may proceed
 alongside infrastructure work on separately scoped branches.
 
-## 1. Development infrastructure (current)
+## 1. Development infrastructure (integration pending)
 
 - Separate durable design, normative conventions, engineering workflow,
   priorities and validation checkpoints.
@@ -27,6 +27,11 @@ required regression checks.
   time, geometry, units and domain abstractions without speculative moves.
 - Review historical branches individually; integrate location work
   against current APIs with tests. Do not merge old branches blindly.
+- Static audit recorded; [target architecture](ARCHITECTURE_TARGET.md)
+  drafted for review. Resolve open scientific ownership decisions and
+  verify runtime/packaging closure before broad refactoring.
+- Pause the broad architecture work at this checkpoint while the
+  separate ShakeScenario application completion milestone proceeds.
 
 Exit: a reproducible dependency inventory, a reviewed target graph,
 identified compatibility risks and a prioritized remediation plan.

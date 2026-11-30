@@ -77,6 +77,8 @@ version 3 or later.
 - [Roadmap](ROADMAP.md): development priorities and planned work.
 - [Architecture audit](ARCHITECTURE_AUDIT.md): implementation inventory,
   dependency findings and review criteria.
+- [Target architecture (proposal)](ARCHITECTURE_TARGET.md): domain
+  ownership, shared models, dependency policy and migration sequence.
 - [Status](STATUS.md): inspected repository baseline and active checkpoints.
 - [Decision records](decisions/README.md): significant design decisions.
 - [Agent instructions](../AGENTS.md): concise entry point for coding agents.
