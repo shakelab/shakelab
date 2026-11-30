@@ -19,7 +19,7 @@ documentation review, not a new scientific validation.
 | Documentation baseline | [57763f2b](https://github.com/shakelab/shakelab/commit/57763f2b28e9e992ade99c250d4b7cd6627c065c) |
 | CI on documentation baseline | [Passed](https://github.com/shakelab/shakelab/actions/runs/46392977562) |
 | Local regression (developer report) | 2924 passed, 5 subtests passed, 63.30 s; clean git diff --check |
-| Architecture audit | Initial inventory and targeted review; full static scan pending |
+| Architecture audit | Full static scan at 192eae36, zero parse errors; target architecture under review |
 
 Remote branch comparison against the baseline (2026-11-30):
 
@@ -42,8 +42,9 @@ other clones and unpushed modifications were not inspected.
 - Documentation infrastructure: local regression and CI confirmed;
   integration into develop remains pending explicit approval.
 - [Architecture audit](ARCHITECTURE_AUDIT.md): initial findings and
-  scanner available on a separate audit branch; run and review the
-  full scan before proposing changes.
+  scanner and static results reviewed on the audit branch. Site and
+  Seismicity require maturity-aware design, including shared contracts
+  with Location; proposed boundaries are not yet approved.
 
 ## Evidence and checkpoint policy
 
