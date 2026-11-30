@@ -35,3 +35,24 @@ Only verified registered terminal jobs have enabled delete controls.
 The server must use the same run root as the WebUI. Registry listing
 uses the existing paginated TCP operation, not a transactional snapshot;
 concurrent registry changes can affect a listing until the next refresh.
+
+
+## Service status
+
+The footer reports three independent checks: Flask WebUI availability
+(`GET /api/v1/status`), a verified TCP ping
+(`GET /api/v1/server`) and archive registry availability
+(`GET /api/v1/runs`). A failed WebUI status request leaves calculation
+status unknown; an explicit offline response from the WebUI is not
+inferred from a browser/network error. If the calculation service is
+offline, filesystem results remain available. New scenario controls
+require verified calculation availability; the server remains the
+authority for accepting operations. Checks run on initialization and
+manual Refresh, not continuously.
+
+Optional frontend regression tests (Node.js 22 or compatible, no npm
+dependencies), from the repository root:
+
+```sh
+node --test tests/engineering/shakescenario/webui/test_service_status.cjs
+```

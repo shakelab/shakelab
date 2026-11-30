@@ -1,19 +1,31 @@
 "use strict";
 
 /**
- * Update footer information.
+ * Update independent service and archive indicators.
  */
 function updateFooter() {
+    const backendStatus = document.getElementById("backend-status");
     const serverStatus = document.getElementById("server-status");
+    const archiveStatus = document.getElementById("archive-status");
     const selectedScenario = document.getElementById("selected-scenario");
 
-    if (serverStatus) {
-        const status = AppState.serverStatus &&
-            AppState.serverStatus.status
-            ? AppState.serverStatus.status
-            : "unknown";
+    if (backendStatus) {
+        backendStatus.textContent = `WebUI: ${AppState.backendStatus}`;
+    }
 
-        serverStatus.textContent = `Server status: ${status}`;
+    if (serverStatus) {
+        const status = AppState.serverStatus?.status || "unknown";
+        serverStatus.textContent = `Calculation server: ${status}`;
+    }
+
+    if (archiveStatus) {
+        const label = {
+            registry: "registry verified",
+            filesystem: "filesystem only",
+            unavailable: "unavailable",
+            unknown: "not verified"
+        }[AppState.archiveStatus] || "not verified";
+        archiveStatus.textContent = `Archive: ${label}`;
     }
 
     if (selectedScenario) {
@@ -21,21 +33,50 @@ function updateFooter() {
             ? `Selected scenario: ${AppState.selectedRunId}`
             : "No selected scenario";
     }
+
+    const enabled = isCalculationAvailable();
+    ["btn-new-run", "btn-submit-scenario"].forEach((id) => {
+        const button = document.getElementById(id);
+        if (button) {
+            button.disabled = !enabled;
+            button.title = enabled ? "" :
+                "Calculation service unavailable or not verified. Refresh.";
+        }
+    });
 }
 
 /**
- * Load server status.
+ * Check Flask first; a failed web request does not prove TCP is offline.
  */
 async function loadStatus() {
+    setBackendStatus("unknown");
+    setServerStatus(null);
+    updateFooter();
+
     try {
         const status = await getStatus();
+        if (status?.status !== "online") {
+            throw new Error("Unexpected WebUI status response.");
+        }
+        setBackendStatus("online");
+    } catch (error) {
+        console.warn("Unable to verify WebUI backend:", error);
+        setBackendStatus("unavailable");
+        updateFooter();
+        return;
+    }
+
+    try {
+        const status = await getServer();
+        if (status?.status !== "online") {
+            throw new Error("Unexpected calculation status response.");
+        }
         setServerStatus(status);
     } catch (error) {
-        console.error("Unable to load server status:", error);
-        setServerStatus({
-            status: "offline",
-            error: error.message
-        });
+        console.warn("Unable to verify calculation service:", error);
+        const offline = error.httpStatus === 503 &&
+            error.payload?.status === "offline";
+        setServerStatus({ status: offline ? "offline" : "unknown" });
     }
 
     updateFooter();
@@ -75,9 +116,18 @@ function getDefaultRun(runs) {
 async function loadRuns() {
     try {
         const payload = await getRuns();
-        const runs = Array.isArray(payload) ? payload : payload.runs;
+        const runs = Array.isArray(payload) ? payload : payload?.runs;
+        if (!Array.isArray(runs)) {
+            throw new Error("Unexpected scenario archive response.");
+        }
+        setArchiveStatus(
+            payload.registry_available === true ? "registry" :
+                (payload.registry_available === false ? "filesystem" :
+                    "unknown")
+        );
+        updateFooter();
 
-        setRuns(runs || []);
+        setRuns(runs);
 
         const filtered = applyFilters(AppState.runs, AppState.filters);
         renderArchive(filtered);
@@ -89,6 +139,8 @@ async function loadRuns() {
         }
     } catch (error) {
         console.error("Unable to load runs:", error);
+        setArchiveStatus("unavailable");
+        updateFooter();
         setRuns([]);
         renderArchive([]);
         clearDetails();
@@ -302,8 +354,13 @@ function bindAppEvents() {
 
     if (refreshButton) {
         refreshButton.addEventListener("click", async () => {
-            await loadStatus();
-            await loadRuns();
+            refreshButton.disabled = true;
+            try {
+                await loadStatus();
+                await loadRuns();
+            } finally {
+                refreshButton.disabled = false;
+            }
         });
     }
 

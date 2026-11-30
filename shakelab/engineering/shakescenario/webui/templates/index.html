@@ -30,7 +30,7 @@
             </button>
             <button
                 id="btn-new-run"
-                class="nav-button primary">
+                class="nav-button primary" disabled>
                 New scenario
             </button>
         </nav>
@@ -269,7 +269,8 @@
                     <button id="btn-cancel-new-scenario" type="button">
                         Cancel
                     </button>
-                    <button class="primary" type="submit">
+                    <button id="btn-submit-scenario"
+                            class="primary" type="submit" disabled>
                         Run scenario
                     </button>
                 </div>
@@ -278,7 +279,9 @@
     </div>
 
     <footer class="app-footer">
-        <span id="server-status">Server status: unknown</span>
+        <span id="backend-status">WebUI: unknown</span>
+        <span id="server-status">Calculation server: unknown</span>
+        <span id="archive-status">Archive: not verified</span>
         <span id="selected-scenario">No selected scenario</span>
     </footer>
 

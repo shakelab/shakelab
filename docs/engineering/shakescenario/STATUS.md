@@ -107,9 +107,24 @@ directories. Status provenance, registry membership and directory
 availability are exposed; deletion controls require a verified
 terminal job. GET of an unknown TCP job now returns JOB_NOT_FOUND.
 
-Verification: static review; new regression and socket-pair integration
-tests await local execution. Registry listing uses offset pagination
-and is not an atomic snapshot. Server and WebUI must share a run root.
-Full artifact path protection, service indicators, refresh and crash
-recovery remain open. Next: distinguish WebUI and calculation service
-availability (increment 1d).
+Verification: the maintainer reported all Python tests passed on
+`749f503a`; JavaScript syntax verification was not performed because
+Node.js was not installed. Exact counts and logs were not supplied.
+Registry listing uses offset pagination and is not an atomic snapshot.
+Server and WebUI must share a run root.
+
+## Completion increment 1d: service availability
+
+Base: `749f503a`. Distinct WebUI, calculation server and archive
+indicators use the existing REST endpoints. The server endpoint
+validates the TCP ping identity, API version and protocol. A failed
+WebUI request does not establish calculation service status. The
+archive can remain readable without the calculation service; new
+scenario controls require verified availability. Service checks occur
+at startup and manual refresh; no periodic polling is introduced.
+
+Verification: static review; Python and optional Node.js regression
+tests await local execution. Node.js is a development-only tool, not
+an application dependency. Browser/operational verification is still
+required. Next: REST run and artifact path validation (increment 1e).
+Automatic recovery of interrupted jobs remains open.

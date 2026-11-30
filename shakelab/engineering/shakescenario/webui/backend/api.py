@@ -48,6 +48,12 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
 
         try:
             capabilities = client.ping()
+            if (
+                capabilities.get("name") != "shakescenario-server"
+                or capabilities.get("api_version") != 1
+                or capabilities.get("protocol") != "json-tcp-length-prefixed"
+            ):
+                raise ValueError("Unexpected ShakeScenario ping response.")
 
             return jsonify({
                 "status": "online",
@@ -55,11 +61,14 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
                 "capabilities": capabilities,
             })
 
-        except Exception as exc:
+        except Exception:
+            current_app.logger.warning(
+                "Calculation service unavailable", exc_info=True,
+            )
             return jsonify({
                 "status": "offline",
                 "server": server_info,
-                "error": str(exc),
+                "error": "Calculation service is unavailable.",
             }), 503
 
     @api.get("/models")

@@ -88,6 +88,10 @@ function resetScenarioForm() {
 }
 
 async function openNewScenarioDialog() {
+    if (!isCalculationAvailable()) {
+        return;
+    }
+
     const modal = document.getElementById("new-scenario-modal");
 
     if (!modal) {
@@ -158,6 +162,14 @@ function validateScenarioPayload(payload) {
 
 async function handleScenarioSubmit(event) {
     event.preventDefault();
+
+    if (!isCalculationAvailable()) {
+        setScenarioMessage(
+            "Calculation service unavailable. Refresh before submitting.",
+            "error"
+        );
+        return;
+    }
 
     const payload = readScenarioForm();
     const error = validateScenarioPayload(payload);

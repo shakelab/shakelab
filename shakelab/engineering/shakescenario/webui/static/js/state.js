@@ -11,7 +11,9 @@ const AppState = {
         magnitudeMax: null,
         status: ""
     },
+    backendStatus: "unknown",
     serverStatus: null,
+    archiveStatus: "unknown",
     impactAssets: [],
     availableLayers: []
 };
@@ -36,6 +38,19 @@ function setFilters(filters) {
         magnitudeMax: filters.magnitudeMax,
         status: filters.status || ""
     };
+}
+
+function setBackendStatus(status) {
+    AppState.backendStatus = status;
+}
+
+function setArchiveStatus(status) {
+    AppState.archiveStatus = status;
+}
+
+function isCalculationAvailable() {
+    return AppState.backendStatus === "online" &&
+        AppState.serverStatus?.status === "online";
 }
 
 function setServerStatus(status) {

@@ -26,18 +26,21 @@ async function requestJson(url, options = {}) {
                 ? payload.error
                 : `HTTP error ${response.status}`;
 
-        throw new Error(message);
+        const error = new Error(message);
+        error.httpStatus = response.status;
+        error.payload = payload;
+        throw error;
     }
 
     return payload;
 }
 
 async function getStatus() {
-    return requestJson(`${API_BASE}/status`);
+    return requestJson(`${API_BASE}/status`, { cache: "no-store" });
 }
 
 async function getServer() {
-    return requestJson(`${API_BASE}/server`);
+    return requestJson(`${API_BASE}/server`, { cache: "no-store" });
 }
 
 async function getModels() {
@@ -55,11 +58,14 @@ async function submitScenario(data) {
 }
 
 async function getRuns() {
-    return requestJson(`${API_BASE}/runs`);
+    return requestJson(`${API_BASE}/runs`, { cache: "no-store" });
 }
 
 async function getRun(jobId) {
-    return requestJson(`${API_BASE}/runs/${encodeURIComponent(jobId)}`);
+    return requestJson(
+        `${API_BASE}/runs/${encodeURIComponent(jobId)}`,
+        { cache: "no-store" }
+    );
 }
 
 async function deleteRun(jobId) {

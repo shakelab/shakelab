@@ -410,3 +410,45 @@ def test_historical_manifest_model_precedence(client, tmp_path):
     )
     run = client.get("/api/v1/runs/job_000001").get_json()
     assert run["model_id"] == "old"
+
+
+def test_webui_status_independent_of_calculation_server(client):
+    response = client.get("/api/v1/status")
+    assert response.status_code == 200
+    assert response.get_json()["status"] == "online"
+
+    response = client.get("/api/v1/server")
+    assert response.status_code == 503
+    assert response.get_json()["status"] == "offline"
+    assert "test server offline" not in response.get_json()["error"]
+
+
+def test_calculation_server_ping(client, tcp_server):
+    response = client.get("/api/v1/server")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["status"] == "online"
+    assert data["capabilities"] == {
+        "name": "shakescenario-server",
+        "api_version": 1,
+        "protocol": "json-tcp-length-prefixed",
+    }
+
+
+@pytest.mark.parametrize("capabilities", [
+    {},
+    {"name": "other", "api_version": 1,
+     "protocol": "json-tcp-length-prefixed"},
+    {"name": "shakescenario-server", "api_version": 2,
+     "protocol": "json-tcp-length-prefixed"},
+    {"name": "shakescenario-server", "api_version": 1,
+     "protocol": "other"},
+])
+def test_unexpected_ping_not_online(client, monkeypatch, capabilities):
+    monkeypatch.setattr(
+        ShakeScenarioClient, "ping", lambda self: capabilities,
+    )
+    response = client.get("/api/v1/server")
+    assert response.status_code == 503
+    assert response.get_json()["status"] == "offline"
+    assert client.get("/api/v1/status").get_json()["status"] == "online"

@@ -521,9 +521,17 @@ Purpose:
 
 Initial content:
 
-- server status;
+- WebUI backend availability;
+- calculation service availability (TCP ping);
+- registry availability or filesystem-only archive mode;
 - selected scenario;
 - last update time, if available.
+
+The three availability checks are independent. If the WebUI cannot be
+contacted, the calculation service status is unknown. A successful
+Flask response does not imply a successful TCP ping. Offline calculation
+service must not disable historical archive inspection. New scenarios
+require a successful service check; a manual refresh rechecks status.
 
 Possible future content:
 
