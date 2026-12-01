@@ -1,9 +1,20 @@
 """Validate the WebUI scenario request before canonical client submission."""
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
+import json
 import math
+from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 from typing import Any
+import zipfile
+
+from werkzeug.utils import secure_filename
+
+from shakelab.engineering.shakescenario.product_upload import (
+    CHUNK_SIZE, MAX_ATTACHMENT_BYTES,
+)
 
 from shakelab.groundmotion.providers import (
     validate_source_geometry,
@@ -152,3 +163,71 @@ def parse_scenario(data: Any) -> dict[str, Any]:
     if errors:
         raise SubmissionError(errors, missing)
     return values
+
+# Allow space for multipart headers and the JSON scenario metadata.
+MAX_SCENARIO_BYTES = 64 * 1024
+MAX_REQUEST_BYTES = MAX_ATTACHMENT_BYTES + 1024 * 1024
+
+
+@contextmanager
+def scenario_arguments(request):
+    """Parse JSON or stage one multipart product for synchronous submit.
+
+    The canonical client receives a regular local file. The temporary
+    directory is removed on success, validation failure or TCP failure.
+    Scientific product validation and provider selection remain server
+    responsibilities.
+    """
+    if request.mimetype != "multipart/form-data":
+        yield parse_scenario(request.get_json(silent=True))
+        return
+
+    if set(request.form) != {"scenario"} or len(
+        request.form.getlist("scenario")
+    ) != 1:
+        raise SubmissionError({
+            "request": "Supply exactly one scenario JSON field.",
+        })
+    raw = request.form["scenario"]
+    if len(raw.encode("utf-8")) > MAX_SCENARIO_BYTES:
+        raise SubmissionError({"scenario": "Scenario metadata too large."})
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        raise SubmissionError({"scenario": "Invalid JSON."}) from exc
+    values = parse_scenario(data)
+
+    keys = list(request.files)
+    if len(keys) != 1 or keys[0] not in ("imt_file", "shakemap"):
+        raise SubmissionError({
+            "product": "Supply exactly one IMT JSON or ShakeMap ZIP.",
+        })
+    key = keys[0]
+    if len(request.files.getlist(key)) != 1:
+        raise SubmissionError({"product": "Supply only one product."})
+    upload = request.files[key]
+    suffix = ".json" if key == "imt_file" else ".zip"
+    filename = secure_filename(upload.filename or "")
+    if not filename or len(filename) > 255 or not filename.lower().endswith(
+        suffix
+    ):
+        raise SubmissionError({"product": f"Expected a {suffix} file."})
+
+    with TemporaryDirectory(prefix="shakewebui_") as folder:
+        path = Path(folder) / filename
+        size = 0
+        with path.open("wb") as stream:
+            while True:
+                chunk = upload.stream.read(CHUNK_SIZE)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_ATTACHMENT_BYTES:
+                    raise SubmissionError({"product": "Product too large."})
+                stream.write(chunk)
+        if not size:
+            raise SubmissionError({"product": "Product is empty."})
+        if key == "shakemap" and not zipfile.is_zipfile(path):
+            raise SubmissionError({"product": "Invalid ShakeMap ZIP."})
+        values[key] = path
+        yield values

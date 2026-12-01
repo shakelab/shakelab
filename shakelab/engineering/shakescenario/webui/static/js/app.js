@@ -34,13 +34,20 @@ function updateFooter() {
             : "No selected scenario";
     }
 
-    const enabled = isCalculationAvailable();
+    const enabled = isCalculationAvailable() && !AppState.submittingScenario;
     ["btn-new-run", "btn-submit-scenario"].forEach((id) => {
         const button = document.getElementById(id);
         if (button) {
             button.disabled = !enabled;
-            button.title = enabled ? "" :
-                "Calculation service unavailable or not verified. Refresh.";
+            button.title = AppState.submittingScenario ? "Submission in progress." :
+                (enabled ? "" :
+                 "Calculation service unavailable or not verified. Refresh.");
+        }
+    });
+    ["btn-close-new-scenario", "btn-cancel-new-scenario"].forEach((id) => {
+        const button = document.getElementById(id);
+        if (button) {
+            button.disabled = AppState.submittingScenario;
         }
     });
 }
@@ -113,7 +120,7 @@ function getDefaultRun(runs) {
 /**
  * Load and render archive.
  */
-async function loadRuns() {
+async function loadRuns(preferredJobId = null) {
     try {
         const payload = await getRuns();
         const runs = Array.isArray(payload) ? payload : payload?.runs;
@@ -134,7 +141,9 @@ async function loadRuns() {
 
         const defaultRun = getDefaultRun(filtered);
 
-        if (defaultRun) {
+        if (preferredJobId) {
+            await selectRun(preferredJobId);
+        } else if (defaultRun) {
             await selectRun(defaultRun.job_id);
         }
     } catch (error) {

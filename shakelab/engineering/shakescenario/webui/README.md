@@ -76,8 +76,8 @@ The existing JSON POST /api/v1/scenarios accepts the flat form fields
 `latitude` and `depth` (kilometres, positive down). The WebUI adapter
 maps `depth` to `depth_km` and delegates request construction and unit
 conversion to `ShakeScenarioClient.submit_scenario()`. The existing
-HTTP request and response contracts remain unchanged. Advanced source
-parameters and product uploads are separate completion increments.
+JSON request and response contracts remain unchanged. Advanced source
+parameters and optional product uploads are described below.
 
 ### Event and source overrides (2b–2d)
 
@@ -131,3 +131,37 @@ ratio as explicit overrides unless entered separately. Other inherited
 constraints are not removed. Completed-run details summarize distinct
 resolved sources from source_trace.json, including the relation actually
 used. Configuration metadata is not a guarantee of runtime validity.
+
+### Optional product upload and submission feedback (2e–2f)
+
+Select a model first. The form offers IMT JSON or ShakeMap ZIP only
+when the model capability metadata describes exactly one matching
+provider. The default does not upload a file and inherits the model
+configuration. Mixed-provider models may still use GMPE source overrides.
+The server remains authoritative for provider selection, product
+metadata, schema validation and scientific coverage; capability
+metadata is not a coverage guarantee.
+
+The same POST /api/v1/scenarios endpoint accepts multipart/form-data
+with one text field named scenario (the flat JSON object above) and
+exactly one file field named imt_file or shakemap. Filenames are
+sanitized for local staging. The file is staged in a temporary directory
+and passed to the canonical Python client's existing binary submit;
+temporary files are removed even on failure. No second upload protocol
+or result storage format is introduced. The file limit is 128 MiB,
+the multipart request limit is 129 MiB and the metadata limit is 64 KiB.
+Malformed fields or attachments are rejected with HTTP 400; oversized
+HTTP bodies return 413. Scientific product validation is performed
+by the calculation service, not by the WebUI.
+
+The form guards concurrent submissions, disables submission and close
+controls while awaiting a response, and closes after receiving a valid
+job ID. The archive displays acceptance feedback and requests the new
+job detail. Acceptance is not completion. An uncertain connection
+failure is never retried automatically: inspect the archive first.
+The guard is browser-local, not a distributed idempotency guarantee.
+
+Production HTTP proxy and WSGI timeouts/body limits must permit the
+upload and existing bounded TCP transfer/response time. Deployment
+configuration remains a subsequent increment. Automatic job polling,
+real-model coverage and browser verification remain separate work.

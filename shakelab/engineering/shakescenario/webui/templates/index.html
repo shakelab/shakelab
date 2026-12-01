@@ -143,6 +143,8 @@
                 <div>
                     <h2>Calculated scenarios</h2>
                     <p id="archive-count">No scenarios loaded</p>
+                    <p id="submission-feedback" role="status"
+                       aria-live="polite"></p>
                 </div>
             </div>
 
@@ -261,6 +263,24 @@
                     <input id="scenario-tag" type="text"
                            placeholder="Optional scenario label">
                 </label>
+
+                <div class="scenario-form-section">
+                    <h3>Ground-motion product (optional)</h3>
+                </div>
+                <label>
+                    Product
+                    <select id="scenario-product-kind">
+                        <option value="">Model configuration (no upload)</option>
+                        <option value="imt" disabled>IMT JSON</option>
+                        <option value="shakemap" disabled>ShakeMap ZIP</option>
+                    </select>
+                </label>
+                <label>
+                    Product file
+                    <input id="scenario-product-file" type="file" disabled>
+                </label>
+                <p id="scenario-product-info" class="source-info"
+                   aria-live="polite"></p>
 
                 <div class="scenario-form-section">
                     <h3>Source configuration</h3>

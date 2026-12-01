@@ -47,7 +47,16 @@ async function getModels() {
     return requestJson(`${API_BASE}/models`, { cache: "no-store" });
 }
 
-async function submitScenario(data) {
+async function submitScenario(data, product = null) {
+    if (product) {
+        const body = new FormData();
+        body.append("scenario", JSON.stringify(data));
+        body.append(product.kind === "imt" ? "imt_file" : "shakemap",
+            product.file);
+        return requestJson(`${API_BASE}/scenarios`, {
+            method: "POST", body
+        });
+    }
     return requestJson(`${API_BASE}/scenarios`, {
         method: "POST",
         headers: {

@@ -132,3 +132,31 @@ test("provider defaults are not misrepresented as a guaranteed scaling result",
         ), /not verified/);
     }
 );
+
+test("upload choices require exactly one matching provider", () => {
+    const f = fixture();
+    const kinds = providers => JSON.parse(vm.runInContext(
+        "JSON.stringify(availableProductKinds(" +
+        JSON.stringify({ providers }) + "))", f.ctx
+    ));
+    assert.deepEqual(kinds([{ backend: "gmpe" }]), []);
+    assert.deepEqual(kinds([{ backend: "imt" }, { backend: "shakemap" }]),
+        ["imt", "shakemap"]);
+    assert.deepEqual(kinds([{ backend: "imt" }, { backend: "imt" }]), []);
+});
+
+test("product file type and size are checked", () => {
+    const f = fixture();
+    const validate = (kind, file) => vm.runInContext(
+        "validateScenarioProduct(" + JSON.stringify(kind) + "," +
+        JSON.stringify(file) + ")", f.ctx
+    );
+    assert.equal(validate("imt", { name: "test.json", size: 2 }), null);
+    assert.equal(validate("shakemap", { name: "TEST.ZIP", size: 2 }), null);
+    assert.match(validate("imt", { name: "test.zip", size: 2 }), /json/);
+    assert.match(validate("imt", null), /nonempty/);
+    assert.match(validate("imt", { name: "test.json", size: 0 }), /nonempty/);
+    assert.match(validate("imt", {
+        name: "test.json", size: 128 * 1024 * 1024 + 1
+    }), /128 MiB/);
+});

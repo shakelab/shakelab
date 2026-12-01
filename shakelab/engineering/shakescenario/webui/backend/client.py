@@ -10,6 +10,7 @@ ShakeScenario client library.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from shakelab.engineering.shakescenario.shakeclient import ShakeScenarioClient
@@ -78,12 +79,16 @@ class Client:
         event_id: str | None = None,
         source_geometry: str | None = None,
         source_parameters: dict[str, float] | None = None,
+        shakemap: Path | None = None,
+        imt_file: Path | None = None,
     ) -> dict[str, Any]:
         """Submit a scenario; depth is in km, positive downward."""
         optional = {
             "event_id": event_id,
             "source_geometry": source_geometry,
             "source_parameters": source_parameters,
+            "shakemap": shakemap,
+            "imt_file": imt_file,
         }
         return self._client.submit_scenario(
             tag=tag,

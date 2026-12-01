@@ -784,3 +784,11 @@ available. Do not retain incompatible fixed dimensions or the legacy
 point_source_distances flag. The core retains opt-in scaling for other
 applications. The actual scaling used and resolved geometry are recorded
 in source_trace.json and summarized by the WebUI in completed-run details.
+
+### WebUI product submission
+
+The WebUI accepts the same event/source inputs and optional single
+IMT JSON or ShakeMap ZIP as the canonical Python client. It delegates
+the upload to the existing TCP submission protocol and retains server
+validation and job provenance. See the [WebUI README](webui/README.md)
+for multipart fields, limits and submission feedback.

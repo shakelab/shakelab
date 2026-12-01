@@ -28,6 +28,68 @@ function getScenarioModelIds(payload) {
 }
 
 let scenarioCapabilities = {};
+const MAX_SCENARIO_PRODUCT_BYTES = 128 * 1024 * 1024;
+
+function availableProductKinds(capability) {
+    const providers = capability?.providers;
+    if (!Array.isArray(providers)) {
+        return [];
+    }
+    return ["imt", "shakemap"].filter(kind =>
+        providers.filter(provider => provider.backend === kind).length === 1
+    );
+}
+
+function updateProductConfiguration() {
+    const model = document.getElementById("scenario-model");
+    const selector = document.getElementById("scenario-product-kind");
+    const file = document.getElementById("scenario-product-file");
+    const info = document.getElementById("scenario-product-info");
+    if (!model || !selector || !file || !info) {
+        return;
+    }
+    const kinds = availableProductKinds(scenarioCapabilities[model.value]);
+    for (const option of selector.options) {
+        option.disabled = option.value !== "" && !kinds.includes(option.value);
+    }
+    if (selector.value && !kinds.includes(selector.value)) {
+        selector.value = "";
+    }
+    if (file.dataset.kind !== selector.value) {
+        file.value = "";
+        file.dataset.kind = selector.value;
+    }
+    file.disabled = !selector.value;
+    file.accept = selector.value === "imt" ? ".json" : ".zip";
+    info.textContent = kinds.length
+        ? "Available uploads: " + kinds.join(", ") +
+          ". One product, at most 128 MiB. The server verifies coverage."
+        : "No unambiguous upload provider verified for this model.";
+}
+
+function validateScenarioProduct(kind, file) {
+    if (!["imt", "shakemap"].includes(kind)) {
+        return "Invalid product type.";
+    }
+    if (!file || !Number.isFinite(file.size) || file.size <= 0) {
+        return "Select a nonempty product file.";
+    }
+    if (file.size > MAX_SCENARIO_PRODUCT_BYTES) {
+        return "Product exceeds 128 MiB.";
+    }
+    const extension = kind === "imt" ? ".json" : ".zip";
+    if (!file.name.toLowerCase().endsWith(extension)) {
+        return `Expected a ${extension} file.`;
+    }
+    return null;
+}
+
+function setSubmissionFeedback(message) {
+    const element = document.getElementById("submission-feedback");
+    if (element) {
+        element.textContent = message;
+    }
+}
 
 function getSourceConfiguration(capability, geometry) {
     if (!capability || !Array.isArray(capability.providers)) {
@@ -76,6 +138,7 @@ function updateSourceConfiguration() {
             scenarioCapabilities[model.value], geometry.value
         );
     }
+    updateProductConfiguration();
 }
 
 function setScenarioMessage(text, cssClass = "") {
@@ -143,7 +206,7 @@ function resetScenarioForm() {
 }
 
 async function openNewScenarioDialog() {
-    if (!isCalculationAvailable()) {
+    if (AppState.submittingScenario || !isCalculationAvailable()) {
         return;
     }
 
@@ -160,6 +223,9 @@ async function openNewScenarioDialog() {
 }
 
 function closeNewScenarioDialog() {
+    if (AppState.submittingScenario) {
+        return;
+    }
     const modal = document.getElementById("new-scenario-modal");
 
     if (!modal) {
@@ -273,6 +339,9 @@ function validateScenarioPayload(payload) {
 async function handleScenarioSubmit(event) {
     event.preventDefault();
 
+    if (AppState.submittingScenario) {
+        return;
+    }
     if (!isCalculationAvailable()) {
         setScenarioMessage(
             "Calculation service unavailable. Refresh before submitting.",
@@ -289,27 +358,62 @@ async function handleScenarioSubmit(event) {
         return;
     }
 
-    setScenarioMessage("Submitting scenario...");
+    const kind = document.getElementById("scenario-product-kind")?.value;
+    const file = document.getElementById("scenario-product-file")?.files?.[0];
+    let product = null;
+    if (kind) {
+        if (!availableProductKinds(
+            scenarioCapabilities[payload.model_id]
+        ).includes(kind)) {
+            setScenarioMessage("No unique matching upload provider.", "error");
+            return;
+        }
+        const productError = validateScenarioProduct(kind, file);
+        if (productError) {
+            setScenarioMessage(productError, "error");
+            return;
+        }
+        product = { kind, file };
+    }
+
+    AppState.submittingScenario = true;
+    updateFooter();
+    setScenarioMessage(product
+        ? "Uploading product and submitting scenario..."
+        : "Submitting scenario...");
+    let runId;
 
     try {
-        const response = await submitScenario(payload);
-        const jobId = response.job_id || "unknown";
-
-        setScenarioMessage(
-            `Scenario submitted successfully: ${jobId}`,
-            "success"
-        );
-
-        await loadRuns();
-
+        const response = await submitScenario(payload, product);
+        if (!Number.isSafeInteger(response?.job_id) || response.job_id <= 0) {
+            throw new Error("Missing or invalid job ID.");
+        }
+        runId = "job_" + String(response.job_id).padStart(6, "0");
     } catch (submitError) {
         const fields = submitError.payload?.fields;
-        const message = fields
+        let message = fields
             ? Object.entries(fields).map(([field, reason]) =>
                 `${field}: ${reason}`).join("; ")
             : submitError.message;
+        if (![400, 413].includes(submitError.httpStatus)) {
+            message += " Check the archive before retrying; no automatic retry.";
+            setSubmissionFeedback(message);
+        }
         setScenarioMessage(message, "error");
+        return;
+    } finally {
+        AppState.submittingScenario = false;
+        updateFooter();
     }
+
+    setSubmissionFeedback(`Scenario accepted: ${runId}`);
+    const form = document.getElementById("new-scenario-form");
+    if (form) {
+        form.reset();
+    }
+    updateProductConfiguration();
+    closeNewScenarioDialog();
+    await loadRuns(runId);
 }
 
 function bindNewScenarioDialog() {
@@ -334,7 +438,8 @@ function bindNewScenarioDialog() {
     if (form) {
         form.addEventListener("submit", handleScenarioSubmit);
     }
-    ["scenario-model", "scenario-source-geometry"].forEach((id) => {
+    ["scenario-model", "scenario-source-geometry",
+        "scenario-product-kind"].forEach((id) => {
         const control = document.getElementById(id);
         if (control) {
             control.addEventListener("change", updateSourceConfiguration);

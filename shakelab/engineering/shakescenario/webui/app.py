@@ -7,6 +7,9 @@ from flask import Flask, render_template
 from shakelab.engineering.shakescenario.webui.backend.api import (
     create_api_blueprint,
 )
+from shakelab.engineering.shakescenario.webui.backend.submission import (
+    MAX_REQUEST_BYTES,
+)
 from shakelab.engineering.shakescenario.webui.backend.config import (
     ensure_data_root,
     load_config,
@@ -22,6 +25,7 @@ def create_app(config: WebUIConfig | None = None) -> Flask:
 
     app = Flask(__name__)
     app.config["WEBUI_CONFIG"] = config
+    app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BYTES
 
     app.register_blueprint(
         create_api_blueprint(config)

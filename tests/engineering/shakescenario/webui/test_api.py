@@ -997,3 +997,184 @@ def test_model_default_resolves_scaled_or_explicit_source(
     else:
         assert source.build_result.scaling_model == "WellsCoppersmith1994"
         assert source.build_result.parameter_origins["area"] == "scaling"
+
+@pytest.mark.parametrize("kind", ["imt_file", "shakemap"])
+def test_multipart_product_delegates_and_cleans_up(
+    client, monkeypatch, scenario_form, kind,
+):
+    from io import BytesIO
+    import zipfile
+
+    product = BytesIO()
+    if kind == "shakemap":
+        with zipfile.ZipFile(product, "w") as archive:
+            archive.writestr("grid.xml", "<grid/>")
+        filename = "event.zip"
+    else:
+        product.write(b'{"schema": "test"}')
+        filename = "event.json"
+    content = product.getvalue()
+    product.seek(0)
+    staged = []
+
+    def submit(self, **kwargs):
+        path = kwargs.pop(kind)
+        staged.append(path)
+        assert path.name == filename
+        assert path.read_bytes() == content
+        assert kwargs["depth_km"] == 0
+        assert kwargs["model_id"] == "test"
+        return {"job_id": 42, "status": "queued"}
+
+    monkeypatch.setattr(ShakeScenarioClient, "submit_scenario", submit)
+    response = client.post("/api/v1/scenarios", data={
+        "scenario": json.dumps(scenario_form),
+        kind: (product, filename),
+    })
+    assert response.status_code == 202
+    assert response.get_json()["job_id"] == 42
+    assert len(staged) == 1
+    assert not staged[0].exists()
+    assert not staged[0].parent.exists()
+
+
+@pytest.mark.parametrize("kind,filename,content", [
+    ("imt_file", "event.json", b""),
+    ("imt_file", "event.zip", b"{}"),
+    ("shakemap", "event.zip", b"not a zip"),
+    ("unknown", "event.json", b"{}"),
+])
+def test_multipart_invalid_product(
+    client, monkeypatch, scenario_form, kind, filename, content,
+):
+    from io import BytesIO
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Invalid attachment reached canonical client.")
+
+    monkeypatch.setattr(ShakeScenarioClient, "submit_scenario", unexpected)
+    response = client.post("/api/v1/scenarios", data={
+        "scenario": json.dumps(scenario_form),
+        kind: (BytesIO(content), filename),
+    })
+    assert response.status_code == 400
+    assert "product" in response.get_json()["fields"]
+
+
+def test_multipart_rejects_multiple_products(client, scenario_form):
+    from io import BytesIO
+
+    response = client.post("/api/v1/scenarios", data={
+        "scenario": json.dumps(scenario_form),
+        "imt_file": (BytesIO(b"{}"), "event.json"),
+        "shakemap": (BytesIO(b"zip"), "event.zip"),
+    })
+    assert response.status_code == 400
+
+
+def test_multipart_product_limit(client, monkeypatch, scenario_form):
+    from io import BytesIO
+    from shakelab.engineering.shakescenario.webui.backend import submission
+
+    monkeypatch.setattr(submission, "MAX_ATTACHMENT_BYTES", 4)
+    response = client.post("/api/v1/scenarios", data={
+        "scenario": json.dumps(scenario_form),
+        "imt_file": (BytesIO(b"12345"), "event.json"),
+    })
+    assert response.status_code == 400
+    assert "product" in response.get_json()["fields"]
+
+
+def test_multipart_http_body_limit(client, scenario_form):
+    from io import BytesIO
+
+    client.application.config["MAX_CONTENT_LENGTH"] = 128
+    response = client.post("/api/v1/scenarios", data={
+        "scenario": json.dumps(scenario_form),
+        "imt_file": (BytesIO(b"{}"), "event.json"),
+    })
+    assert response.status_code == 413
+    assert response.get_json()["error"] == "request_too_large"
+
+
+def test_multipart_cleanup_after_connection_failure(
+    client, scenario_form, monkeypatch,
+):
+    from io import BytesIO
+
+    staged = []
+
+    def fail(self, **kwargs):
+        staged.append(kwargs["imt_file"])
+        raise TimeoutError("test timeout")
+
+    monkeypatch.setattr(ShakeScenarioClient, "submit_scenario", fail)
+    response = client.post("/api/v1/scenarios", data={
+        "scenario": json.dumps(scenario_form),
+        "imt_file": (BytesIO(b"{}"), "event.json"),
+    })
+    assert response.status_code == 503
+    assert "could not be confirmed" in response.get_json()["message"]
+    assert len(staged) == 1
+    assert not staged[0].parent.exists()
+
+@pytest.mark.parametrize("kind", ["imt", "shakemap"])
+def test_webui_upload_through_real_tcp(
+    client, tcp_server, tmp_path, monkeypatch, scenario_form, kind,
+):
+    from io import BytesIO
+    import zipfile
+    from shakelab.engineering.gmdata.associator import (
+        GroundMotionModel, GroundMotionProviderConfig,
+    )
+
+    tcp_server._config = SimpleNamespace(
+        defaults=SimpleNamespace(model_id="test", impact_config={}),
+        paths=SimpleNamespace(model_root=tmp_path / "models"),
+    )
+    provider = GroundMotionProviderConfig(
+        id="uploaded", provider=kind,
+        config={"root_path": str(tmp_path)},
+    )
+    ground_motion = GroundMotionModel(
+        type="ShakeLabGroundMotion", schema_version="1.0.0",
+        providers=[provider],
+    )
+    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    monkeypatch.setattr(
+        shakeserver, "load_model",
+        lambda *args: SimpleNamespace(ground_motion=ground_motion),
+    )
+    monkeypatch.setattr(tcp_server._executor, "submit", lambda *args: None)
+
+    if kind == "imt":
+        content = json.dumps({
+            "type": "ShakeScenarioIMT", "schema_version": "1.0.0",
+            "imts": {"PGA": {"units": "g"}},
+            "stations": [{"station_code": "A", "values": {"PGA": 0.1}}],
+        }).encode("utf-8")
+        name, field = "event.json", "imt_file"
+    else:
+        from tests.groundmotion.test_shakemap_provider import GRID_XML
+
+        buffer = BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("grid.xml", GRID_XML)
+        content = buffer.getvalue()
+        name, field = "event.zip", "shakemap"
+
+    response = client.post("/api/v1/scenarios", data={
+        "scenario": json.dumps(scenario_form),
+        field: (BytesIO(content), name),
+    })
+    assert response.status_code == 202, response.get_json()
+    job_id = response.get_json()["job_id"]
+    assert tcp_server._db.get_job(job_id)["status"] == "queued"
+    folder = tcp_server._job_dir(job_id)
+    request = json.loads((folder / "request.json").read_text())
+    assert request["_product"]["provider_id"] == "uploaded"
+    if kind == "imt":
+        assert (folder / "inputs/imt/groundmotion.json").read_bytes() == content
+    else:
+        assert (folder / "inputs/shakemap/grid.xml").is_file()
+    assert not list((tmp_path / "runs").glob(".upload_*"))

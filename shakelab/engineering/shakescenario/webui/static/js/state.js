@@ -14,6 +14,7 @@ const AppState = {
     backendStatus: "unknown",
     serverStatus: null,
     archiveStatus: "unknown",
+    submittingScenario: false,
     impactAssets: [],
     availableLayers: []
 };

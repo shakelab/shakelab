@@ -1206,3 +1206,20 @@ remain collapsed. When both dimensions are entered, the form derives
 area and aspect ratio unless supplied separately. Completed-run detail
 summarizes distinct resolved sources from the archived trace; no
 scientific geometry is reconstructed by the browser.
+
+### Optional product upload and feedback (2e–2f)
+
+The model selector determines which upload types are offered: exactly
+one matching IMT or ShakeMap provider is required per type. The default
+uses the model configuration without an upload. The browser sends the
+existing JSON fields or a multipart request containing the same JSON
+metadata and one file (IMT JSON or ShakeMap ZIP). The Flask adapter
+uses bounded temporary staging and delegates to the canonical TCP
+client; the calculation server owns product validation and provenance.
+
+The submit button and modal closing are guarded while a request is in
+flight. After confirmed acceptance, the modal closes, the new job ID
+is displayed in the archive and its detail is selected. An uncertain
+submission requires archive inspection before retrying. This is not a
+server-side idempotency guarantee. Periodic status refresh and deployment
+timeouts/body limits are subsequent work.

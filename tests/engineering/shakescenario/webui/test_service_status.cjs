@@ -15,7 +15,7 @@ function makeContext(responses) {
     const elements = new Map([
         "backend-status", "server-status", "archive-status",
         "selected-scenario", "btn-new-run", "btn-submit-scenario",
-        "new-scenario-message"
+        "new-scenario-message", "submission-feedback"
     ].map((id) => [id, { textContent: "", disabled: false }]));
     const requests = [];
     const context = vm.createContext({
@@ -158,3 +158,74 @@ test("submission is guarded even if triggered programmatically", async () => {
         /Calculation service unavailable/);
     assert.equal(ctx.requests.length, 0);
 });
+
+test("concurrent submission is suppressed and accepted job selected",
+    async () => {
+        const ctx = makeContext({});
+        ctx.run(`
+            setBackendStatus("online");
+            setServerStatus({status: "online"});
+            readScenarioForm = () => ({ model_id: "test" });
+            validateScenarioPayload = () => null;
+            let calls = 0, selected = null, resolveSubmit;
+            submitScenario = () => {
+                calls++;
+                return new Promise(resolve => { resolveSubmit = resolve; });
+            };
+            loadRuns = async id => { selected = id; };
+        `);
+        const first = ctx.run("handleScenarioSubmit({preventDefault() {}})");
+        await ctx.run("handleScenarioSubmit({preventDefault() {}})");
+        assert.equal(ctx.run("calls"), 1);
+        assert.equal(ctx.elements.get("btn-submit-scenario").disabled, true);
+        ctx.run("resolveSubmit({job_id: 42, status: 'queued'})");
+        await first;
+        assert.equal(ctx.run("selected"), "job_000042");
+        assert.equal(ctx.elements.get("btn-submit-scenario").disabled, false);
+        assert.match(ctx.elements.get("submission-feedback").textContent,
+            /job_000042/);
+    }
+);
+
+test("unconfirmed submission is not retried automatically", async () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        setBackendStatus("online");
+        setServerStatus({status: "online"});
+        readScenarioForm = () => ({ model_id: "test" });
+        validateScenarioPayload = () => null;
+        let calls = 0, refreshed = false;
+        submitScenario = async () => { calls++; throw new Error("Network"); };
+        loadRuns = async () => { refreshed = true; };
+    `);
+    await ctx.run("handleScenarioSubmit({preventDefault() {}})");
+    assert.equal(ctx.run("calls"), 1);
+    assert.equal(ctx.run("refreshed"), false);
+    assert.equal(ctx.run("AppState.submittingScenario"), false);
+    assert.match(ctx.elements.get("new-scenario-message").textContent,
+        /Check the archive before retrying/);
+});
+
+test("multipart submission leaves boundary generation to the browser",
+    async () => {
+        const ctx = makeContext({
+            "/api/v1/scenarios": {
+                status: 202, body: {job_id: 1, status: "queued"}
+            }
+        });
+        ctx.run(`
+            class FormData {
+                constructor() { this.parts = []; }
+                append(key, value) { this.parts.push([key, value]); }
+            }
+        `);
+        await ctx.run(`submitScenario({model_id: "test"},
+            {kind: "imt", file: {name: "test.json"}})`);
+        const request = ctx.requests[0];
+        assert.equal(request.options.method, "POST");
+        assert.equal(request.options.headers["Content-Type"], undefined);
+        assert.equal(request.options.body.parts[0][0], "scenario");
+        assert.equal(request.options.body.parts[0][1], '{"model_id":"test"}');
+        assert.equal(request.options.body.parts[1][0], "imt_file");
+    }
+);

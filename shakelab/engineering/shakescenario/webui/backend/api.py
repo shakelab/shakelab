@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from flask import Blueprint, current_app, jsonify, request, Response
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from shakelab.engineering.shakescenario.protocol import RemoteError
 
@@ -13,7 +14,7 @@ from .config import WebUIConfig
 from .errors import ArtifactError
 from .models import parse_run_id
 from .repository import ScenarioRepository
-from .submission import SubmissionError, parse_scenario
+from .submission import SubmissionError, scenario_arguments
 
 
 def create_api_blueprint(config: WebUIConfig) -> Blueprint:
@@ -28,6 +29,13 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
         return jsonify({
             "error": exc.code, "message": str(exc),
         }), exc.status
+
+    @api.errorhandler(RequestEntityTooLarge)
+    def request_too_large(exc):
+        return jsonify({
+            "error": "request_too_large",
+            "message": "Scenario request exceeds the HTTP size limit.",
+        }), 413
 
     @api.before_request
     def validate_run_identifier():
@@ -112,7 +120,8 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
     def create_scenario():
         """Submit a new scenario to the ShakeScenario server."""
         try:
-            values = parse_scenario(request.get_json(silent=True))
+            with scenario_arguments(request) as values:
+                return jsonify(client.submit(**values)), 202
         except SubmissionError as exc:
             return jsonify({
                 "error": "invalid_request",
@@ -121,8 +130,8 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
                 "missing": exc.missing,
             }), 400
 
-        try:
-            return jsonify(client.submit(**values)), 202
+        except RequestEntityTooLarge:
+            raise
         except RemoteError as exc:
             current_app.logger.warning("Scenario rejected: %s", exc)
             return jsonify({

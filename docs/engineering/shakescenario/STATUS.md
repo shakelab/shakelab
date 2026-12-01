@@ -209,3 +209,31 @@ The shared validation evidence is recorded in [STATUS.md](../../STATUS.md).
 The application-specific history and implementation from 3fff20e8
 are preserved. Run the application and full Python regressions and
 Node.js WebUI tests before resuming increment 2e–2f.
+
+Verification update: the maintainer reported the complete local
+regression on 0ab1b992: python -m pytest -q returned 3085 passed and
+5 subtests passed in 63.91 s; node --test
+tests/engineering/shakescenario/webui/*.cjs returned 15/15 passed
+in 95.776125 ms. Working tree clean and git diff --check develop...HEAD
+empty. This validates the shared documentation merge and the prior
+application changes, not the subsequent upload increment. CI queued
+at inspection (run 46737993570).
+
+## Completion increments 2e–2f: product upload and submission feedback
+
+Base: 0ab1b992. The WebUI supports one optional IMT JSON or ShakeMap ZIP
+in multipart/form-data using the existing canonical TCP client.
+Model capabilities constrain the available upload choices; the server
+validates actual model/provider compatibility and scientific inputs.
+Flask enforces a bounded HTTP body and temporary-file size, rejects
+malformed multipart requests and cleans staging on failure or success.
+The previous JSON contract is retained. The browser guards duplicate
+in-flight submissions, displays acceptance separately from completion,
+closes the modal on confirmed acceptance and requests the new run.
+Ambiguous failures require archive inspection; no automatic retry.
+
+Verification: static source review; new HTTP, real TCP integration and
+Node tests await maintainer execution. No scientific core or protocol
+changes. Real-model uploads, browser verification and deployment
+timeout/body-limit settings remain pending. Next: verify this
+increment, then increment 3 (job refresh and operational WebUI).
