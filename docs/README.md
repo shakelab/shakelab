@@ -20,13 +20,15 @@ centre carry the description of their channel through filtering,
 response correction and spectral analysis, into the array processing
 or the computation of ground-motion parameters.
 
-The library follows a few principles, which the user meets everywhere:
+The library is developed according to the following principles.
+Existing modules may still be under consolidation; consult their
+specific documentation and limitations:
 
 - **Science first.** The scientific meaning of every operation is
   explicit in its interface: units and conventions are declared,
   relevant choices are parameters rather than hidden defaults, and
-  methods are validated against references, published results and
-  synthetic data. The [conventions](conventions.md) shared by all the
+  methods are to be validated against references, published results
+  and synthetic data. The [conventions](CONVENTIONS.md) shared by all the
   library (time, coordinates, units) are written down.
 - **Objects and primitives.** Every module works on the objects of
   ShakeLab (records, streams, metadata, spectra, array data) and
@@ -40,9 +42,10 @@ The library follows a few principles, which the user meets everywhere:
 - **Separate concerns.** Data objects hold data and the operations
   that belong to them; file formats are read and written in one place,
   figures are made by `shakelab.graphics`, and the layers of the
-  library depend only on those below them.
-- **Few dependencies.** NumPy, SciPy and the MiniSEED codec
-  `cymseed3`; matplotlib only for figures.
+  library are intended to depend only on those below them.
+- **Few dependencies.** Keep scientific dependencies limited and
+  isolate optional interfaces. See the [installation requirements](../README.md#dependencies)
+  for the declared dependencies of the current distribution.
 
 ShakeLab is distributed under the GNU Lesser General Public License,
 version 3 or later.
@@ -65,10 +68,20 @@ version 3 or later.
 
 **Library-wide**
 
-- [Conventions](conventions.md): time, coordinates, units and
+- [Conventions](CONVENTIONS.md): time, coordinates, units and
   numerical representation adopted across the library.
-- [Development guidelines](development.md): architecture, scientific
-  semantics and engineering practice, for contributors.
+- [Architecture](ARCHITECTURE.md): durable scientific and architectural
+  principles.
+- [Development guidelines](DEVELOPMENT.md): engineering practice and
+  collaboration workflow, for human and AI contributors.
+- [Roadmap](ROADMAP.md): development priorities and planned work.
+- [Architecture audit](ARCHITECTURE_AUDIT.md): implementation inventory,
+  dependency findings and review criteria.
+- [Target architecture (proposal)](ARCHITECTURE_TARGET.md): domain
+  ownership, shared models, dependency policy and migration sequence.
+- [Status](STATUS.md): inspected repository baseline and active checkpoints.
+- [Decision records](decisions/README.md): significant design decisions.
+- [Agent instructions](../AGENTS.md): concise entry point for coding agents.
 - [Changelog](../CHANGELOG.md): notable changes, deprecations and
   scientific corrections.
 
@@ -97,5 +110,6 @@ version 3 or later.
 - [Examples](../examples/README.md): short scripts illustrating the use
   of each subpackage.
 
-Every document starts with a line that leads back to this page and to
-the overview of its subpackage.
+Topic guides link back to this page and their subpackage overview.
+Project-maintenance documents are indexed separately above; active
+subsystem checkpoints are linked from [STATUS.md](STATUS.md).

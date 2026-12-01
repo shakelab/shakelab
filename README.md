@@ -10,6 +10,8 @@
 seismology. It is meant for seismologists, geophysicists and engineers
 working on the analysis of ground-motion data, ground-motion modelling,
 site response, seismic hazard and rapid seismic impact assessment.
+It provides reusable scientific components for both human-driven and
+AI-assisted workflows, through the same public Python APIs.
 
 > [!IMPORTANT]
 > ShakeLab is under active development and has not reached a stable
@@ -19,8 +21,9 @@ site response, seismic hazard and rapid seismic impact assessment.
 
 ## Contents
 
-The library is organised in subpackages, which can be used
-independently:
+The library is organised in domain subpackages, currently installed
+as a single distribution. Their actual dependency boundaries are under
+review:
 
 | Subpackage | Content |
 |---|---|
@@ -109,10 +112,16 @@ The documentation is available at [shakelab.org](http://shakelab.org)
 
 - [Documentation](docs/README.md): the starting point, with the ideas
   behind ShakeLab, its subpackages and the map of all the guides;
-- [Conventions](docs/conventions.md): time, coordinates, units and
+- [Conventions](docs/CONVENTIONS.md): time, coordinates, units and
   numerical representation adopted across the library;
-- [Development guidelines](docs/development.md): architecture and
-  coding principles for contributors;
+- [Architecture](docs/ARCHITECTURE.md): scientific and architectural
+  principles;
+- [Development guidelines](docs/DEVELOPMENT.md): engineering practice
+  and collaboration workflow;
+- [Roadmap](docs/ROADMAP.md) and [status](docs/STATUS.md): priorities
+  and active development checkpoints;
+- [Decision records](docs/decisions/README.md) and
+  [agent instructions](AGENTS.md): design rationale and coding-agent entry point;
 - [Signals](docs/signals/signals.md): waveforms, metadata and
   response, spectra, formats, FDSN and SeedLink;
 - [YARRAY](docs/exploration/yarray.md): seismic-array processing
@@ -128,7 +137,7 @@ The documentation is available at [shakelab.org](http://shakelab.org)
 Bug reports, suggestions and contributions are welcome through
 [GitHub issues](https://github.com/shakelab/shakelab/issues) and pull
 requests. New code should follow the
-[development guidelines](docs/development.md) and come with tests.
+[development guidelines](docs/DEVELOPMENT.md) and come with tests.
 
 ## License
 

@@ -81,4 +81,4 @@ also available from the command line, as `slab-fdsn` and
 The modules of the package, organized in layers, are listed in the
 Structure section of the [package README](../../shakelab/signals/README.md#6-structure);
 the conventions it shares with the rest of the library are in the
-[conventions](../conventions.md).
+[conventions](../CONVENTIONS.md).
