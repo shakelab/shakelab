@@ -51,8 +51,9 @@ were not inspected for this integration.
   local regression. This documentation-only checkpoint records that
   evidence; promote the reviewed integration to develop and synchronize
   active feature branches. Full CI remains pending.
-- Signals: feature/signals-review tracks the updated scientific baseline;
-  synchronize it with the reviewed integration before continuing work.
+- [Signals](signals/STATUS.md): API consolidation on
+  feature/signals-review, synchronized with the reviewed integration
+  (55028000); next, group 3 (metadata and response).
 - ShakeScenario: feature/shakescenario-completion was at 3fff20e8;
   synchronize it with the reviewed develop baseline while preserving
   its own application checkpoint.
