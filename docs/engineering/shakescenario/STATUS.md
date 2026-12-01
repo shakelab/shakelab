@@ -198,3 +198,14 @@ other inherited constraints remain active. Completed-run detail groups
 resolved source snapshots from the existing trace. Configuration
 recipe documented; actual NEI configuration is external and unchanged.
 Static review only; Python/Node/browser tests pending. Next: 2e–2f.
+
+## Shared documentation integration (2026-12-01)
+
+The shared baseline includes the reconciled development documentation
+and the signals v2.13 API update (2d77cde2). The maintainer reported
+2936 passing tests and five subtests in 62.75 s on integration commit
+f09a1bfb; this is not a regression result for the ShakeScenario merge.
+The shared validation evidence is recorded in [STATUS.md](../../STATUS.md).
+The application-specific history and implementation from 3fff20e8
+are preserved. Run the application and full Python regressions and
+Node.js WebUI tests before resuming increment 2e–2f.

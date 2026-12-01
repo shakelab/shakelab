@@ -146,8 +146,10 @@ a slice of a record is a new record of consecutive samples
 (`record.data` holds the samples as a NumPy array). `select` returns
 the channels and events of a stream or a collection that match a
 pattern, within an optional time window, as the reader does. The time
-axis (`time_axis()`), peak value (`peak`),
-duration and end time are available on every record.
+axis (`time_axis()`) is available on every record; peak value
+(`peak`), duration and start and end times also on streams and
+collections, and `common_window` gives the window covered by every
+channel of a collection.
 
 ### 3.3 Channel metadata
 
@@ -207,6 +209,9 @@ record.shift(0.5)                          # seconds
 
 All the operations change the data in place and are available on
 streams and collections as well, which apply them to every record.
+The operators return new objects: `2.0 * collection`, `stream / metadata`
+(response removed), `record_a + record_b` (stack of aligned records),
+`record * kernel` (convolution).
 Filters are zero-phase by default (`causal=True` for a causal
 filter); integration and differentiation work in the frequency domain
 by default.

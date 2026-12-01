@@ -2,9 +2,10 @@
 
 [ShakeLab documentation](README.md) › Development guidelines
 
-Updated: 2026-11-30. Engineering practice from v2.12 (2026-11-18),
+Updated: 2026-12-01. Engineering practice from v2.12 (2026-11-18),
 sections 14–27, retained below with targeted consistency and workflow
-clarifications. Sections 1–13 are now in
+clarifications, including the signal API additions from v2.13
+(commit 2d77cde2). Sections 1–13 are now in
 [ARCHITECTURE.md](ARCHITECTURE.md), with the original numbering.
 
 These guidelines apply to human and AI contributors. Scientific and
@@ -348,7 +349,18 @@ conventions adopted so far are:
   samples, a stream of records, a collection of streams); an integer
   gives one element, a slice a new object of the same class, and `in`
   follows the indexing, with an operand of the wrong kind raising
-  `TypeError` instead of answering False;
+  `TypeError` instead of answering False; a method of an element
+  exists on its containers, applied to every element, unless its
+  result on a container has no single meaning. For signal containers,
+  appending data already stored changes nothing;
+- operators: they operate on data and return new objects. For signals,
+  `+` and `-` add or subtract values (with a number, or between aligned
+  records); `*` and `/` scale, apply and remove responses, and `*` also
+  convolves. An operator has unambiguous semantics for each supported
+  operand type (records are joined in time by `append`). NumPy defers
+  to the operators of signal objects rather than converting them into
+  bare arrays. See [waveforms](signals/waveforms.md) for the exact
+  supported operands, alignment rules and exceptions;
 - options with a fixed set of values are enumerations, and their
   string values are accepted wherever the enumeration is;
 - objects that can describe themselves have `summary()`, returning

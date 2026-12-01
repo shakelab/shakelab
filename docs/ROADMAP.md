@@ -2,18 +2,21 @@
 
 [ShakeLab documentation](README.md) › Roadmap
 
-Updated: 2026-11-30. This orders work; architectural contracts belong
+Updated: 2026-12-01. This orders work; architectural contracts belong
 in [ARCHITECTURE.md](ARCHITECTURE.md), evidence in [STATUS.md](STATUS.md).
 Priorities are not release promises. Scientific work may proceed
 alongside infrastructure work on separately scoped branches.
 
-## 1. Development infrastructure (integration pending)
+## 1. Development infrastructure (local integration validation passed)
 
 - Separate durable design, normative conventions, engineering workflow,
   priorities and validation checkpoints.
 - Establish a concise agent entry point, decision records and per-domain
   checkpoints for active work.
-- Preserve existing guidelines and links; review before integration.
+- Preserve existing guidelines and links, including the v2.13 signal
+  API additions. The reconciled integration passed local regression;
+  synchronize active feature branches with the reviewed develop baseline
+  and track outstanding CI evidence in STATUS.md.
 
 Exit: maintainer-reviewed documentation, no unresolved internal link
 errors in changed documents, clean documentation-only diff and passing

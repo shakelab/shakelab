@@ -74,6 +74,28 @@ corrections. The format follows
 - Rename ShakeScenario supplementary source inputs to `--source` and
   `source_parameters`; validate finite values and focal angles centrally.
 
+- `signals.base.Record` operators are operations on signals: `+` and
+  `-` between records add or subtract aligned records sample by
+  sample (same sampling interval, number of samples and start time,
+  else `ValueError`), `*` with a record or a sequence convolves (as
+  `convolve`), and dividing by a record or a sequence raises a
+  `TypeError` (the exact division is unstable). `record_a + record_b`
+  joined the records in time: use `append`.
+- NumPy numbers and arrays as left operands keep the `Record`
+  (`np.float64(2) * record` returned a bare array of samples without
+  times), and NumPy functions on a record raise a `TypeError` (apply
+  them to `record.data`); `np.asarray(record)` gives the samples
+  without a Python call per sample.
+- `StreamCollection.merge` is removed: `StreamCollection.append` takes
+  a collection as well. `Stream.append` (hence the collections) does
+  not add a record whose samples are already stored (same times,
+  values, sampling and event identifier): merging the same data twice
+  stored them twice. The error of `enforce=True` for a record that
+  starts before the last stored one suggests sorting.
+- `StreamCollection` with a number gives a new collection (`TypeError`
+  before), and works also on circular collections (the result has
+  standard streams).
+
 - `signals.base.Record.correlate` no longer replaces the samples of
   the record: it returns `(lag, value)`, the lags in seconds and the
   correlation. A positive lag means that the record is delayed with
@@ -755,6 +777,14 @@ corrections. The format follows
 
 ### Added
 
+- `Stream` operators with numbers and responses (`+ - * /`, `* /`),
+  as those of `Record` and `StreamCollection`, returning new streams.
+- `zero_padding`, `convolve`, `deconvolve`, `overlaps`, `duration` and
+  `peak` on `Stream` and `StreamCollection`, applied to every record
+  (or over the records); `write` on `Record` and `Stream`;
+  `StreamCollection.common_window`, the window covered by every
+  stream.
+
 - `StreamCollection.starttime` and `endtime`: earliest start and latest
   end of the streams, as those of `Stream`.
 - `summary()`, returning the text that `info()` prints, on every object
@@ -1179,6 +1209,9 @@ corrections. The format follows
 - Use the `RectangularRupture.vertices` property when recording source
   provenance; supply required GMPE width in the point-mode trace test.
 
+- `Record.overlaps` with a window starting after the record (or ending
+  before it) and the other bound open returns False; it raised
+  "endtime precedes starttime".
 - `signals.io.reader`: a valid file without waveforms (a DYNA response
   or Fourier spectrum, a SAC spectrum or x-y file) found in a folder or
   pattern stopped the whole reading with `ValueError`; such files are

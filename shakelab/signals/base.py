@@ -522,18 +522,116 @@ class Record:
         """
         print(self.summary())
 
+    def write(
+        self,
+        target: Any,
+        *,
+        format: Optional[str] = None,
+        owrite: bool = False,
+        **options: Any,
+    ) -> None:
+        """
+        Write the record to one or more files.
+
+        Parameters
+        ----------
+        target : str or path-like
+            Output file, directory (with ``format``), or file name
+            template (see :meth:`StreamCollection.write`).
+        format : str, optional
+            Waveform format; inferred from ``target`` if omitted.
+        owrite : bool, optional
+            If True, overwrite existing files. Default is False.
+        **options
+            Options of the format writer.
+
+        Notes
+        -----
+        Writing is delegated to :func:`shakelab.signals.io.writer`.
+
+        Examples
+        --------
+        >>> record.write("record.sac")
+        """
+        # Local import: io sits above this module.
+        from shakelab.signals import io
+
+        io.writer(self, target, format=format, owrite=owrite, **options)
+
+    # -- arithmetic -------------------------------------------------
+
+    # NumPy defers to the reflected operators of the record (a NumPy
+    # number times a record is a record) and its functions are refused:
+    # they would return the samples without the header.
+    __array_ufunc__ = None
+
+    def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:
+        """
+        Return the samples as an array (``numpy.asarray(record)``).
+        """
+        if copy is False and dtype is not None and (
+            np.dtype(dtype) != self.data.dtype
+        ):
+            raise ValueError(
+                "a copy is needed to convert the samples to that type"
+            )
+
+        array = self.data if dtype is None else self.data.astype(dtype)
+
+        return array.copy() if copy else array
+
+    def _stacked(self, value: Record, operation: str) -> Record:
+        """
+        Return the sample-by-sample sum or difference of two records.
+        """
+        if (
+            self.delta is None
+            or value.delta is None
+            or not np.isclose(self.delta, value.delta, rtol=1e-9, atol=0.0)
+        ):
+            raise ValueError(
+                "records have incompatible sampling intervals"
+            )
+
+        if self.nsamp != value.nsamp:
+            raise ValueError(
+                f"records have different numbers of samples "
+                f"({self.nsamp} and {value.nsamp}); extract a common "
+                "window first"
+            )
+
+        if (self.time is None) != (value.time is None) or (
+            self.time is not None
+            and abs(self._time_difference(value.time, self.time))
+            > SNAP_TOLERANCE * self.delta
+        ):
+            raise ValueError(
+                "records do not start at the same time; extract a common "
+                "window first, or set the time of one record to align "
+                "them explicitly"
+            )
+
+        record = self.copy()
+
+        if operation == "+":
+            record.data = self.data + value.data
+        else:
+            record.data = self.data - value.data
+
+        return record
+
     def __add__(self, value: Any) -> Record:
         """
-        Return a new record after addition or concatenation.
-
-        A numerical scalar is added to every waveform sample. Adding
-        another Record attempts to append it temporally to a copy of the
-        current record.
+        Return a new record with the sum of the samples.
 
         Parameters
         ----------
         value : Number or Record
-            Scalar value or record to add.
+            A number added to every sample, or a record added sample by
+            sample (a stack). The records must have the same sampling
+            interval, number of samples and start time (within
+            :data:`SNAP_TOLERANCE` samples, or both without time); the
+            result has the header of this record.
 
         Returns
         -------
@@ -545,37 +643,40 @@ class Record:
         TypeError
             If the operand is unsupported.
         ValueError
-            If another Record cannot be appended.
-        """
-        record = self.copy()
+            If the records are not aligned.
 
+        Notes
+        -----
+        Records are joined in time by :meth:`append`, not by ``+``.
+        """
         if self._is_numeric_scalar(value):
+            record = self.copy()
             record.data = record.data + value
             return record
 
         if isinstance(value, Record):
-            record.append(value.copy())
-            return record
+            return self._stacked(value, "+")
 
-        raise TypeError(
-            "unsupported operand type for Record addition: "
-            f"{type(value).__name__}"
-        )
+        return NotImplemented
 
     def __radd__(self, value: Any) -> Record:
         """
-        Return the result of scalar addition.
+        Return a number plus the samples (also ``sum`` of records).
         """
-        return self.__add__(value)
+        if self._is_numeric_scalar(value):
+            return self.__add__(value)
+
+        return NotImplemented
 
     def __sub__(self, value: Any) -> Record:
         """
-        Return a new record after subtracting a numerical scalar.
+        Return a new record with the difference of the samples.
 
         Parameters
         ----------
-        value : Number
-            Scalar value subtracted from every waveform sample.
+        value : Number or Record
+            A number subtracted from every sample, or a record
+            subtracted sample by sample (aligned as for ``+``).
 
         Returns
         -------
@@ -585,44 +686,43 @@ class Record:
         Raises
         ------
         TypeError
-            If the operand is not a numerical scalar.
+            If the operand is unsupported.
+        ValueError
+            If the records are not aligned.
         """
-        if not self._is_numeric_scalar(value):
-            raise TypeError(
-                "unsupported operand type for Record subtraction: "
-                f"{type(value).__name__}"
-            )
+        if self._is_numeric_scalar(value):
+            record = self.copy()
+            record.data = record.data - value
+            return record
 
-        record = self.copy()
-        record.data = record.data - value
+        if isinstance(value, Record):
+            return self._stacked(value, "-")
 
-        return record
+        return NotImplemented
 
     def __rsub__(self, value: Any) -> Record:
         """
-        Return a scalar minus every waveform sample.
+        Return a number minus every sample.
         """
         if not self._is_numeric_scalar(value):
-            raise TypeError(
-                "unsupported operand type for Record subtraction: "
-                f"{type(value).__name__}"
-            )
+            return NotImplemented
 
         record = self.copy()
         record.data = value - record.data
-
         return record
 
     def __mul__(self, value: Any) -> Record:
         """
-        Return a scaled or response-convolved record.
+        Return a scaled or convolved record.
 
         Parameters
         ----------
-        value : Number or response
-            Numerical scale factor, or instrumental response: a stage,
-            a stage set, a channel epoch or a metadata collection
-            (see :meth:`convolve_response`).
+        value : Number, response, Record or array-like
+            Numerical scale factor; instrumental response, i.e. a
+            stage, a stage set, a channel epoch or a metadata
+            collection (see :meth:`convolve_response`); or a kernel,
+            a record or a sequence of samples, convolved as by
+            :meth:`convolve` with its defaults.
 
         Returns
         -------
@@ -644,14 +744,15 @@ class Record:
             record.convolve_response(value)
             return record
 
-        raise TypeError(
-            "unsupported operand type for Record multiplication: "
-            f"{type(value).__name__}"
-        )
+        if isinstance(value, (Record, np.ndarray, list, tuple)):
+            record.convolve(value)
+            return record
+
+        return NotImplemented
 
     def __rmul__(self, value: Any) -> Record:
         """
-        Return the result of scalar multiplication.
+        Return a number, a response or a kernel times the record.
         """
         return self.__mul__(value)
 
@@ -674,10 +775,19 @@ class Record:
         Raises
         ------
         TypeError
-            If the operand is unsupported.
+            If the operand is unsupported, among them a record or an
+            array: the exact division of :meth:`deconvolve` is unstable
+            on recorded signals.
         ZeroDivisionError
             If the numerical divisor is zero.
         """
+        if isinstance(value, (Record, np.ndarray, list, tuple)):
+            raise TypeError(
+                "a record cannot be divided by a signal: the exact "
+                "division of Record.deconvolve is unstable on recorded "
+                "signals; use deconvolve_response for a response"
+            )
+
         record = self.copy()
 
         if self._is_numeric_scalar(value):
@@ -685,7 +795,6 @@ class Record:
                 raise ZeroDivisionError(
                     "cannot divide a Record by zero"
                 )
-
             record.data = record.data / value
             return record
 
@@ -693,10 +802,7 @@ class Record:
             record.deconvolve_response(value)
             return record
 
-        raise TypeError(
-            "unsupported operand type for Record division: "
-            f"{type(value).__name__}"
-        )
+        return NotImplemented
 
     @property
     def starttime(self) -> Optional[Date]:
@@ -912,18 +1018,24 @@ class Record:
         bool
             ``True`` if the window contains at least one record sample.
         """
+        _check_bound_kinds(starttime, endtime, None)
+
+        start = (
+            -np.inf if starttime is None
+            else self._relative_time(starttime, "starttime")
+        )
+        end = (
+            np.inf if endtime is None
+            else self._relative_time(endtime, "endtime")
+        )
+
+        if end < start:
+            raise ValueError("endtime precedes starttime")
+
         if self.nsamp == 0:
             return False
 
-        relative_start, relative_end = self._relative_time_window(
-            starttime,
-            endtime,
-        )
-
-        return not (
-            relative_end < 0.0
-            or relative_start > self.duration
-        )
+        return not (end < 0.0 or start > self.duration)
 
     def time_axis(
         self,
@@ -1199,7 +1311,9 @@ class Record:
 
         if overlap >= self.nsamp:
             raise ValueError(
-                "new record starts before the current record"
+                "new record starts before the current record; sort the "
+                "records first (sort) or join them with "
+                "extract(merge=True, enforce=True)"
             )
 
         keep_samples = self.nsamp - overlap
@@ -2919,6 +3033,41 @@ class Stream:
 
         return max(times)
 
+    @property
+    def duration(self) -> float:
+        """
+        Time from the first to the last sample of the stream.
+
+        Returns
+        -------
+        float
+            ``endtime - starttime`` in seconds, gaps included; zero
+            when there are no records.
+        """
+        if self.starttime is None:
+            return 0.0
+
+        return float(self.endtime - self.starttime)
+
+    @property
+    def peak(self) -> Optional[float]:
+        """
+        Largest absolute sample of the records.
+
+        Returns
+        -------
+        float or None
+            Maximum of :attr:`Record.peak` over the records, or ``None``
+            when there are no samples.
+        """
+        peaks = [
+            record.peak
+            for record in self.records()
+            if record.peak is not None
+        ]
+
+        return max(peaks) if peaks else None
+
     def _record_indices(self, eid):
         """
         Return all record indices matching an event identifier.
@@ -3098,6 +3247,11 @@ class Stream:
         :meth:`Record.append`); records of different epochs remain
         separate. To guarantee meaningful temporal merging, the stream
         should be sorted before appending out-of-order data.
+
+        A record whose samples are already stored (in one stored
+        record, at the same times, with the same values, sampling and
+        event identifier) is not added again: appending the same data
+        twice leaves the stream unchanged.
         """
         if not isinstance(record, Record):
             raise TypeError(
@@ -3121,6 +3275,9 @@ class Stream:
                 "record source identifier does not match the stream"
             )
 
+        if self._is_stored(record):
+            return
+
         record = record.copy()
 
         if record.sid is None:
@@ -3138,6 +3295,44 @@ class Stream:
 
         if not merged:
             self.record.append(record)
+
+    def _is_stored(self, record: Record) -> bool:
+        """
+        Tell whether the samples of a record are already stored.
+        """
+        if record.nsamp == 0 or record.time is None or record.delta is None:
+            return False
+
+        for stored in self.record:
+            if (
+                stored.time is None
+                or stored.delta is None
+                or stored.eid != record.eid
+                or not np.isclose(
+                    stored.delta, record.delta, rtol=1e-9, atol=0.0
+                )
+            ):
+                continue
+
+            offset = (
+                Record._time_difference(record.time, stored.time)
+                / stored.delta
+            )
+            index = int(round(offset))
+
+            if (
+                abs(offset - index) > SNAP_TOLERANCE
+                or index < 0
+                or index + record.nsamp > stored.nsamp
+            ):
+                continue
+
+            if np.array_equal(
+                stored.data[index:index + record.nsamp], record.data
+            ) and _compatible_meta(stored.head.meta, record.head.meta):
+                return True
+
+        return False
 
     def remove(self, key: Any) -> Record:
         """
@@ -3630,6 +3825,35 @@ class Stream:
         for record in self.record:
             record.differentiate(method=method)
 
+    def zero_padding(self, time: Optional[float] = None) -> None:
+        """
+        Pad every record with zeros (see :meth:`Record.zero_padding`).
+        """
+        for record in self.record:
+            record.zero_padding(time)
+
+    def convolve(
+        self,
+        data: Any,
+        mode: str = "full",
+        method: str = "auto",
+    ) -> None:
+        """
+        Convolve every record (see :meth:`Record.convolve`).
+        """
+        for record in self.record:
+            record.convolve(data, mode=mode, method=method)
+
+    def deconvolve(self, data: Any) -> None:
+        """
+        Deconvolve every record (see :meth:`Record.deconvolve`).
+
+        The remainders of the divisions are not returned; they are
+        returned by the method of each record.
+        """
+        for record in self.record:
+            record.deconvolve(data)
+
     def convolve_response(
         self, resp: Any = None, stages: Any = None
     ) -> None:
@@ -3703,6 +3927,129 @@ class Stream:
         """
         for record in self.record:
             record.remove_sensitivity(resp)
+
+    def overlaps(self, starttime: Any = None, endtime: Any = None) -> bool:
+        """
+        Check whether a time window intersects a record of the stream.
+
+        Parameters
+        ----------
+        starttime, endtime : Date, str or float, optional
+            Bounds of the window; numbers are seconds from the start of
+            the stream, as in :meth:`extract`.
+
+        Returns
+        -------
+        bool
+            ``True`` if the window intersects at least one record.
+        """
+        start, end = self._absolute_window(starttime, endtime, None)
+
+        return any(record.overlaps(start, end) for record in self.record)
+
+    # -- arithmetic -------------------------------------------------
+
+    def _mapped(self, operation: Any) -> Stream:
+        """
+        Return a new Stream with ``operation`` applied to each record.
+        """
+        stream = Stream(self.sid)
+        stream._replace_records(
+            operation(record) for record in self.record
+        )
+
+        return stream
+
+    def _arithmetic(self, value: Any, operation: Any, response: bool):
+        """
+        Apply a record operator with a number (or a response) operand.
+        """
+        if Record._is_numeric_scalar(value) or (
+            response and isinstance(value, _response_types())
+        ):
+            return self._mapped(lambda record: operation(record, value))
+
+        return NotImplemented
+
+    def __add__(self, value: Any) -> Stream:
+        """
+        Return a new Stream with a number added to every sample.
+        """
+        return self._arithmetic(value, lambda r, v: r + v, False)
+
+    def __radd__(self, value: Any) -> Stream:
+        """
+        Return a number plus every sample.
+        """
+        return self._arithmetic(value, lambda r, v: v + r, False)
+
+    def __sub__(self, value: Any) -> Stream:
+        """
+        Return a new Stream with a number subtracted from every sample.
+        """
+        return self._arithmetic(value, lambda r, v: r - v, False)
+
+    def __rsub__(self, value: Any) -> Stream:
+        """
+        Return a number minus every sample.
+        """
+        return self._arithmetic(value, lambda r, v: v - r, False)
+
+    def __mul__(self, value: Any) -> Stream:
+        """
+        Return a new Stream scaled by a number or convolved with a
+        response (see :meth:`Record.__mul__`).
+        """
+        return self._arithmetic(value, lambda r, v: r * v, True)
+
+    def __rmul__(self, value: Any) -> Stream:
+        """
+        Return a number or a response times the stream.
+        """
+        return self.__mul__(value)
+
+    def __truediv__(self, value: Any) -> Stream:
+        """
+        Return a new Stream divided by a number or deconvolved by a
+        response (see :meth:`Record.__truediv__`).
+        """
+        return self._arithmetic(value, lambda r, v: r / v, True)
+
+    def write(
+        self,
+        target: Any,
+        *,
+        format: Optional[str] = None,
+        owrite: bool = False,
+        **options: Any,
+    ) -> None:
+        """
+        Write the stream to one or more files.
+
+        Parameters
+        ----------
+        target : str or path-like
+            Output file, directory (with ``format``), or file name
+            template (see :meth:`StreamCollection.write`).
+        format : str, optional
+            Waveform format; inferred from ``target`` if omitted.
+        owrite : bool, optional
+            If True, overwrite existing files. Default is False.
+        **options
+            Options of the format writer.
+
+        Notes
+        -----
+        Writing is delegated to :func:`shakelab.signals.io.writer`.
+
+        Examples
+        --------
+        >>> stream.write("IV.MODE..HNZ.mseed")
+        """
+        # Local import: io sits above this module.
+        from shakelab.signals import io
+
+        io.writer(self, target, format=format, owrite=owrite, **options)
 
     def set_metadata(self, source: Any) -> None:
         """
@@ -3920,6 +4267,73 @@ class StreamCollection:
 
         return max(times) if times else None
 
+    @property
+    def duration(self) -> float:
+        """
+        Time from the first to the last sample of the collection.
+
+        Returns
+        -------
+        float
+            ``endtime - starttime`` in seconds, gaps included; zero
+            when there are no records.
+        """
+        if self.starttime is None:
+            return 0.0
+
+        return float(self.endtime - self.starttime)
+
+    @property
+    def peak(self) -> Optional[float]:
+        """
+        Largest absolute sample of the records.
+
+        Returns
+        -------
+        float or None
+            Maximum of :attr:`Record.peak` over the records, or ``None``
+            when there are no samples.
+        """
+        peaks = [
+            record.peak
+            for record in self.records()
+            if record.peak is not None
+        ]
+
+        return max(peaks) if peaks else None
+
+    @property
+    def common_window(self) -> Optional[tuple[Date, Date]]:
+        """
+        Time window covered by every stream of the collection.
+
+        Returns
+        -------
+        tuple of Date or None
+            ``(starttime, endtime)``: the latest start and the earliest
+            end of the streams, or ``None`` if the streams do not all
+            overlap or the collection has no records. Only the extent
+            of each stream counts: gaps inside it remain gaps (see
+            :meth:`extract` with ``merge=True`` and ``enforce=True``).
+
+        Examples
+        --------
+        >>> common = collection.extract(*collection.common_window,
+        ...                             merge=True)
+        """
+        streams = [stream for stream in self.stream if stream.record]
+
+        if not streams:
+            return None
+
+        start = max(stream.starttime for stream in streams)
+        end = min(stream.endtime for stream in streams)
+
+        if end < start:
+            return None
+
+        return start, end
+
     def _stream_indices(self, sid):
         """
         Return all stream indices matching a source identifier.
@@ -4136,12 +4550,13 @@ class StreamCollection:
         merge_tolerance: Optional[float] = None,
     ) -> None:
         """
-        Append a record or stream to the collection.
+        Append a record, a stream or a collection to the collection.
 
         Parameters
         ----------
-        data : Record or Stream
-            Record or stream to append.
+        data : Record, Stream or StreamCollection
+            Data to append; the records of a collection are appended
+            stream by stream (the other collection is not changed).
         enforce : bool, optional
             Policy passed to the destination stream append method.
             Default is ``False``.
@@ -4155,25 +4570,37 @@ class StreamCollection:
         Raises
         ------
         TypeError
-            If ``data`` is neither a Record nor a Stream, or if
-            ``enforce`` is not a boolean.
+            If ``data`` is not a Record, Stream or StreamCollection, or
+            if ``enforce`` is not a boolean.
         ValueError
             If a source identifier is missing or incompatible.
 
         Notes
         -----
         The destination stream stores copies of the appended records,
-        so the caller's records are never modified.
+        so the caller's records are never modified. Records already
+        stored are not added again (see :meth:`Stream.append`).
         """
-        if not isinstance(data, (Record, Stream)):
+        if not isinstance(data, (Record, Stream, StreamCollection)):
             raise TypeError(
-                "data must be a Record or Stream instance"
+                "data must be a Record, Stream or StreamCollection "
+                "instance"
             )
 
         if not isinstance(enforce, bool):
             raise TypeError(
                 "enforce must be a boolean"
             )
+
+        if isinstance(data, StreamCollection):
+            for stream in list(data):
+                self.append(
+                    stream,
+                    enforce=enforce,
+                    fillvalue=fillvalue,
+                    merge_tolerance=merge_tolerance,
+                )
+            return
 
         sid = data.sid
 
@@ -4540,51 +4967,6 @@ class StreamCollection:
 
         return collection
 
-    def merge(
-        self,
-        collection: StreamCollection,
-        enforce: bool = False,
-        fillvalue: float = 0.0,
-        merge_tolerance: Optional[float] = None,
-    ) -> None:
-        """
-        Append all streams from another collection.
-
-        Parameters
-        ----------
-        collection : StreamCollection
-            Collection to merge into the current collection.
-        enforce : bool, optional
-            Append policy passed to destination streams.
-        fillvalue : scalar, optional
-            Gap fill value used by standard streams.
-        merge_tolerance : float, optional
-            Tolerance for joining contiguous records, as a fraction of
-            the sampling interval. Default is :data:`MERGE_TOLERANCE`.
-
-        Raises
-        ------
-        TypeError
-            If ``collection`` is not a StreamCollection.
-
-        Notes
-        -----
-        The records are copied, as by :meth:`append`: the other
-        collection is left unchanged and shares no data with this one.
-        """
-        if not isinstance(collection, StreamCollection):
-            raise TypeError(
-                "collection must be a StreamCollection instance"
-            )
-
-        for stream in collection:
-            self.append(
-                stream,
-                enforce=enforce,
-                fillvalue=fillvalue,
-                merge_tolerance=merge_tolerance,
-            )
-
     # -- processing applied to every stream -----------------------------
 
     def remove_mean(self) -> None:
@@ -4663,6 +5045,35 @@ class StreamCollection:
         for stream in self.stream:
             stream.differentiate(method=method)
 
+    def zero_padding(self, time: Optional[float] = None) -> None:
+        """
+        Pad every record with zeros (see :meth:`Record.zero_padding`).
+        """
+        for stream in self.stream:
+            stream.zero_padding(time)
+
+    def convolve(
+        self,
+        data: Any,
+        mode: str = "full",
+        method: str = "auto",
+    ) -> None:
+        """
+        Convolve every record (see :meth:`Record.convolve`).
+        """
+        for stream in self.stream:
+            stream.convolve(data, mode=mode, method=method)
+
+    def deconvolve(self, data: Any) -> None:
+        """
+        Deconvolve every record (see :meth:`Record.deconvolve`).
+
+        The remainders of the divisions are not returned; they are
+        returned by the method of each record.
+        """
+        for stream in self.stream:
+            stream.deconvolve(data)
+
     def convolve_response(
         self, resp: Any = None, stages: Any = None
     ) -> None:
@@ -4735,6 +5146,26 @@ class StreamCollection:
         for stream in self.stream:
             stream.remove_sensitivity(resp)
 
+    def overlaps(self, starttime: Any = None, endtime: Any = None) -> bool:
+        """
+        Check whether a time window intersects a record of the collection.
+
+        Parameters
+        ----------
+        starttime, endtime : Date or str, optional
+            Bounds of the window, absolute times as in :meth:`extract`.
+
+        Returns
+        -------
+        bool
+            ``True`` if the window intersects at least one record.
+        """
+        start, end = _time_bounds(starttime, endtime, collection=True)
+
+        return any(
+            record.overlaps(start, end) for record in self.records()
+        )
+
     def set_metadata(self, source: Any) -> None:
         """
         Assign the channel metadata of all records.
@@ -4756,41 +5187,73 @@ class StreamCollection:
             (record for stream in self.stream for record in stream), source
         )
 
-    def __mul__(self, value: Any) -> StreamCollection:
-        """
-        Return a response-convolved copy of the collection.
+    # -- arithmetic -------------------------------------------------
 
-        ``value`` may be any response container accepted by
-        :meth:`Record.convolve_response`.
+    def _mapped(self, operation: Any) -> StreamCollection:
         """
-        if not isinstance(value, _response_types()):
-            raise TypeError(
-                "unsupported operand type for StreamCollection "
-                f"multiplication: {type(value).__name__}"
-            )
-
-        collection = self.copy()
-        collection.convolve_response(value)
+        Return a new collection with ``operation`` applied to each record.
+        """
+        collection = StreamCollection()
+        collection.stream = [
+            stream._mapped(operation) for stream in self.stream
+        ]
 
         return collection
+
+    def _arithmetic(self, value: Any, operation: Any, response: bool):
+        """
+        Apply a record operator with a number (or a response) operand.
+        """
+        if Record._is_numeric_scalar(value) or (
+            response and isinstance(value, _response_types())
+        ):
+            return self._mapped(lambda record: operation(record, value))
+
+        return NotImplemented
+
+    def __add__(self, value: Any) -> StreamCollection:
+        """
+        Return a new StreamCollection with a number added to every sample.
+        """
+        return self._arithmetic(value, lambda r, v: r + v, False)
+
+    def __radd__(self, value: Any) -> StreamCollection:
+        """
+        Return a number plus every sample.
+        """
+        return self._arithmetic(value, lambda r, v: v + r, False)
+
+    def __sub__(self, value: Any) -> StreamCollection:
+        """
+        Return a new collection with a number subtracted from every sample.
+        """
+        return self._arithmetic(value, lambda r, v: r - v, False)
+
+    def __rsub__(self, value: Any) -> StreamCollection:
+        """
+        Return a number minus every sample.
+        """
+        return self._arithmetic(value, lambda r, v: v - r, False)
+
+    def __mul__(self, value: Any) -> StreamCollection:
+        """
+        Return a new StreamCollection scaled by a number or convolved with a
+        response (see :meth:`Record.__mul__`).
+        """
+        return self._arithmetic(value, lambda r, v: r * v, True)
+
+    def __rmul__(self, value: Any) -> StreamCollection:
+        """
+        Return a number or a response times the collection.
+        """
+        return self.__mul__(value)
 
     def __truediv__(self, value: Any) -> StreamCollection:
         """
-        Return a response-deconvolved copy of the collection.
-
-        ``value`` may be any response container accepted by
-        :meth:`Record.deconvolve_response`.
+        Return a new StreamCollection divided by a number or deconvolved by a
+        response (see :meth:`Record.__truediv__`).
         """
-        if not isinstance(value, _response_types()):
-            raise TypeError(
-                "unsupported operand type for StreamCollection "
-                f"division: {type(value).__name__}"
-            )
-
-        collection = self.copy()
-        collection.deconvolve_response(value)
-
-        return collection
+        return self._arithmetic(value, lambda r, v: r / v, True)
 
     def read(
         self,
