@@ -7,15 +7,16 @@ in [ARCHITECTURE.md](ARCHITECTURE.md), evidence in [STATUS.md](STATUS.md).
 Priorities are not release promises. Scientific work may proceed
 alongside infrastructure work on separately scoped branches.
 
-## 1. Development infrastructure (integration candidate under review)
+## 1. Development infrastructure (local integration validation passed)
 
 - Separate durable design, normative conventions, engineering workflow,
   priorities and validation checkpoints.
 - Establish a concise agent entry point, decision records and per-domain
   checkpoints for active work.
 - Preserve existing guidelines and links, including the v2.13 signal
-  API additions; validate the reconciled integration before promotion
-  to develop and synchronization of active feature branches.
+  API additions. The reconciled integration passed local regression;
+  synchronize active feature branches with the reviewed develop baseline
+  and track outstanding CI evidence in STATUS.md.
 
 Exit: maintainer-reviewed documentation, no unresolved internal link
 errors in changed documents, clean documentation-only diff and passing

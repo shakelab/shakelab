@@ -12,8 +12,9 @@ historical validation evidence, not a new scientific validation.
 | Repository | shakelab/shakelab |
 | Original audited code baseline | [991e7c51](https://github.com/shakelab/shakelab/commit/991e7c51372f8e978de0e4259e9ad1a9f6348c0a) |
 | Updated scientific baseline | [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc); develop, master and feature/signals-review at inspection |
-| Integration candidate | integration/documentation; combines the updated scientific baseline and audit/architecture-dependencies (4858e9af) |
-| Integration validation | Regression and maintainer review pending; no new local test results |
+| Reviewed integration | [f09a1bfb](https://github.com/shakelab/shakelab/commit/f09a1bfb90c66660c3958d5de1c460f75c6b818e); combines the updated scientific baseline and audit/architecture-dependencies (4858e9af) |
+| Local integration regression (maintainer report, 2026-12-01) | `python -m pytest -q`: 2936 passed, 5 subtests passed in 62.75 s; clean working tree and `git diff --check origin/develop...HEAD`; macOS local virtual environment, Python version not supplied |
+| Integration CI | [Workflow for f09a1bfb](https://github.com/shakelab/shakelab/actions/runs/46736727592), queued at inspection; no CI result claimed |
 | Package version at baseline | 0.0.2 (alpha) |
 | Documentation work | docs/development-infrastructure |
 | Previous reviewed documentation commit | [cc9e63bd](https://github.com/shakelab/shakelab/commit/cc9e63bd0c10f7905e4060ae41bb0cecfc667398) |
@@ -45,10 +46,11 @@ were not inspected for this integration.
   architectural migration.
 - [Location](location/STATUS.md): recover and review the separate
   branch against current scientific and API contracts.
-- Documentation infrastructure: the previous checkpoint passed local
-  regression and CI. The integration candidate reconciles the v2.13
-  signal API guidelines and preserves the new document structure.
-  Review and regression checks are required before promotion to develop.
+- Documentation infrastructure: the reconciled integration f09a1bfb
+  preserves the v2.13 signal API guidelines and passed the maintainer's
+  local regression. This documentation-only checkpoint records that
+  evidence; promote the reviewed integration to develop and synchronize
+  active feature branches. Full CI remains pending.
 - Signals: feature/signals-review tracks the updated scientific baseline;
   synchronize it with the reviewed integration before continuing work.
 - ShakeScenario: feature/shakescenario-completion was at 3fff20e8;
