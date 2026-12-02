@@ -61,6 +61,14 @@ function updateProductConfiguration() {
     }
     file.disabled = !selector.value;
     file.accept = selector.value === "imt" ? ".json" : ".zip";
+    const capability = scenarioCapabilities[model.value];
+    const verified = Array.isArray(capability?.providers);
+    const hide = verified && !kinds.length;
+    const section = document.getElementById("scenario-product-section");
+    if (section) section.hidden = hide;
+    selector.closest("label").hidden = hide;
+    file.closest("label").hidden = hide;
+    info.hidden = hide;
     info.textContent = kinds.length
         ? "Available uploads: " + kinds.join(", ") +
           ". One product, at most 128 MiB. The server verifies coverage."
@@ -95,17 +103,24 @@ function getSourceConfiguration(capability, geometry) {
     if (!capability || !Array.isArray(capability.providers)) {
         return "Provider settings not verified. Check the model configuration.";
     }
-    const providers = capability.providers.filter(p => p.backend === "gmpe");
+    const providers = capability.providers.filter(p =>
+        p.backend === "gmpe" && p.potentially_used !== false);
+    const other = capability.providers.filter(p =>
+        p.backend !== "gmpe" || p.potentially_used === false).map(p =>
+        p.id + ": " + (p.gmpe_name || p.backend) +
+        (p.potentially_used === false ? " (not assigned)" : ""));
     if (!providers.length) {
-        return "No GMPE provider configured. Source geometry overrides " +
-            "do not construct a rupture for imported ground-motion products.";
+        return ["No GMPE provider configured for use. Source geometry overrides " +
+            "do not construct a rupture for imported ground-motion products.",
+            ...other].join("\n");
     }
     return providers.map((provider) => {
         const mode = geometry || provider.source_geometry;
         const params = provider.source_parameters || {};
         const defaults = Object.entries(params).map(([key, value]) =>
             `${key} = ${value}`).join(", ");
-        let message = `${provider.id}: ${mode}`;
+        let message = `${provider.id}${provider.gmpe_name
+            ? " (" + provider.gmpe_name + ")" : ""}: ${mode}`;
         if (mode === "finite") {
             if (provider.source_scaling) {
                 const scaling = provider.source_scaling;
@@ -126,17 +141,180 @@ function getSourceConfiguration(capability, geometry) {
             }
         }
         return message + (defaults ? `. Model defaults: ${defaults}.` : ".");
-    }).join("\n");
+    }).concat(other).join("\n");
 }
+
+// Aggregate shared event inputs without merging provider defaults.
+function getSourceFormPlan(capability, geometry) {
+    if (!Array.isArray(capability?.providers)) {
+        return null;
+    }
+    const providers = capability.providers.filter(p =>
+        p.backend === "gmpe" && p.potentially_used !== false);
+    const fields = new Map();
+    const notes = [];
+    const modes = new Set();
+    let hasScaling = false;
+    for (const provider of providers) {
+        const mode = geometry || provider.source_geometry;
+        const inputs = provider.source_inputs?.[mode];
+        modes.add(mode);
+        hasScaling ||= mode === "finite" && !!provider.source_scaling;
+        if (!inputs) {
+            return null;  // Older server or incomplete metadata.
+        }
+        for (const name of [...inputs.required, ...inputs.optional]) {
+            if (!fields.has(name)) {
+                fields.set(name, { needed: [], defaults: [], derived: [],
+                    assigned: [] });
+            }
+            const field = fields.get(name);
+            if (inputs.missing.includes(name)) {
+                field.needed.push(provider.id);
+            }
+            if (Object.hasOwn(provider.source_parameters || {}, name)) {
+                field.defaults.push(
+                    provider.id + ": " + provider.source_parameters[name]);
+            } else if (inputs.derived.includes(name)) {
+                field.derived.push(provider.id);
+            }
+            if (inputs.assignment_dependent.includes(name)) {
+                field.assigned.push(provider.id);
+            }
+        }
+        for (const note of inputs.notes) {
+            notes.push(provider.id + ": " + note);
+        }
+    }
+    return { fields, notes, hasGmpe: providers.length > 0,
+        hasFinite: modes.has("finite"), hasScaling, modes: [...modes] };
+}
+
+function sourceFieldHint(field) {
+    if (!field) {
+        return "";
+    }
+    const parts = [];
+    if (field.needed.length) {
+        parts.push("Needed by " + field.needed.join(", "));
+    }
+    if (field.defaults.length) {
+        parts.push("Model: " + field.defaults.join("; "));
+    }
+    if (field.derived.length) {
+        parts.push("Auto: " + field.derived.join(", "));
+    }
+    if (field.assigned.length) {
+        parts.push("Assignment-dependent: " + field.assigned.join(", "));
+    }
+    return parts.join(" · ");
+}
+
+function applySourceField(input, field, visible) {
+    if (!input) {
+        return;
+    }
+    const label = input.closest("label");
+    label.hidden = !visible;
+    input.disabled = !visible;
+    if (!visible) {
+        input.value = "";
+    }
+    let hint = label.querySelector(".source-field-hint");
+    if (!hint) {
+        hint = document.createElement("span");
+        hint.className = "source-field-hint";
+        label.appendChild(hint);
+    }
+    hint.textContent = sourceFieldHint(field);
+    hint.hidden = !hint.textContent;
+    input.placeholder = field?.needed.length ? "Needed by provider" :
+        field?.defaults.length ? "Model default" :
+        field?.derived.length ? "Automatic" : "";
+}
+
+let lastSourceModel = null;
 
 function updateSourceConfiguration() {
     const model = document.getElementById("scenario-model");
     const geometry = document.getElementById("scenario-source-geometry");
     const info = document.getElementById("scenario-source-info");
     if (model && geometry && info) {
-        info.textContent = getSourceConfiguration(
-            scenarioCapabilities[model.value], geometry.value
-        );
+        const extra = document.getElementById("scenario-extra-source");
+        const advanced = document.getElementById("scenario-source-advanced");
+        const guidance = document.getElementById("scenario-source-guidance");
+        const section = document.getElementById("scenario-source-section");
+        const modelChanged = model.value && model.value !== lastSourceModel;
+        if (modelChanged) {
+            geometry.value = "";
+            for (const name of SOURCE_FIELDS) {
+                const input = document.getElementById("scenario-source-" + name);
+                if (input) input.value = "";
+            }
+            if (extra) extra.replaceChildren();
+            if (advanced) advanced.open = false;
+            const product = document.getElementById("scenario-product-file");
+            const kind = document.getElementById("scenario-product-kind");
+            if (product) product.value = "";
+            if (kind) kind.value = "";
+            lastSourceModel = model.value;
+        }
+        const capability = scenarioCapabilities[model.value];
+        const plan = getSourceFormPlan(capability, geometry.value);
+        const showSource = !plan || plan.hasGmpe;
+        if (!showSource) geometry.value = "";
+        if (section) section.hidden = !showSource ||
+            (!!plan && !plan.fields.size);
+        if (advanced) advanced.hidden = !showSource;
+        geometry.disabled = !showSource;
+        info.textContent = getSourceConfiguration(capability, geometry.value);
+        for (const name of SOURCE_FIELDS) {
+            const field = plan?.fields.get(name);
+            applySourceField(
+                document.getElementById("scenario-source-" + name),
+                field, !plan || !!field);
+        }
+        if (extra) {
+            const custom = [...(plan?.fields.keys() || [])]
+                .filter(name => !SOURCE_FIELDS.includes(name));
+            for (const label of Array.from(extra.children)) {
+                if (!custom.includes(label.dataset.parameter)) label.remove();
+            }
+            for (const name of custom) {
+                let input = document.getElementById("scenario-source-" + name);
+                if (!input) {
+                    const label = document.createElement("label");
+                    label.dataset.parameter = name;
+                    label.textContent = name;
+                    input = document.createElement("input");
+                    input.id = "scenario-source-" + name;
+                    input.type = "number";
+                    input.step = "any";
+                    label.appendChild(input);
+                    extra.appendChild(label);
+                }
+                applySourceField(input, plan.fields.get(name), true);
+            }
+            extra.hidden = !custom.length;
+        }
+        const missing = plan ? [...plan.fields].filter(
+            ([, field]) => field.needed.length).map(([name]) => name) : [];
+        if (guidance) {
+            guidance.textContent = plan ? [
+                plan.hasScaling ? "Automatic finite-source construction configured." :
+                    plan.hasGmpe ? "Geometry: " + plan.modes.join(", ") + "." : "",
+                missing.length ? "Inputs needed by configured providers: " +
+                    missing.join(", ") + "." : "",
+                ...plan.notes
+            ].filter(Boolean).join(" ") : "Model requirements not verified.";
+            guidance.hidden = !guidance.textContent;
+        }
+        if (advanced && plan && (
+            missing.some(name => SOURCE_FIELDS.slice(3).includes(name)) ||
+            plan.notes.length
+        )) {
+            advanced.open = true;
+        }
     }
     updateProductConfiguration();
 }
@@ -259,11 +437,14 @@ function readScenarioForm() {
         depth: number("scenario-depth")
     };
     const geometry = value("scenario-source-geometry");
-    if (geometry) {
+    const plan = getSourceFormPlan(
+        scenarioCapabilities[payload.model_id], geometry);
+    if (geometry && (!plan || plan.hasGmpe)) {
         payload.source_geometry = geometry;
     }
     const parameters = {};
-    for (const name of SOURCE_FIELDS) {
+    const names = plan ? [...plan.fields.keys()] : SOURCE_FIELDS;
+    for (const name of names) {
         const input = number("scenario-source-" + name);
         if (input !== null) {
             parameters[name] = input;
@@ -271,7 +452,8 @@ function readScenarioForm() {
     }
     // A fully specified expert rectangle supersedes inherited size/shape.
     // Other model constraints (e.g. depth bounds) remain in force.
-    if (parameters.length > 0 && parameters.width > 0) {
+    if ((!plan || plan.hasFinite) &&
+            parameters.length > 0 && parameters.width > 0) {
         if (!Object.hasOwn(parameters, "aspect_ratio")) {
             parameters.aspect_ratio = parameters.length / parameters.width;
         }

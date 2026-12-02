@@ -771,8 +771,12 @@ The existing models.list TCP operation accepts the optional boolean
 include_capabilities. The canonical Python method
 `models_list(include_capabilities=True)` returns the unchanged model_ids
 list plus a capabilities mapping keyed by model ID. Entries describe
-configured provider backends and GMPE geometry, scaling and defaults;
-individual unreadable provider configurations are marked unavailable.
+configured provider backends and GMPE geometry, scaling and defaults.
+GMPE entries include native context requirements (rupture, site and
+distance, required and optional) and candidate source inputs by
+geometry mode. The latter distinguish configured or derived values,
+missing provider-level inputs and assignment-dependent overrides.
+Individual unreadable provider configurations are marked unavailable.
 The ordinary CLI listing remains unchanged. This metadata does not
 validate exposure coverage or guarantee a particular event can resolve.
 

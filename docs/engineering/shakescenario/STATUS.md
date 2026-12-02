@@ -237,3 +237,31 @@ Node tests await maintainer execution. No scientific core or protocol
 changes. Real-model uploads, browser verification and deployment
 timeout/body-limit settings remain pending. Next: verify this
 increment, then increment 3 (job refresh and operational WebUI).
+
+
+## Completion increments 3a–3b: model-dependent source inputs
+
+Base: 5b1f17d8. The maintainer confirmed the full local Python and
+Node regressions at this checkpoint (exact counts not supplied).
+Provider capabilities now expose the GMPE's native requirement
+declarations and candidate source inputs for each geometry mode.
+The form selects the scenario model first and aggregates relevant
+event inputs across potentially used GMPE providers. Model defaults
+are displayed, never silently copied into the event. Inactive and
+import-only providers do not add source inputs. Unknown numerical
+source parameters can be displayed dynamically. Geometry overrides
+remain advanced; hidden values are omitted from submission and
+model changes clear source/product overrides. Older capability
+responses retain the previous generic form.
+
+Input guidance is advisory: conditional scaling and per-asset runtime
+overrides remain the responsibility of the scientific resolver.
+No claim of full preflight validation is made. Next: server-side
+preflight with real provider/asset resolution and real-model checks.
+Model inspection and immutable model identity/provenance precede any
+administrative ZIP import/archive functionality; no model mutation
+endpoint is introduced in this increment.
+
+Verification: source review and new regression tests, local execution
+and browser verification pending. No changes to scientific algorithms,
+model format or submission protocol.

@@ -872,6 +872,24 @@ class _GmpeProvider(_BaseProvider):
         with self._source_trace_lock:
             return deepcopy(self._source_trace_records)
 
+    def context_requirements(self) -> Dict[str, Any]:
+        """Describe the configured GMPE's native context requirements."""
+        gmpe = self._gmpe
+        return {
+            "rupture": {
+                "required": sorted(gmpe.required_rupture_parameters),
+                "optional": sorted(gmpe.optional_rupture_parameters),
+            },
+            "site": {
+                "required": sorted(gmpe.required_site_parameters),
+                "optional": sorted(gmpe.optional_site_parameters),
+            },
+            "distance": {
+                "required": sorted(gmpe.required_distances),
+                "optional": sorted(gmpe.optional_distances),
+            },
+        }
+
     def _resolve_source_parameters(
         self,
         event: ScenarioEvent,

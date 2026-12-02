@@ -440,6 +440,77 @@ def model_paths(model_root: Path, model_id: str) -> dict[str, Any]:
     return _manifest_model_paths(model_dir)
 
 
+def _gmpe_source_inputs(
+    requirements: dict[str, Any],
+    geometry: str,
+    scaling: dict[str, Any] | None,
+    defaults: dict[str, Any],
+    assignment_overrides: set[str],
+) -> dict[str, Any]:
+    """Describe candidate event inputs, not a second rupture resolver.
+
+    Conditional size/depth constraints and assignment coverage are
+    deliberately left to the scientific runtime.
+    """
+    required = set(requirements["rupture"]["required"])
+    optional = set(requirements["rupture"]["optional"])
+    event = {"mag", "hypo_depth"}
+    required -= event
+    optional -= event
+    derived = set()
+    notes = []
+
+    distances = requirements["distance"]
+    if geometry == "point":
+        if {"rx", "ry0"} & set(distances["required"]):
+            required.add("strike")
+        elif {"rx", "ry0"} & set(distances["optional"]):
+            optional.add("strike")
+    elif geometry == "finite":
+        required.update(("strike", "dip"))
+        optional.update(("rake", "down_fraction"))
+        if scaling is None:
+            required.update(("length", "width", "ztor", "along_fraction"))
+        else:
+            derived = {
+                "length", "width", "ztor", "along_fraction",
+                "down_fraction", "area", "aspect_ratio",
+            }
+            optional.update(derived)
+            optional.update((
+                "upper_seismogenic_depth", "lower_seismogenic_depth",
+            ))
+            required -= derived
+            if (scaling["style"] == "auto" and
+                    scaling["model"] == "ThingbaijamEtAl2017" and
+                    not ({"rake", "area"} & defaults.keys() or
+                         {"length", "width"} <= defaults.keys())):
+                notes.append(
+                    "Automatic scaling may need a rake unless rupture "
+                    "size is otherwise specified."
+                )
+            if not {"length", "width", "aspect_ratio"} & defaults.keys():
+                notes.append(
+                    "A shape constraint may be needed: length, width "
+                    "or aspect ratio."
+                )
+
+    # Only relevant inputs are exposed. A runtime assignment may supply
+    # a missing provider default for some or all of its assets.
+    fields = required | optional
+    return {
+        "required": sorted(required),
+        "optional": sorted(fields - required),
+        "derived": sorted(derived),
+        "missing": sorted(required - defaults.keys()
+                          - assignment_overrides),
+        "assignment_dependent": sorted(
+            fields & assignment_overrides
+        ),
+        "notes": notes,
+    }
+
+
 def describe_model(model_root: Path, model_id: str) -> dict[str, Any]:
     """Describe configured provider capabilities without loading exposure.
 
@@ -448,6 +519,7 @@ def describe_model(model_root: Path, model_id: str) -> dict[str, Any]:
     """
     from shakelab.engineering.gmdata.associator import GroundMotionModel
     from shakelab.groundmotion.providers import (
+        GroundMotionProvider,
         resolve_provider_geometry,
         validate_source_scaling,
     )
@@ -462,20 +534,51 @@ def describe_model(model_root: Path, model_id: str) -> dict[str, Any]:
             "id": provider.id,
             "backend": provider.provider,
             "default": provider.default,
+            "potentially_used": provider.default or bool(
+                provider.assignments
+            ),
         }
         if provider.provider == "gmpe":
             config = provider.config
+            geometry = resolve_provider_geometry(
+                config.get("source_geometry"),
+                config.get("point_source_distances"),
+            )
+            scaling = validate_source_scaling(config.get("source_scaling"))
+            defaults = dict(config.get("source_parameters") or {})
+            # Use the same configured adapter as the scientific runtime.
+            try:
+                gmpe_name = config["gmpe_name"]
+                adapter = GroundMotionProvider.from_id(
+                    "gmpe", config=config,
+                )
+            except (KeyError, ImportError) as exc:
+                raise ValueError("GMPE configuration unavailable.") from exc
+
+            requirements = adapter.context_requirements()
+            assignment_overrides = set()
+            for assignment in provider.assignments:
+                parameters = assignment.parameters.get(
+                    "rupture_parameters"
+                )
+                if isinstance(parameters, dict):
+                    assignment_overrides.update(
+                        key for key, value in parameters.items()
+                        if value is not None
+                    )
             item.update({
-                "source_geometry": resolve_provider_geometry(
-                    config.get("source_geometry"),
-                    config.get("point_source_distances"),
-                ),
-                "source_scaling": validate_source_scaling(
-                    config.get("source_scaling"),
-                ),
-                "source_parameters": dict(
-                    config.get("source_parameters") or {},
-                ),
+                "gmpe_name": gmpe_name,
+                "source_geometry": geometry,
+                "source_scaling": scaling,
+                "source_parameters": defaults,
+                "requirements": requirements,
+                "source_inputs": {
+                    mode: _gmpe_source_inputs(
+                        requirements, mode, scaling, defaults,
+                        assignment_overrides,
+                    )
+                    for mode in ("native", "point", "finite")
+                },
             })
         providers.append(item)
     return {"model_id": model_id, "providers": providers}

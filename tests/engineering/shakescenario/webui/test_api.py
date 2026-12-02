@@ -907,7 +907,44 @@ def test_model_capabilities_through_tcp(client, tcp_server, tmp_path,
     assert p["source_scaling"]["model"] == "WellsCoppersmith1994"
     assert p["source_scaling"]["style"] == "auto"
     assert p["source_parameters"] == {"aspect_ratio": 2}
+    assert p["gmpe_name"] == "ChiouYoungs2014"
+    assert p["requirements"]["rupture"]["required"] == [
+        "dip", "mag", "rake", "ztor",
+    ]
+    assert p["source_inputs"]["finite"]["missing"] == [
+        "dip", "rake", "strike",
+    ]
+    assert "ztor" in p["source_inputs"]["finite"]["derived"]
+    assert p["source_inputs"]["point"]["missing"] == [
+        "dip", "rake", "strike", "ztor",
+    ]
     assert "error" in data["capabilities"]["broken"]
+
+
+def test_candidate_source_inputs_for_simple_and_explicit_models():
+    """Geometry requirements supplement the GMPE context declaration."""
+    from shakelab.engineering.shakescenario.models import (
+        _gmpe_source_inputs,
+    )
+
+    requirements = {
+        "rupture": {"required": ["mag"], "optional": []},
+        "distance": {"required": ["repi"], "optional": []},
+    }
+    native = _gmpe_source_inputs(
+        requirements, "native", None, {}, set(),
+    )
+    assert native["required"] == []
+    assert native["optional"] == []
+
+    finite = _gmpe_source_inputs(
+        requirements, "finite", None, {"dip": 35}, {"strike"},
+    )
+    assert finite["missing"] == [
+        "along_fraction", "length", "width", "ztor",
+    ]
+    assert finite["assignment_dependent"] == ["strike"]
+    assert finite["derived"] == []
 
 
 def test_resolved_source_summary(client, tmp_path):

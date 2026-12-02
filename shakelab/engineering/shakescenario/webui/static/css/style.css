@@ -805,3 +805,22 @@ body {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+
+/* Hidden model-dependent controls must not consume grid cells. */
+.scenario-form [hidden] {
+    display: none !important;
+}
+
+#scenario-extra-source {
+    grid-column: 1 / -1;
+}
+
+#scenario-source-info {
+    white-space: pre-line;
+}
+
+.source-field-hint {
+    color: var(--color-muted);
+    font-size: 11px;
+    font-weight: normal;
+}

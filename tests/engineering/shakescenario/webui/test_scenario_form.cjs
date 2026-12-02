@@ -160,3 +160,74 @@ test("product file type and size are checked", () => {
         name: "test.json", size: 128 * 1024 * 1024 + 1
     }), /128 MiB/);
 });
+
+
+function modelCapability(providers) {
+    return { providers };
+}
+
+function providerInputs(id, geometry, required, optional, defaults = {},
+    derived = [], assigned = []) {
+    return {
+        id, backend: "gmpe", source_geometry: geometry,
+        source_parameters: defaults,
+        source_inputs: { [geometry]: {
+            required, optional, derived,
+            missing: required.filter(n => !Object.hasOwn(defaults, n) &&
+                !assigned.includes(n)),
+            assignment_dependent: assigned, notes: []
+        } }
+    };
+}
+
+function setCapability(f, capability) {
+    vm.runInContext("scenarioCapabilities = {test:" +
+        JSON.stringify(capability) + "}", f.ctx);
+}
+
+test("simple and imported models omit irrelevant source overrides", () => {
+    const f = fixture();
+    f.values["scenario-source-strike"] = "120";
+    f.values["scenario-source-width"] = "20";
+    setCapability(f, modelCapability([
+        providerInputs("regional", "native", [], [])
+    ]));
+    assert.equal(f.read().source_parameters, undefined);
+    setCapability(f, modelCapability([{ id: "map", backend: "shakemap" }]));
+    f.values["scenario-source-geometry"] = "finite";
+    assert.equal(f.read().source_geometry, undefined);
+    assert.equal(f.read().source_parameters, undefined);
+});
+
+test("multiple providers share inputs without copying defaults", () => {
+    const f = fixture();
+    const capability = modelCapability([
+        providerInputs("regional", "native", [], []),
+        providerInputs("finite", "finite", ["strike", "dip", "rake"],
+            ["width", "ztor"], { dip: 35 }, ["width", "ztor"]),
+        providerInputs("other", "point", ["dip", "custom"], [],
+            { dip: 45 })
+    ]);
+    setCapability(f, capability);
+    f.values["scenario-source-strike"] = "0";
+    f.values["scenario-source-rake"] = "90";
+    f.values["scenario-source-custom"] = "2";
+    assert.deepEqual(f.read().source_parameters,
+        { strike: 0, rake: 90, custom: 2 });
+    const plan = JSON.parse(vm.runInContext(
+        'JSON.stringify([...getSourceFormPlan(scenarioCapabilities.test, "").fields])',
+        f.ctx));
+    const dip = plan.find(([name]) => name === "dip")[1];
+    assert.deepEqual(dip.defaults, ["finite: 35", "other: 45"]);
+    assert.deepEqual(dip.needed, []);
+});
+
+test("inactive providers do not add source input requirements", () => {
+    const f = fixture();
+    const inactive = providerInputs("unused", "finite", ["strike"], []);
+    inactive.potentially_used = false;
+    setCapability(f, modelCapability([inactive,
+        { id: "imt", backend: "imt" }]));
+    f.values["scenario-source-strike"] = "120";
+    assert.equal(f.read().source_parameters, undefined);
+});

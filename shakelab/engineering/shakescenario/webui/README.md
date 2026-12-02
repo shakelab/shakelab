@@ -90,12 +90,16 @@ request fields and invalid values return HTTP 400 with a fields object.
 
 Optional source_geometry is native, point or finite; omission preserves
 provider geometry. Source parameters are a numeric mapping using the
-canonical validator. The form exposes focal angles and common rupture
-parameters; omitted parameters inherit provider configuration. Scaling
-is configured in the model, not in the WebUI. Final geometry consistency
-and provider-specific required inputs remain server responsibilities.
-The archive detail exposes submitted overrides, not resolved rupture
-parameters. HTTP 503 on a lost submission connection means acceptance
+canonical validator. The model-dependent form exposes relevant event
+inputs across the configured GMPE providers and keeps geometry overrides
+in the advanced section. Provider defaults are displayed rather than
+copied into the event; omitted parameters inherit provider settings.
+Scaling is configured in the model, not in the WebUI. Required-input
+guidance is advisory: conditional geometry constraints and per-asset
+assignments are resolved by the server. An imported-product-only model
+does not expose GMPE source inputs. Older servers without the new
+capability fields use the generic source form. The archive detail
+exposes submitted overrides and available resolved-source traces. HTTP 503 on a lost submission connection means acceptance
 is not confirmed; inspect the archive before retrying.
 
 ### Automatic finite sources (2d bis)
