@@ -190,7 +190,12 @@ class ProtocolClient:
         *,
         op: str = "submit",
     ) -> dict[str, Any]:
-        """Submit one binary attachment following the framed JSON header."""
+        """Transfer one binary attachment and receive its result.
+
+        Model imports require a positive readiness frame before any
+        ZIP bytes are sent. Ordinary scenario uploads retain their
+        original single-response protocol.
+        """
         source = Path(path)
         size = source.stat().st_size
         if not 0 < size <= 128 * 1024 * 1024:
@@ -222,6 +227,20 @@ class ProtocolClient:
             deadline = time.monotonic() + 600.0
             sock.settimeout(self.timeout)
             send_message(sock, req)
+            if op == "models.import":
+                ready = recv_message(sock)
+                if (ready.get("req_id") != req_id or
+                        ready.get("v") != self.api_version):
+                    raise ProtocolError("Unexpected import readiness frame.")
+                if ready.get("ok") is False:
+                    error = ready.get("error", {})
+                    raise RemoteError(
+                        error.get("code", "ERROR"),
+                        error.get("message", "Unknown error."),
+                    )
+                if (ready.get("ok") is not True or
+                        ready.get("ready") is not True):
+                    raise ProtocolError("Model import was not authorized.")
             transferred = 0
             with source.open("rb") as stream:
                 while transferred < size:

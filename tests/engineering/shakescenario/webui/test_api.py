@@ -266,6 +266,17 @@ def test_delete_requires_confirmation(client, monkeypatch, result):
     assert response.status_code == 502
 
 
+def _assert_legacy_run_detail(detail, summary):
+    """Detail adds provenance without changing any archive fields."""
+    assert detail == {
+        **summary,
+        "model_provenance": {
+            "geometry_source": "legacy_model",
+            "revision": None,
+        },
+    }
+
+
 @pytest.mark.parametrize("status", list(JobStatus))
 def test_registry_status_overrides_manifest(client, tcp_server, tmp_path,
                                             status):
@@ -292,7 +303,7 @@ def test_registry_status_overrides_manifest(client, tcp_server, tmp_path,
     assert run["event"]["depth_km"] == 8.0
     assert run["created_at"].endswith("+00:00")
     detail = client.get(f"/api/v1/runs/{name}").get_json()
-    assert detail == run
+    _assert_legacy_run_detail(detail, run)
 
 
 def test_registry_only_job(client, tcp_server):
@@ -302,7 +313,9 @@ def test_registry_only_job(client, tcp_server):
     assert run["job_id"] == name
     assert run["status"] == "queued"
     assert run["has_run_directory"] is False
-    assert client.get(f"/api/v1/runs/{name}").get_json() == run
+    _assert_legacy_run_detail(
+        client.get(f"/api/v1/runs/{name}").get_json(), run,
+    )
 
 
 def test_registered_failure_without_manifest(client, tcp_server):
@@ -324,7 +337,9 @@ def test_historical_run_online(client, tcp_server, tmp_path):
     assert run["registered"] is False
     assert run["status_source"] == "manifest"
     assert run["status"] == "completed"
-    assert client.get("/api/v1/runs/job_000005").get_json() == run
+    _assert_legacy_run_detail(
+        client.get("/api/v1/runs/job_000005").get_json(), run,
+    )
 
 
 def test_offline_archive(client, tmp_path):
@@ -337,8 +352,9 @@ def test_offline_archive(client, tmp_path):
     assert runs["job_000001"]["status_source"] == "manifest"
     assert runs["job_000002"]["status"] == "unknown"
     assert runs["job_000002"]["status_source"] == "unknown"
-    assert client.get("/api/v1/runs/job_000002").get_json() == (
-        runs["job_000002"]
+    _assert_legacy_run_detail(
+        client.get("/api/v1/runs/job_000002").get_json(),
+        runs["job_000002"],
     )
 
 
@@ -1722,7 +1738,14 @@ def test_model_import_archive_restore_through_webui_and_tcp(
     revision = response.get_json()["revision"]
     assert direct.models_inspect("test")["revision"] == revision
     assert direct.models_list()["model_ids"] == ["test"]
-    assert upload().status_code == 422
+    duplicate = upload()
+    assert duplicate.status_code == 422, duplicate.get_json()
+    assert duplicate.get_json()["error"] == "model_invalid"
+    assert "already exists" in duplicate.get_json()["message"]
+    with pytest.raises(protocol.RemoteError) as exc:
+        direct.models_import("another", path, token="wrong")
+    assert exc.value.code == "ADMIN_FORBIDDEN"
+    assert not (root / "another").exists()
     assert direct.models_inspect("test")["revision"] == revision
     assert not list(root.glob(".model_import_*"))
 
@@ -1806,3 +1829,36 @@ def test_failed_model_import_is_not_published(
     }, headers={"X-ShakeScenario-Admin": "a" * 48})
     assert response.status_code == 422
     assert not list(root.iterdir())
+
+
+def test_model_import_header_rejected_before_binary_transfer(
+    tcp_server, tmp_path, monkeypatch,
+):
+    """A duplicate ID is rejected without sending any ZIP bytes."""
+    from shakelab.engineering.shakescenario.model_admin import TOKEN_ENV
+
+    token = "a" * 48
+    monkeypatch.setenv(TOKEN_ENV, token)
+    root = tmp_path / "models"
+    root.mkdir()
+    (root / "existing").mkdir()
+    tcp_server._config = SimpleNamespace(
+        paths=SimpleNamespace(model_root=root),
+    )
+    header = {
+        "v": 1, "op": "models.import", "req_id": "duplicate",
+        "payload": {"model_id": "existing", "admin_token": token},
+        "attachment": {
+            "kind": "model", "format": "zip",
+            "size": 128 * 1024 * 1024,
+            "sha256": "a" * 64, "filename": "model.zip",
+        },
+    }
+    with socket.create_connection(("127.0.0.1", 6000), 2) as sock:
+        protocol.send_message(sock, header)
+        response = protocol.recv_message(sock)
+        assert response["req_id"] == "duplicate"
+        assert response["ok"] is False
+        assert response["error"]["code"] == "MODEL_INVALID"
+        assert "already exists" in response["error"]["message"]
+    assert sorted(p.name for p in root.iterdir()) == ["existing"]

@@ -73,7 +73,8 @@ def test_archive_keeps_bundle_identity(tmp_path):
 
 def test_file_backed_import_rejected_before_loading(tmp_path):
     folder = make_bundle(tmp_path)
-    (folder / "ground_motion.json").write_text(json.dumps({
+    # The fixture declares groundmotion.json in its manifest.
+    (folder / "groundmotion.json").write_text(json.dumps({
         "providers": [{"provider": "imt", "config": {"root_path": "/"}}],
     }), encoding="utf-8")
     with pytest.raises(ValueError, match="GMPE-only"):

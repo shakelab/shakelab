@@ -431,6 +431,7 @@ class ShakeScenarioServer:
                         if op == "models.import":
                             res = self._op_models_import(
                                 payload, req.get("attachment"), conn,
+                                req_id=req_id,
                             )
                         elif op == "submit" and req.get("attachment") is not None:
                             res = self._op_submit_attachment(
@@ -812,9 +813,9 @@ class ShakeScenarioServer:
 
     def _op_models_import(
         self, payload: dict[str, Any], descriptor: Any,
-        conn: socket.socket,
+        conn: socket.socket, *, req_id: str | None,
     ) -> dict[str, Any]:
-        """Validate a staged bundle before installing a new immutable ID."""
+        """Authorize transfer, then validate and publish a staged bundle."""
         self._authorize_model_admin(payload)
         root = self._config.paths.model_root
         model_id = payload.get("model_id")
@@ -825,28 +826,41 @@ class ShakeScenarioServer:
             model_admin.archive_marker(root, model_id)
             attachment = Attachment.parse(descriptor, allow_model=True)
             if (root / model_id).exists() or (root / model_id).is_symlink():
-                raise ValueError("Model ID already exists.")
+                raise _JobOperationError(
+                    "MODEL_INVALID", "Model ID already exists.",
+                )
             if model_admin.is_archived(root, model_id):
-                raise ValueError("Model ID is reserved by the archive.")
+                raise _JobOperationError(
+                    "MODEL_INVALID", "Model ID is reserved by the archive.",
+                )
             with tempfile.TemporaryDirectory(
                 prefix=".model_import_", dir=root,
             ) as folder:
                 stage = Path(folder)
                 received = stage / "model.zip"
+                bundles = stage / "bundles"
+                bundles.mkdir()
+                bundle = bundles / model_id
+                # A rejected header must never race with binary writes.
+                send_message(conn, {
+                    "v": self.api_version, "req_id": req_id,
+                    "ok": True, "ready": True,
+                })
                 receive_attachment(conn, received, attachment)
-                bundle = stage / model_id
                 try:
                     model_admin.extract_model_zip(received, bundle)
                 except (ValueError, zipfile.BadZipFile) as exc:
                     raise _JobOperationError(
                         "MODEL_INVALID", "Invalid or unsafe model ZIP.",
                     ) from exc
-                revision = model_admin.validate_import(stage, model_id)
+                revision = model_admin.validate_import(bundles, model_id)
                 with self._submission_lock:
                     target = root / model_id
                     if (target.exists() or target.is_symlink() or
                             model_admin.is_archived(root, model_id)):
-                        raise ValueError("Model ID already exists.")
+                        raise _JobOperationError(
+                            "MODEL_INVALID", "Model ID already exists.",
+                        )
                     bundle.rename(target)
                 return {"model_id": model_id, "revision": revision}
         except _JobOperationError:

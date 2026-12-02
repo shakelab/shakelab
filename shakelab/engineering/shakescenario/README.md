@@ -885,3 +885,12 @@ lookup is preserved. The configured default model cannot be archived.
 Restore re-enables selection. Physical deletion and export are not
 implemented. Local filesystem writers must obey the immutable-ID
 contract; the service cannot enforce it against external writers.
+
+
+The models.import TCP operation uses a two-phase transfer: the framed
+request header is validated for authorization, descriptor and model ID
+before the server sends a readiness frame (ok=true, ready=true).
+Only then does the client transmit raw ZIP bytes and wait for the final
+result. A rejected header produces a structured error without uploading
+the ZIP. The existing scenario-product submit framing is unchanged.
+Update the server and client together for model imports.

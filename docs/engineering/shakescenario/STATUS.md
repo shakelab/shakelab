@@ -371,9 +371,10 @@ installed revisions before ZIP import/archive (7), then deployment (8).
 
 ## Completion increment 7: opt-in model administration
 
-Base: efa8bb5a. The maintainer confirmed the full Python and Node
-regressions for 5–6 (counts not supplied); browser and real-model
-performance verification will be performed directly by the maintainer.
+Base: efa8bb5a. The initial confirmation of 5–6 was subsequently
+corrected by the maintainer's full test logs: 3110 passed, 8 failed,
+5 subtests passed; Node 34/34. Browser and real-model performance
+verification will be performed directly by the maintainer.
 Added bounded model ZIP import and reversible archive/restore through
 TCP, CLI and WebUI. Mutations are disabled by default, require an
 explicit random shared token and local TCP; HTTP requires HTTPS or
@@ -395,3 +396,27 @@ and browser checks pending; new tests cover safe extraction, actual
 scientific model serialization/load, REST/TCP import, archive/restore,
 authorization, immutable IDs and cleanup. Next: automated deployment,
 operational end-to-end validation and final branch review (8).
+
+
+## Regression correction for increments 5–7
+
+Base: 9eb2e4d1. Maintainer log: 3129 Python passed, 10 failed,
+5 subtests passed; Node 36/36. Eight failures inherited from 5–6
+were outdated exact-equality assertions between archive summaries
+and enriched run details. Assert all shared fields and the exact
+legacy provenance object, rather than adding detail-only metadata
+to every polled archive entry. The file-backed import rejection test
+wrote ground_motion.json instead of the manifest-declared
+groundmotion.json; correct the fixture, preserving the rejection.
+
+Duplicate model imports revealed a transport race: the server could
+reject and close while the client was sending ZIP bytes. Model imports
+now negotiate readiness after header/authorization checks, before
+binary transfer. Duplicate IDs and invalid credentials receive a
+confirmed error without sending the ZIP. Final publication still
+checks for concurrent ID conflicts. Scenario product uploads keep
+their existing framing; update model-import client and server
+together. Stage bundle paths separately from the received ZIP.
+Added an explicit header-only duplicate regression and direct wrong
+credential check. Full local regression rerun pending; deployment
+remains blocked until confirmed.
