@@ -577,7 +577,10 @@ async function handleScenarioSubmit(event) {
             ? Object.entries(fields).map(([field, reason]) =>
                 `${field}: ${reason}`).join("; ")
             : submitError.message;
-        if (![400, 413].includes(submitError.httpStatus)) {
+        const rejected = submitError.httpStatus === 422 &&
+            ["invalid_scenario", "model_invalid", "source_validation_failed"]
+                .includes(submitError.payload?.error);
+        if (!rejected && ![400, 413].includes(submitError.httpStatus)) {
             message += " Check the archive before retrying; no automatic retry.";
             setSubmissionFeedback(message);
         }

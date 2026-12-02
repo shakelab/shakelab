@@ -265,3 +265,33 @@ endpoint is introduced in this increment.
 Verification: source review and new regression tests, local execution
 and browser verification pending. No changes to scientific algorithms,
 model format or submission protocol.
+
+
+## Completion increment 3c: source preflight and confirmed rejection
+
+Base: 0f5bf035. The maintainer confirmed the full local Python and Node
+regressions (counts not supplied). Submission now loads the selected
+model and validates the event and the source context for each distinct
+GMPE provider/assignment override combination in the actual exposure.
+The canonical provider resolves the rupture and checks required rupture
+parameters and distance availability at a representative site. No IMT
+or impact calculation is performed. Product uploads reuse the loaded
+model and are staged/validated before job publication. The job lifecycle
+lock protects publication, not model loading or source resolution.
+
+Confirmed invalid events, model loading failures and source-context
+rejections use structured TCP codes and HTTP 422 in the WebUI. No job
+is registered for these failures; the form remains open. Connection
+failures retain the unconfirmed-submission guidance. Existing successful
+submission payloads and transport framing are unchanged.
+
+Limitations: this is not full site, IMT, fragility or product coverage
+validation. Models are reloaded at execution, so external model edits
+can invalidate a previously accepted request; immutable model identity
+remains planned. Ordinary submissions now load the model before
+acceptance, which may increase latency on large models. Real-model
+performance and browser behavior remain to be measured.
+
+Verification: static review, new Python/Node tests pending maintainer
+execution. Next: operational browser/real-model checks, job refresh
+and archive/results completion. Model administration remains deferred.

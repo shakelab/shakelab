@@ -796,3 +796,16 @@ IMT JSON or ShakeMap ZIP as the canonical Python client. It delegates
 the upload to the existing TCP submission protocol and retains server
 validation and job provenance. See the [WebUI README](webui/README.md)
 for multipart fields, limits and submission feedback.
+
+
+### Source-context preflight
+
+Before publishing a job, the server resolves the submitted event and
+the GMPE source contexts implied by the actual model assignments.
+Repeated provider/rupture/distance override combinations are checked
+once, at a representative site. This checks source construction and
+required rupture and distance inputs, not site-property or IMT/product
+coverage, nor the impact calculation. Invalid model, event and source
+contexts are rejected with structured error codes before a job exists.
+Model files remain externally managed and must not be changed between
+submission and execution.

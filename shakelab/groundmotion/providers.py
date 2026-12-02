@@ -890,6 +890,38 @@ class _GmpeProvider(_BaseProvider):
             },
         }
 
+    def validate_source_context(
+        self,
+        event: ScenarioEvent,
+        site: WgsPoint,
+        *,
+        rupture_parameters: Optional[Mapping[str, Any]] = None,
+        distances: Optional[Mapping[str, Any]] = None,
+    ) -> None:
+        """Check source resolution and distance availability at one site.
+
+        This preflight does not evaluate ground motion, validate site
+        properties, or establish coverage at other locations.
+        """
+        overrides = self._as_mapping(
+            rupture_parameters, "rupture_parameters",
+        )
+        distance_values = self._as_mapping(distances, "distances")
+        source = self.resolve_source(event, overrides)
+        rupture = self._build_rupture_context(event, source)
+        missing = sorted(
+            self._gmpe.required_rupture_parameters - rupture.keys()
+        )
+        if missing:
+            raise ValueError(
+                f"{self._gmpe.__class__.__name__} is missing required "
+                "rupture parameters: " + ", ".join(missing) + "."
+            )
+        self._build_sites_context(
+            self._validate_sites([site]), event, {}, distance_values,
+            source.parameters, resolved_source=source,
+        )
+
     def _resolve_source_parameters(
         self,
         event: ScenarioEvent,

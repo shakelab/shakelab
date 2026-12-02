@@ -169,3 +169,14 @@ Production HTTP proxy and WSGI timeouts/body limits must permit the
 upload and existing bounded TCP transfer/response time. Deployment
 configuration remains a subsequent increment. Automatic job polling,
 real-model coverage and browser verification remain separate work.
+
+
+### Confirmed source-context rejection
+
+The calculation server validates source contexts before accepting a
+job. A confirmed INVALID_SCENARIO, MODEL_INVALID or
+SOURCE_VALIDATION_FAILED response is mapped to HTTP 422. The form
+retains its values for correction; no new run is created. Connection
+failures or other unconfirmed outcomes still require checking the
+archive before retrying. Preflight does not guarantee complete site,
+product, IMT or fragility coverage.

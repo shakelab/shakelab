@@ -229,3 +229,32 @@ test("multipart submission leaves boundary generation to the browser",
         assert.equal(request.options.body.parts[1][0], "imt_file");
     }
 );
+
+
+test("confirmed source rejection keeps form open without retry warning",
+    async () => {
+        const ctx = makeContext({});
+        ctx.run(`
+            setBackendStatus("online");
+            setServerStatus({status: "online"});
+            readScenarioForm = () => ({ model_id: "test" });
+            validateScenarioPayload = () => null;
+            let calls = 0, refreshed = false;
+            submitScenario = async () => {
+                calls++;
+                const error = new Error("Provider finite: missing strike.");
+                error.httpStatus = 422;
+                error.payload = {error: "source_validation_failed"};
+                throw error;
+            };
+            loadRuns = async () => { refreshed = true; };
+        `);
+        await ctx.run("handleScenarioSubmit({preventDefault() {}})");
+        assert.equal(ctx.run("calls"), 1);
+        assert.equal(ctx.run("refreshed"), false);
+        assert.equal(ctx.run("AppState.submittingScenario"), false);
+        const message = ctx.elements.get("new-scenario-message").textContent;
+        assert.match(message, /missing strike/);
+        assert.doesNotMatch(message, /Check the archive/);
+    }
+);

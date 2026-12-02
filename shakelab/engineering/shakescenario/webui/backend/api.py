@@ -134,6 +134,14 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
             raise
         except RemoteError as exc:
             current_app.logger.warning("Scenario rejected: %s", exc)
+            if exc.code in {
+                "INVALID_SCENARIO", "MODEL_INVALID",
+                "SOURCE_VALIDATION_FAILED",
+            }:
+                return jsonify({
+                    "error": exc.code.lower(),
+                    "message": exc.message,
+                }), 422
             return jsonify({
                 "error": "submission_failed",
                 "message": str(exc),

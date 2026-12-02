@@ -666,6 +666,11 @@ def test_webui_and_python_submit_persist_equivalent_requests(
         paths=SimpleNamespace(model_root=tmp_path / "models"),
     )
     monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    # This fixture exercises request persistence, not scientific loading.
+    monkeypatch.setattr(
+        shakeserver, "load_model",
+        lambda *args: SimpleNamespace(exposure=SimpleNamespace(assets=[])),
+    )
     monkeypatch.setattr(
         tcp_server._executor, "submit", lambda *args: None,
     )
@@ -819,6 +824,11 @@ def test_source_request_persisted(client, tcp_server, tmp_path,
         paths=SimpleNamespace(model_root=tmp_path / "models"),
     )
     monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    # This fixture exercises request persistence, not scientific loading.
+    monkeypatch.setattr(
+        shakeserver, "load_model",
+        lambda *args: SimpleNamespace(exposure=SimpleNamespace(assets=[])),
+    )
     monkeypatch.setattr(
         tcp_server._executor, "submit", lambda *args: None,
     )
@@ -995,6 +1005,11 @@ def test_model_default_resolves_scaled_or_explicit_source(
         paths=SimpleNamespace(model_root=tmp_path / "models"),
     )
     monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    # This fixture exercises request persistence, not scientific loading.
+    monkeypatch.setattr(
+        shakeserver, "load_model",
+        lambda *args: SimpleNamespace(exposure=SimpleNamespace(assets=[])),
+    )
     monkeypatch.setattr(
         tcp_server._executor, "submit", lambda *args: None,
     )
@@ -1180,7 +1195,9 @@ def test_webui_upload_through_real_tcp(
     monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
     monkeypatch.setattr(
         shakeserver, "load_model",
-        lambda *args: SimpleNamespace(ground_motion=ground_motion),
+        lambda *args: SimpleNamespace(
+            ground_motion=ground_motion, exposure=SimpleNamespace(assets=[]),
+        ),
     )
     monkeypatch.setattr(tcp_server._executor, "submit", lambda *args: None)
 
@@ -1215,3 +1232,180 @@ def test_webui_upload_through_real_tcp(
     else:
         assert (folder / "inputs/shakemap/grid.xml").is_file()
     assert not list((tmp_path / "runs").glob(".upload_*"))
+
+
+def _source_preflight_model(*, with_imt=False, extra_assignment=False):
+    """Two active providers, one unused provider and an asset override."""
+    from shakelab.engineering.gmdata.associator import (
+        GroundMotionAssignment, GroundMotionModel,
+        GroundMotionProviderConfig,
+    )
+
+    regional = GroundMotionProviderConfig(
+        id="regional", provider="gmpe", default=True,
+        config={"gmpe_name": "BragatoSlejko2005"},
+    )
+    assignments = [GroundMotionAssignment(
+        assets=("B",), parameters={"rupture_parameters": {"dip": 35}},
+    )]
+    if extra_assignment:
+        assignments.append(GroundMotionAssignment(
+            assets=("D",), parameters={"rupture_parameters": {"dip": 95}},
+        ))
+    finite = GroundMotionProviderConfig(
+        id="finite", provider="gmpe",
+        config={
+            "gmpe_name": "ChiouYoungs2014",
+            "source_geometry": "finite",
+            "source_scaling": {"model": "WellsCoppersmith1994"},
+            "source_parameters": {"aspect_ratio": 2},
+        },
+        assignments=tuple(assignments),
+    )
+    unused = GroundMotionProviderConfig(
+        id="unused", provider="gmpe",
+        config={"gmpe_name": "ChiouYoungs2014"},
+    )
+    providers = [regional, finite, unused]
+    names = ["A", "B"]
+    if with_imt:
+        providers.append(GroundMotionProviderConfig(
+            id="uploaded", provider="imt",
+            assignments=(GroundMotionAssignment(
+                assets=("C",), parameters={"station_code": "A"},
+            ),),
+        ))
+        names.append("C")
+    if extra_assignment:
+        names.append("D")
+    ground_motion = GroundMotionModel(
+        type="ShakeLabGroundMotion", schema_version="1.0.0",
+        providers=providers,
+    )
+    assets = [
+        SimpleNamespace(
+            id=name, reference_location={
+                "longitude": 13.1, "latitude": 46.2, "elevation": 0,
+            },
+        )
+        for name in names
+    ]
+    return SimpleNamespace(
+        ground_motion=ground_motion, exposure=SimpleNamespace(assets=assets),
+    )
+
+
+def test_source_preflight_rejects_before_job_publication(
+    client, tcp_server, tmp_path, monkeypatch,
+):
+    """Invalid finite-source input is a confirmed rejection, not a job."""
+    tcp_server._config = SimpleNamespace(
+        defaults=SimpleNamespace(model_id="test", impact_config={}),
+        paths=SimpleNamespace(model_root=tmp_path / "models"),
+    )
+    model = _source_preflight_model()
+    monkeypatch.setattr(shakeserver, "load_model", lambda *args: model)
+    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    monkeypatch.setattr(tcp_server._executor, "submit", lambda *args: None)
+
+    form = {
+        "model_id": "test", "magnitude": 6.2, "longitude": 13,
+        "latitude": 46, "depth": 7,
+    }
+    response = client.post("/api/v1/scenarios", json=form)
+    assert response.status_code == 422
+    error = response.get_json()
+    assert error["error"] == "source_validation_failed"
+    assert "finite" in error["message"]
+    assert "strike" in error["message"]
+    assert tcp_server._db.list_jobs() == []
+    assert not list((tmp_path / "runs").glob("job_*"))
+
+    with pytest.raises(protocol.RemoteError) as exc:
+        ShakeScenarioClient("127.0.0.1", 6000).submit_scenario(
+            model_id="test", magnitude=6.2, longitude=13,
+            latitude=46, depth_km=7,
+        )
+    assert exc.value.code == "SOURCE_VALIDATION_FAILED"
+
+    # Dip is supplied by the actual assignment, not by the event.
+    form["source_parameters"] = {"strike": 120, "rake": 90}
+    response = client.post("/api/v1/scenarios", json=form)
+    assert response.status_code == 202, response.get_json()
+    job = tcp_server._db.get_job(response.get_json()["job_id"])
+    assert job["status"] == "queued"
+    assert job["params"]["scenario"]["event"]["source_parameters"] == {
+        "strike": 120, "rake": 90,
+    }
+
+
+def test_source_preflight_point_distance_needs_strike():
+    """Point-source Rx requires strike even when absent from the GMPE's
+    rupture declaration.
+    """
+    from shakelab.groundmotion.providers import (
+        GroundMotionProvider, ScenarioEvent,
+    )
+
+    provider = GroundMotionProvider.gmpe(
+        "ChiouYoungs2014", config={"source_geometry": "point"},
+    )
+    event = ScenarioEvent.from_lonlat_depth(
+        5.5, 13, 46, 7,
+        source_parameters={"dip": 35, "rake": 90, "ztor": 2},
+    )
+    with pytest.raises(ValueError, match="requires strike"):
+        provider.validate_source_context(event, event.epicentre)
+
+    provider.validate_source_context(
+        event, event.epicentre, distances={"rx": 0},
+    )
+
+
+def test_source_preflight_checks_distinct_assignment_overrides():
+    """A later assignment cannot bypass checking after a valid one."""
+    from shakelab.groundmotion.providers import ScenarioEvent
+
+    model = _source_preflight_model(extra_assignment=True)
+    event = ScenarioEvent.from_lonlat_depth(
+        6.2, 13, 46, 7,
+        source_parameters={"strike": 120, "rake": 90},
+    )
+    with pytest.raises(ValueError, match="asset 'D'.*dip"):
+        shakeserver._validate_model_source(model, event)
+
+
+def test_mixed_upload_source_rejection_cleans_staging(
+    client, tcp_server, tmp_path, monkeypatch,
+):
+    """Even a valid uploaded IMT cannot bypass GMPE source preflight."""
+    from io import BytesIO
+
+    tcp_server._config = SimpleNamespace(
+        defaults=SimpleNamespace(model_id="test", impact_config={}),
+        paths=SimpleNamespace(model_root=tmp_path / "models"),
+    )
+    model = _source_preflight_model(with_imt=True)
+    monkeypatch.setattr(shakeserver, "load_model", lambda *args: model)
+    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    monkeypatch.setattr(tcp_server._executor, "submit", lambda *args: None)
+
+    form = {
+        "model_id": "test", "magnitude": 6.2, "longitude": 13,
+        "latitude": 46, "depth": 7,
+    }
+    product = json.dumps({
+        "type": "ShakeScenarioIMT", "schema_version": "1.0.0",
+        "imts": {"PGA": {"units": "g"}},
+        "stations": [{"station_code": "A", "values": {"PGA": 0.1}}],
+    }).encode("utf-8")
+    response = client.post("/api/v1/scenarios", data={
+        "scenario": json.dumps(form),
+        "imt_file": (BytesIO(product), "event.json"),
+    })
+    assert response.status_code == 422, response.get_json()
+    assert response.get_json()["error"] == "source_validation_failed"
+    assert tcp_server._db.list_jobs() == []
+    assert not list((tmp_path / "runs").glob("job_*"))
+    assert not list((tmp_path / "runs").glob(".upload_*"))
+    assert tcp_server._active_uploads == 0

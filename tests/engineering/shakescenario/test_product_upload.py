@@ -81,7 +81,9 @@ def _server(tmp_path, monkeypatch, kind="imt", **provider_options):
     )
     monkeypatch.setattr(
         shakeserver, "load_model",
-        lambda *args: SimpleNamespace(ground_motion=ground_motion),
+        lambda *args: SimpleNamespace(
+            ground_motion=ground_motion, exposure=SimpleNamespace(assets=[]),
+        ),
     )
     monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
     server = ShakeScenarioServer(

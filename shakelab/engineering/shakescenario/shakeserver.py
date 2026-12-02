@@ -68,6 +68,7 @@ from shakelab.engineering.shakescenario.models import (
     JobStatus,
     ServerConfig,
     ServerInfo,
+    ScenarioModel,
     describe_model,
     load_model,
     load_server_config,
@@ -200,6 +201,86 @@ def _build_scenario_event(event_data: dict[str, Any]):
         source_geometry=ev.get("source_geometry"),
     )
     return event
+
+
+def _submission_event(event_data: dict[str, Any]) -> Any:
+    """Convert event validation failures into confirmed rejections."""
+    try:
+        return _build_scenario_event(event_data)
+    except (ValueError, TypeError, KeyError, OverflowError) as exc:
+        raise _JobOperationError(
+            "INVALID_SCENARIO", str(exc),
+        ) from exc
+
+
+def _validate_model_source(model: ScenarioModel, event: Any) -> None:
+    """Preflight each distinct assigned GMPE source/distance context.
+
+    Resolve actual exposure assignments, not the union of nominal
+    provider requirements. Check a representative site for each unique
+    provider and override mapping without computing an IMT or impact.
+    """
+    from shakelab.groundmotion.providers import GroundMotionProvider
+    from shakelab.libutils.geodeticN.primitives import WgsPoint
+
+    providers = {}
+    checked = set()
+    for asset in model.exposure.assets:
+        asset_id = str(asset.id)
+        try:
+            config, assigned, _ = model.ground_motion.resolve_config(
+                asset_id,
+            )
+        except (KeyError, ValueError, TypeError) as exc:
+            raise _JobOperationError(
+                "MODEL_INVALID", "Ground-motion assignment unavailable "
+                f"for asset {asset_id!r}.",
+            ) from exc
+        if config.provider != "gmpe":
+            continue
+
+        overrides = assigned.get("rupture_parameters")
+        distances = assigned.get("distances")
+        key = (config.id, json.dumps(
+            [overrides, distances], sort_keys=True,
+        ))
+        if key in checked:
+            continue
+        if config.id not in providers:
+            try:
+                providers[config.id] = GroundMotionProvider.from_id(
+                    "gmpe", config=config.config,
+                )
+            except (ValueError, TypeError, KeyError, OSError,
+                    ImportError, OverflowError) as exc:
+                raise _JobOperationError(
+                    "MODEL_INVALID",
+                    f"GMPE provider {config.id!r} cannot be initialized.",
+                ) from exc
+        try:
+            location = asset.reference_location
+            site = WgsPoint(
+                longitude=float(location["longitude"]),
+                latitude=float(location["latitude"]),
+                elevation=float(location.get("elevation", 0.0) or 0.0),
+            )
+        except (ValueError, TypeError, KeyError, AttributeError,
+                OverflowError) as exc:
+            raise _JobOperationError(
+                "MODEL_INVALID",
+                f"Invalid reference location for asset {asset_id!r}.",
+            ) from exc
+        try:
+            providers[config.id].validate_source_context(
+                event, site, rupture_parameters=overrides,
+                distances=distances,
+            )
+        except (ValueError, TypeError, KeyError, OverflowError) as exc:
+            raise _JobOperationError(
+                "SOURCE_VALIDATION_FAILED",
+                f"Provider {config.id!r}, asset {asset_id!r}: {exc}",
+            ) from exc
+        checked.add(key)
 
 
 class ShakeScenarioServer:
@@ -390,8 +471,7 @@ class ShakeScenarioServer:
             return self._op_ping()
 
         if op == "submit":
-            with self._submission_lock:
-                return self._op_submit(payload)
+            return self._op_submit(payload)
 
         if op == "list":
             return self._op_list(payload)
@@ -440,19 +520,20 @@ class ShakeScenarioServer:
         model_id = models.get("model_id")
         if not isinstance(model_id, str):
             raise ValueError("Invalid models.model_id.")
-        model = load_model(self._config.paths.model_root, model_id)
+        model = self._load_submission_model(model_id)
         provider = select_provider(model, attachment)
         event_data = resolved.get("scenario", {}).get("event")
         if not isinstance(event_data, dict):
             raise ValueError("Missing scenario.event.")
-        event = _build_scenario_event(event_data)
+        event = _submission_event(event_data)
 
         # Protect in-progress staging from concurrent reset/purge.
         with self._submission_lock:
             self._active_uploads += 1
         try:
             return self._receive_and_submit_attachment(
-                resolved, attachment, provider, event.event_id, conn
+                resolved, attachment, provider, event.event_id, conn,
+                model,
             )
         finally:
             with self._submission_lock:
@@ -461,6 +542,7 @@ class ShakeScenarioServer:
     def _receive_and_submit_attachment(
         self, resolved: dict[str, Any], attachment: Attachment,
         provider: Any, event_id: str | None, conn: socket.socket,
+        model: ScenarioModel,
     ) -> dict[str, Any]:
         """Stage and finalize the already-authorized attachment."""
         # A staging directory on the same filesystem allows atomic rename.
@@ -491,14 +573,25 @@ class ShakeScenarioServer:
                 "size": attachment.size,
                 "filename": attachment.filename,
             }
-            with self._submission_lock:
-                return self._op_submit(
-                    resolved, prepared_inputs=prepared
-                )
+            return self._op_submit(
+                resolved, prepared_inputs=prepared, model=model,
+            )
+
+    def _load_submission_model(self, model_id: str) -> ScenarioModel:
+        """Load the selected model before a job can be accepted."""
+        try:
+            return load_model(self._config.paths.model_root, model_id)
+        except (ValueError, TypeError, KeyError, OSError,
+                ImportError, OverflowError) as exc:
+            raise _JobOperationError(
+                "MODEL_INVALID",
+                f"Model {model_id!r} is unavailable or invalid.",
+            ) from exc
 
     def _op_submit(
         self, payload: dict[str, Any],
         prepared_inputs: Path | None = None,
+        model: ScenarioModel | None = None,
     ) -> dict[str, Any]:
         """
         Submit a new scenario job.
@@ -544,11 +637,33 @@ class ShakeScenarioServer:
         if not isinstance(model_id, str) or not model_id:
             raise ValueError("'models.model_id' must be a non-empty string.")
     
-        # Resolve model paths now, but do not persist local paths.
-        model_paths(self._config.paths.model_root, model_id)
         if prepared_inputs is None and "_product" in resolved:
             raise ValueError("_product is reserved for server metadata.")
 
+        scenario_event = _submission_event(event)
+        if model is None:
+            model = self._load_submission_model(model_id)
+        _validate_model_source(model, scenario_event)
+
+        # Preflight may load a large model. Hold the job lifecycle lock
+        # only for publication, not for scientific source resolution.
+        with self._submission_lock:
+            try:
+                model_paths(self._config.paths.model_root, model_id)
+            except (ValueError, TypeError, OSError) as exc:
+                raise _JobOperationError(
+                    "MODEL_INVALID",
+                    f"Model {model_id!r} is unavailable or invalid.",
+                ) from exc
+            return self._publish_job(resolved, tag, prepared_inputs)
+
+    def _publish_job(
+        self,
+        resolved: dict[str, Any],
+        tag: str | None,
+        prepared_inputs: Path | None,
+    ) -> dict[str, Any]:
+        """Publish a validated job while holding the lifecycle lock."""
         job_id = self._db.create_job(params=resolved, tag=tag)
         job_dir = self._job_dir(job_id)
         created_dir = False
