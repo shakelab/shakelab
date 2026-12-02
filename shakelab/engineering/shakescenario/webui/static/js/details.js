@@ -114,6 +114,13 @@ function renderDetails(run) {
     const html = [
         detailRow("Scenario ID", run.job_id),
         detailRow("Model", run.model_id),
+        detailRow("Model fingerprint", run.model_provenance?.revision
+            ?.fingerprint || "Not recorded (legacy run)"),
+        detailRow("Geometry provenance", {
+            run_snapshot: "Archived model geometry",
+            asset_points: "Asset reference coordinates",
+            legacy_model: "Current model (unverified revision)"
+        }[run.model_provenance?.geometry_source] || "Not recorded"),
         detailRow("Event ID", event.event_id),
         detailRow("Date and Time", event.origin_time),
         detailRow("Magnitude", event.magnitude),

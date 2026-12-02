@@ -36,6 +36,10 @@ class Client:
         """Return the registered exposure models."""
         return self._client.models_list(include_capabilities=True)
 
+    def inspect_model(self, model_id: str) -> dict[str, Any]:
+        """Inspect a model through the calculation service."""
+        return self._client.models_inspect(model_id)
+
     def list_jobs(self) -> dict[int, dict[str, Any]]:
         """Fetch all job records using the existing paginated TCP API."""
         jobs = {}

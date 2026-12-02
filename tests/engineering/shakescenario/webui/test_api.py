@@ -47,6 +47,21 @@ def client(tmp_path: Path, monkeypatch):
     return app.test_client()
 
 
+def _mock_model_revision(monkeypatch):
+    """Provide deterministic provenance for synthetic model fixtures."""
+    monkeypatch.setattr(
+        shakeserver, "read_model_revision",
+        lambda root, model_id: {
+            "model_id": model_id, "algorithm": "sha256-bundle-v1",
+            "fingerprint": "a" * 64, "scope": "local_bundle_files",
+            "file_count": 0, "size_bytes": 0, "geometry_sha256": None,
+        },
+    )
+    monkeypatch.setattr(
+        shakeserver, "verify_model_revision", lambda *args: None,
+    )
+
+
 def _make_run(home: Path, job_id: str, manifest: dict) -> None:
     run_dir = home / "runs" / job_id
     run_dir.mkdir()
@@ -667,7 +682,7 @@ def test_webui_and_python_submit_persist_equivalent_requests(
         defaults=SimpleNamespace(model_id="test", impact_config={}),
         paths=SimpleNamespace(model_root=tmp_path / "models"),
     )
-    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    _mock_model_revision(monkeypatch)
     # This fixture exercises request persistence, not scientific loading.
     monkeypatch.setattr(
         shakeserver, "load_model",
@@ -825,7 +840,7 @@ def test_source_request_persisted(client, tcp_server, tmp_path,
         defaults=SimpleNamespace(model_id="test", impact_config={}),
         paths=SimpleNamespace(model_root=tmp_path / "models"),
     )
-    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    _mock_model_revision(monkeypatch)
     # This fixture exercises request persistence, not scientific loading.
     monkeypatch.setattr(
         shakeserver, "load_model",
@@ -1006,7 +1021,7 @@ def test_model_default_resolves_scaled_or_explicit_source(
         defaults=SimpleNamespace(model_id="test", impact_config={}),
         paths=SimpleNamespace(model_root=tmp_path / "models"),
     )
-    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    _mock_model_revision(monkeypatch)
     # This fixture exercises request persistence, not scientific loading.
     monkeypatch.setattr(
         shakeserver, "load_model",
@@ -1194,7 +1209,7 @@ def test_webui_upload_through_real_tcp(
         type="ShakeLabGroundMotion", schema_version="1.0.0",
         providers=[provider],
     )
-    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    _mock_model_revision(monkeypatch)
     monkeypatch.setattr(
         shakeserver, "load_model",
         lambda *args: SimpleNamespace(
@@ -1307,7 +1322,7 @@ def test_source_preflight_rejects_before_job_publication(
     )
     model = _source_preflight_model()
     monkeypatch.setattr(shakeserver, "load_model", lambda *args: model)
-    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    _mock_model_revision(monkeypatch)
     monkeypatch.setattr(tcp_server._executor, "submit", lambda *args: None)
 
     form = {
@@ -1389,7 +1404,7 @@ def test_mixed_upload_source_rejection_cleans_staging(
     )
     model = _source_preflight_model(with_imt=True)
     monkeypatch.setattr(shakeserver, "load_model", lambda *args: model)
-    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    _mock_model_revision(monkeypatch)
     monkeypatch.setattr(tcp_server._executor, "submit", lambda *args: None)
 
     form = {
@@ -1481,3 +1496,137 @@ def test_new_result_routes_reject_unsafe_paths(client, tmp_path, suffix):
     })
     response = client.get("/api/v1/runs/job_000001" + suffix)
     assert response.status_code == 422
+
+
+def _make_revision_bundle(root, *, geometry=True):
+    """Create a manifest-valid bundle for identity and inspection tests."""
+    folder = root / "test"
+    folder.mkdir(parents=True)
+    files = {
+        "exposure": "exposure.json",
+        "taxonomy_tree": "taxonomy.json",
+        "fragility": ["fragility.json"],
+        "ground_motion": "groundmotion.json",
+    }
+    (folder / "manifest.json").write_text(json.dumps({
+        "schema_version": "1.0.0", "files": files,
+    }), encoding="utf-8")
+    for name in ("exposure.json", "taxonomy.json", "fragility.json"):
+        (folder / name).write_text("{}", encoding="utf-8")
+    (folder / "groundmotion.json").write_text(json.dumps({
+        "type": "ShakeLabGroundMotion", "schema_version": "1.0.0",
+        "providers": [{
+            "id": "regional", "provider": "gmpe", "default": True,
+            "config": {"gmpe_name": "BragatoSlejko2005"},
+        }],
+    }), encoding="utf-8")
+    if geometry:
+        (folder / "geometry.geojson").write_text(json.dumps({
+            "type": "FeatureCollection", "features": [{
+                "type": "Feature",
+                "properties": {"asset_id": "A", "name": "Original"},
+                "geometry": {"type": "Point", "coordinates": [13, 46]},
+            }],
+        }), encoding="utf-8")
+    return folder
+
+
+def test_model_inspection_through_tcp(client, tcp_server, tmp_path):
+    root = tmp_path / "models"
+    _make_revision_bundle(root)
+    tcp_server._config = SimpleNamespace(
+        paths=SimpleNamespace(model_root=root),
+    )
+    direct = ShakeScenarioClient("127.0.0.1", 6000)
+    info = direct.models_inspect("test")
+    assert info["revision"]["file_count"] == 6
+    assert len(info["revision"]["fingerprint"]) == 64
+    assert info["providers"][0]["gmpe_name"] == "BragatoSlejko2005"
+    assert client.get("/api/v1/models/test").get_json() == info
+    assert client.get("/api/v1/models/missing").status_code == 422
+
+
+def test_submission_pins_model_revision_and_rejects_later_change(
+    client, tcp_server, tmp_path, monkeypatch, scenario_form,
+):
+    root = tmp_path / "models"
+    folder = _make_revision_bundle(root)
+    tcp_server._config = SimpleNamespace(
+        defaults=SimpleNamespace(model_id="test", impact_config={}),
+        paths=SimpleNamespace(model_root=root),
+    )
+    monkeypatch.setattr(shakeserver, "load_model", lambda *args:
+                        SimpleNamespace(exposure=SimpleNamespace(assets=[])))
+    monkeypatch.setattr(tcp_server._executor, "submit", lambda *args: None)
+    response = client.post("/api/v1/scenarios", json=scenario_form)
+    assert response.status_code == 202, response.get_json()
+    job_id = response.get_json()["job_id"]
+    job = tcp_server._db.get_job(job_id)
+    params = job["params"]
+    revision = params["_model_revision"]
+    run = tcp_server._job_dir(job_id)
+    assert (run / "model_geometry.geojson").read_bytes() == (
+        folder / "geometry.geojson"
+    ).read_bytes()
+    detail = client.get(f"/api/v1/runs/{run.name}").get_json()
+    assert detail["model_provenance"]["revision"] == revision
+
+    (folder / "exposure.json").write_text('{"changed": true}',
+                                          encoding="utf-8")
+
+    def unexpected_load(*args):
+        pytest.fail("Changed revision must be rejected before model loading.")
+
+    monkeypatch.setattr(shakeserver, "load_model", unexpected_load)
+    tcp_server._run_job(job_id, params, run, tcp_server._job_generation)
+    assert tcp_server._db.get_job(job_id)["status"] == "failed"
+    manifest = json.loads((run / "manifest.json").read_text())
+    assert manifest["model_revision"] == revision
+    assert "changed since submission" in manifest["error"]["message"]
+
+
+@pytest.mark.parametrize("with_geometry", [True, False])
+def test_new_run_geometry_never_uses_replaced_model(
+    client, tmp_path, with_geometry,
+):
+    import shutil
+    from shakelab.engineering.shakescenario.model_revision import (
+        read_model_revision, snapshot_model_geometry,
+    )
+
+    root = tmp_path / "models"
+    folder = _make_revision_bundle(root, geometry=with_geometry)
+    revision = read_model_revision(root, "test")
+    _make_run(tmp_path, "job_000001", {
+        "model_id": "test", "status": "completed",
+        "model_revision": revision,
+    })
+    run = tmp_path / "runs/job_000001"
+    snapshot = run / "model_geometry.geojson"
+    snapshot_model_geometry(root, "test", revision, snapshot)
+    results = run / "results"
+    results.mkdir()
+    (results / "impact_assets.json").write_text(json.dumps({"assets": [{
+        "id": "A", "name": "Asset",
+        "reference_location": {"longitude": 14, "latitude": 45},
+        "damage": {"expected_counts": {"D4": 2, "D5": 3}},
+    }]}), encoding="utf-8")
+    shutil.rmtree(folder)
+    replacement = _make_revision_bundle(root)
+    (replacement / "geometry.geojson").write_text(json.dumps({
+        "type": "FeatureCollection", "features": [{
+            "type": "Feature", "properties": {"asset_id": "A"},
+            "geometry": {"type": "Point", "coordinates": [1, 2]},
+        }],
+    }), encoding="utf-8")
+    url = "/api/v1/runs/job_000001/layer/damage"
+    response = client.get(url)
+    assert response.status_code == 200
+    feature = response.get_json()["features"][0]
+    assert feature["geometry"]["coordinates"] == (
+        [13, 46] if with_geometry else [14, 45]
+    )
+    if with_geometry:
+        snapshot.chmod(0o644)
+        snapshot.write_text("{}", encoding="utf-8")
+        assert client.get(url).status_code == 422

@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from shakelab.engineering.shakescenario.models import JobStatus
+from shakelab.engineering.shakescenario.model_revision import file_sha256
 
 from .config import WebUIConfig
 from .errors import (
@@ -468,8 +470,65 @@ class ScenarioRepository:
             raise invalid_artifact()
         return summary
 
+    def read_model_provenance(
+        self, job_id: str, *, job: JsonDict | None = None,
+    ) -> JsonDict:
+        """Expose recorded bundle identity; never infer a legacy revision."""
+        manifest = {}
+        request = {}
+        if self.has_run_directory(job_id):
+            directory = self._run_dir(job_id)
+            manifest = self._read_metadata(directory, "manifest.json")
+            request = self._read_metadata(directory, "request.json")
+        if job is not None:
+            request = self._first_dict(job, ["params"])
+        revision = request.get("_model_revision",
+                               manifest.get("model_revision"))
+        if revision is None:
+            return {"revision": None, "geometry_source": "legacy_model"}
+        if not isinstance(revision, dict):
+            raise invalid_artifact()
+        digest = revision.get("fingerprint")
+        geometry = revision.get("geometry_sha256")
+        if (
+            revision.get("algorithm") != "sha256-bundle-v1"
+            or not isinstance(digest, str)
+            or not re.fullmatch(r"[a-f0-9]{64}", digest)
+            or (geometry is not None and (
+                not isinstance(geometry, str)
+                or not re.fullmatch(r"[a-f0-9]{64}", geometry)
+            ))
+        ):
+            raise invalid_artifact()
+        return {
+            "revision": {key: revision.get(key) for key in (
+                "model_id", "algorithm", "fingerprint", "scope",
+                "file_count", "size_bytes", "geometry_sha256",
+            )},
+            "geometry_source": (
+                "run_snapshot" if revision.get("geometry_sha256")
+                else "asset_points"
+            ),
+        }
+
     def _model_geometry_path(self, job_id: str) -> Path | None:
         """Return the geometry file associated with a run model."""
+        provenance = self.read_model_provenance(job_id)
+        revision = provenance["revision"]
+        if revision is not None:
+            expected = revision.get("geometry_sha256")
+            if expected is None:
+                return None
+            path = confined_path(
+                self._require_run_dir(job_id), "model_geometry.geojson",
+            )
+            try:
+                if not path.is_file() or file_sha256(path) != expected:
+                    raise invalid_artifact()
+            except OSError as exc:
+                raise invalid_artifact() from exc
+            return path
+
         run = self.read_run(job_id)
 
         if not run.model_id:

@@ -226,3 +226,21 @@ native units. Missing values are empty, not zero; text formula prefixes
 are neutralized for spreadsheet safety. The complete JSON remains
 authoritative, including typology breakdowns. No calculation is repeated.
 The existing top-ten/map damage metric remains D4+D5-specific.
+
+
+## Model inspection and run provenance
+
+Models in the navigation bar opens a read-only inspector. The REST
+endpoint GET /api/v1/models/<model_id> delegates to models.inspect on
+the calculation server; it shows provider requirements and the SHA-256
+bundle identity, file count, byte size and optional geometry presence.
+It does not load exposure or validate all scientific components.
+Inspection hashes the bundle on demand, not during polling.
+
+New run details expose model_provenance with the recorded revision
+and geometry source. A new run uses its verified geometry snapshot,
+or its result asset coordinates if no geometry existed at submission.
+A missing or altered snapshot is an artifact error, not a reason to
+substitute a newer model's geometry. Legacy runs are explicitly
+identified as having an unverified revision. This is local-bundle
+provenance, not complete replay of external resources or software.

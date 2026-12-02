@@ -85,7 +85,17 @@ def _server(tmp_path, monkeypatch, kind="imt", **provider_options):
             ground_motion=ground_motion, exposure=SimpleNamespace(assets=[]),
         ),
     )
-    monkeypatch.setattr(shakeserver, "model_paths", lambda *args: {})
+    monkeypatch.setattr(
+        shakeserver, "read_model_revision",
+        lambda root, model_id: {
+            "model_id": model_id, "algorithm": "sha256-bundle-v1",
+            "fingerprint": "a" * 64, "scope": "local_bundle_files",
+            "file_count": 0, "size_bytes": 0, "geometry_sha256": None,
+        },
+    )
+    monkeypatch.setattr(
+        shakeserver, "verify_model_revision", lambda *args: None,
+    )
     server = ShakeScenarioServer(
         "127.0.0.1", 0, db, jobs, cfg
     )

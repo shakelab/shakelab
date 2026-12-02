@@ -916,3 +916,34 @@ body {
     background: var(--color-primary);
     border-radius: 4px;
 }
+
+
+#model-manager {
+    width: min(760px, 94vw);
+    max-height: 85vh;
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    background: var(--color-panel);
+    color: inherit;
+    overflow: auto;
+}
+
+#model-manager::backdrop {
+    background: rgba(15, 23, 42, 0.45);
+}
+
+.model-manager-body {
+    padding: 14px;
+}
+
+#model-inspection {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.detail-value {
+    overflow-wrap: anywhere;
+}

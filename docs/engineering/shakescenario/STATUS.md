@@ -340,3 +340,30 @@ full local execution and browser review pending. Pagination is
 client-side and does not reduce registry or filesystem query costs.
 Next: model inspection, stable model identity and run geometry
 provenance (5–6), then safe administrative model import/archive.
+
+
+## Completion increments 5–6: read-only models and run provenance
+
+Base: 780f63b0. The maintainer confirmed the full Python and Node
+regressions for 4c–4d (counts not supplied). The model inspector is
+available through TCP models.inspect, shakeclient models inspect,
+REST and the WebUI. SHA-256 local-bundle fingerprints include relative
+file names and content digests; symbolic links/special files are
+rejected. New submissions record server-owned revision metadata in
+the resolved request and final manifest. Persistent bundle changes
+between preflight and calculation are rejected or fail the job.
+Geometry alone is snapshotted per run and verified on read; new runs
+without geometry use asset points. Legacy geometry fallback remains
+explicitly unverified. No model import, replacement or deletion is
+introduced.
+
+Limitations: hashing scans all bundle files twice at submission and
+twice at calculation (and twice on explicit inspection); performance
+on large real models is not yet measured. External files, installed
+code and environment are not fingerprinted. Concurrent local writers
+are unsupported; this is change detection, not a filesystem
+transaction or a guarantee of replay. Geometry adds per-run storage.
+Full local tests and browser checks pending; new tests cover identity,
+mutation detection, geometry snapshot/fallback and read-only inspection.
+Next: decide deployment/admin trust boundary and enforce immutable
+installed revisions before ZIP import/archive (7), then deployment (8).

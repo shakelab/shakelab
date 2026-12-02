@@ -113,6 +113,32 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
                 "message": str(exc),
             }), 503
 
+    @api.get("/models/<model_id>")
+    def inspect_model(model_id: str):
+        """Inspect a model without changing its configuration."""
+        try:
+            return jsonify(client.inspect_model(model_id))
+        except RemoteError as exc:
+            if exc.code == "MODEL_INVALID":
+                return jsonify({
+                    "error": "model_invalid", "message": exc.message,
+                }), 422
+            return jsonify({
+                "error": "model_inspection_failed",
+                "message": "Model inspection unavailable.",
+            }), 502
+        except (OSError, EOFError):
+            return jsonify({
+                "error": "server_unavailable",
+                "message": "Calculation service unavailable.",
+            }), 503
+        except Exception:
+            current_app.logger.exception("Model inspection failed.")
+            return jsonify({
+                "error": "model_inspection_failed",
+                "message": "Model inspection unavailable.",
+            }), 502
+
     # ------------------------------------------------------------------
     # Scenario submission
     # ------------------------------------------------------------------
@@ -225,6 +251,9 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
             job_id, job=job, server_available=registry_available,
         )
         detail = run.to_dict()
+        detail["model_provenance"] = repository.read_model_provenance(
+            job_id, job=job,
+        )
         if run.status == "completed" and run.has_run_directory:
             try:
                 summary = repository.read_source_summary(job_id)

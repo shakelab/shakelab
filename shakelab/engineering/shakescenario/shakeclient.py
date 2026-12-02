@@ -181,6 +181,13 @@ class ShakeScenarioClient:
             req_id=self._req_id(),
         )
 
+    def models_inspect(self, model_id: str) -> dict[str, Any]:
+        """Inspect the installed model and its local bundle revision."""
+        return self._client.request(
+            "models.inspect", payload={"model_id": model_id},
+            req_id=self._req_id(),
+        )
+
     def get_job(self, job_id: int) -> dict[str, Any]:
         return self._client.request(
             "get",
@@ -321,6 +328,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_models = sub.add_parser("models", help="Model registry operations.")
     models_sub = p_models.add_subparsers(dest="models_cmd", required=True)
     models_sub.add_parser("list", help="List model_id available on server.")
+    p_inspect = models_sub.add_parser("inspect", help="Inspect a model.")
+    p_inspect.add_argument("model_id")
 
     p_get = sub.add_parser("get", help="Get job details.")
     p_get.add_argument("job_id", type=int)
@@ -738,6 +747,9 @@ def main() -> None:
             if args.models_cmd == "list":
                 res = client.models_list()
                 _print_result(res, args.format, "models.list")
+                return
+            if args.models_cmd == "inspect":
+                _print_json(client.models_inspect(args.model_id))
                 return
 
         if args.cmd == "get":

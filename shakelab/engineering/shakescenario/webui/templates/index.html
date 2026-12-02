@@ -28,6 +28,7 @@
             <button id="btn-refresh" class="nav-button">
                 Refresh
             </button>
+            <button id="btn-models" class="nav-button">Models</button>
             <button
                 id="btn-new-run"
                 class="nav-button primary" disabled>
@@ -212,6 +213,22 @@
         </section>
 
     </main>
+
+    <dialog id="model-manager" aria-labelledby="model-manager-title">
+        <div class="modal-header">
+            <div>
+                <h2 id="model-manager-title">Installed models</h2>
+                <p>Read-only model inspection</p>
+            </div>
+            <button id="btn-close-models" type="button">Close</button>
+        </div>
+        <div class="model-manager-body">
+            <label>Scenario model
+                <select id="inspect-model-id" disabled></select>
+            </label>
+            <pre id="model-inspection" role="status"></pre>
+        </div>
+    </dialog>
 
     <div id="new-scenario-modal" class="modal-backdrop hidden">
         <section class="modal-panel">
@@ -454,6 +471,7 @@
     <script src="/static/js/archive.js"></script>
     <script src="/static/js/filters.js"></script>
     <script src="/static/js/scenario.js"></script>
+    <script src="/static/js/models.js"></script>
     
     <script src="/static/js/app.js"></script>
 </body>

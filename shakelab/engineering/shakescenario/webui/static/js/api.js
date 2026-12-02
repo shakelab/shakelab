@@ -142,3 +142,11 @@ async function getRunCsvBlob(jobId) {
         `${API_BASE}/runs/${encodeURIComponent(jobId)}/download/csv`
     );
 }
+
+
+async function inspectModel(modelId) {
+    return requestJson(
+        `${API_BASE}/models/${encodeURIComponent(modelId)}`,
+        { cache: "no-store" }
+    );
+}

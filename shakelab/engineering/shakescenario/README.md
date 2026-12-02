@@ -809,3 +809,39 @@ coverage, nor the impact calculation. Invalid model, event and source
 contexts are rejected with structured error codes before a job exists.
 Model files remain externally managed and must not be changed between
 submission and execution.
+
+
+### Installed model identity and inspection
+
+```sh
+shakeclient models inspect nei
+```
+
+The read-only models.inspect operation describes configured providers
+and the current bundle identity. The SHA-256 fingerprint hashes a
+canonical sorted list of relative file names and SHA-256 file digests
+(algorithm sha256-bundle-v1). All local regular files in the bundle,
+including ancillary data and optional geometry.geojson, are covered;
+symbolic links and special files are rejected. Absolute installation
+paths, permissions and timestamps are not part of the identity.
+
+New submissions record server-generated _model_revision metadata in
+the resolved request. The model is checked before and after submission
+preflight, and before and after scientific computation. A persistent
+change causes rejection or job failure rather than publication of
+completed results for another revision. Model bundles must not be
+modified concurrently by external writers. The checks are not a
+transactional filesystem snapshot and cannot detect transient changes
+restored between checks.
+
+The optional root geometry.geojson is copied into each new run as
+model_geometry.geojson and verified against its recorded digest.
+A new run without geometry uses the archived asset coordinates.
+Historical runs without revision metadata retain legacy geometry
+lookup and cannot be assigned a verified historical revision.
+
+The fingerprint is limited to local bundle files: external provider
+resources, installed ShakeLab code, environment and external product
+data are not included. Complete replay requires these dependencies
+and the exact model bundle to remain available. No administrative
+model mutations are exposed yet.

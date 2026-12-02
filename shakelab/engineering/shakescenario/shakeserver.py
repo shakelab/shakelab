@@ -72,8 +72,12 @@ from shakelab.engineering.shakescenario.models import (
     describe_model,
     load_model,
     load_server_config,
-    model_paths,
     list_models,
+)
+from shakelab.engineering.shakescenario.model_revision import (
+    read_model_revision,
+    verify_model_revision,
+    snapshot_model_geometry,
 )
 from shakelab.engineering.shakescenario.product_upload import (
     Attachment,
@@ -103,6 +107,7 @@ IMPACT_ASSETS = "impact_assets.json"
 IMPACT_SUMMARY = "impact_summary.json"
 SOURCE_TRACE = "source_trace.json"
 JOB_ERROR_LOG = "error.log"
+MODEL_GEOMETRY = "model_geometry.geojson"
 
 
 class _JobOperationError(ValueError):
@@ -479,6 +484,9 @@ class ShakeScenarioServer:
         if op == "models.list":
             return self._op_models_list(payload)
 
+        if op == "models.inspect":
+            return self._op_models_inspect(payload)
+
         if op == "get":
             return self._op_get(payload)
 
@@ -508,8 +516,8 @@ class ShakeScenarioServer:
         """Receive, validate and atomically publish one attached product."""
         if not isinstance(payload, dict):
             raise ValueError("Payload must be a JSON object.")
-        if "_product" in payload:
-            raise ValueError("_product is reserved for server metadata.")
+        if "_product" in payload or "_model_revision" in payload:
+            raise ValueError("Reserved server metadata in request.")
         attachment = Attachment.parse(descriptor)
         resolved = _deep_merge(
             _server_defaults_payload(self._config), payload
@@ -520,7 +528,7 @@ class ShakeScenarioServer:
         model_id = models.get("model_id")
         if not isinstance(model_id, str):
             raise ValueError("Invalid models.model_id.")
-        model = self._load_submission_model(model_id)
+        model, revision = self._load_submission_model(model_id)
         provider = select_provider(model, attachment)
         event_data = resolved.get("scenario", {}).get("event")
         if not isinstance(event_data, dict):
@@ -533,7 +541,7 @@ class ShakeScenarioServer:
         try:
             return self._receive_and_submit_attachment(
                 resolved, attachment, provider, event.event_id, conn,
-                model,
+                model, revision,
             )
         finally:
             with self._submission_lock:
@@ -542,7 +550,7 @@ class ShakeScenarioServer:
     def _receive_and_submit_attachment(
         self, resolved: dict[str, Any], attachment: Attachment,
         provider: Any, event_id: str | None, conn: socket.socket,
-        model: ScenarioModel,
+        model: ScenarioModel, revision: dict[str, Any],
     ) -> dict[str, Any]:
         """Stage and finalize the already-authorized attachment."""
         # A staging directory on the same filesystem allows atomic rename.
@@ -575,12 +583,17 @@ class ShakeScenarioServer:
             }
             return self._op_submit(
                 resolved, prepared_inputs=prepared, model=model,
+                revision=revision,
             )
 
-    def _load_submission_model(self, model_id: str) -> ScenarioModel:
-        """Load the selected model before a job can be accepted."""
+    def _load_submission_model(
+        self, model_id: str,
+    ) -> tuple[ScenarioModel, dict[str, Any]]:
+        """Capture a model revision before loading its scientific data."""
         try:
-            return load_model(self._config.paths.model_root, model_id)
+            root = self._config.paths.model_root
+            revision = read_model_revision(root, model_id)
+            return load_model(root, model_id), revision
         except (ValueError, TypeError, KeyError, OSError,
                 ImportError, OverflowError) as exc:
             raise _JobOperationError(
@@ -592,6 +605,7 @@ class ShakeScenarioServer:
         self, payload: dict[str, Any],
         prepared_inputs: Path | None = None,
         model: ScenarioModel | None = None,
+        revision: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
         Submit a new scenario job.
@@ -637,24 +651,31 @@ class ShakeScenarioServer:
         if not isinstance(model_id, str) or not model_id:
             raise ValueError("'models.model_id' must be a non-empty string.")
     
-        if prepared_inputs is None and "_product" in resolved:
-            raise ValueError("_product is reserved for server metadata.")
+        if ("_model_revision" in resolved or
+                (prepared_inputs is None and "_product" in resolved)):
+            raise ValueError("Reserved server metadata in request.")
 
         scenario_event = _submission_event(event)
         if model is None:
-            model = self._load_submission_model(model_id)
+            model, revision = self._load_submission_model(model_id)
+        if revision is None:
+            raise ValueError("Missing server model revision.")
         _validate_model_source(model, scenario_event)
 
-        # Preflight may load a large model. Hold the job lifecycle lock
-        # only for publication, not for scientific source resolution.
+        # Keep full-bundle hashing outside the job lifecycle lock.
+        # Installed models must not be edited concurrently. The worker
+        # verifies the same revision again before and after calculation.
+        try:
+            verify_model_revision(
+                self._config.paths.model_root, model_id, revision,
+            )
+        except (ValueError, TypeError, OSError) as exc:
+            raise _JobOperationError(
+                "MODEL_INVALID",
+                f"Model {model_id!r} changed or is unavailable.",
+            ) from exc
         with self._submission_lock:
-            try:
-                model_paths(self._config.paths.model_root, model_id)
-            except (ValueError, TypeError, OSError) as exc:
-                raise _JobOperationError(
-                    "MODEL_INVALID",
-                    f"Model {model_id!r} is unavailable or invalid.",
-                ) from exc
+            resolved["_model_revision"] = revision
             return self._publish_job(resolved, tag, prepared_inputs)
 
     def _publish_job(
@@ -670,6 +691,16 @@ class ShakeScenarioServer:
         try:
             job_dir.mkdir(parents=True, exist_ok=False)
             created_dir = True
+            revision = resolved["_model_revision"]
+            try:
+                snapshot_model_geometry(
+                    self._config.paths.model_root, revision["model_id"],
+                    revision, job_dir / MODEL_GEOMETRY,
+                )
+            except (ValueError, OSError) as exc:
+                raise _JobOperationError(
+                    "MODEL_INVALID", "Model geometry changed or unavailable.",
+                ) from exc
             if prepared_inputs is not None:
                 os.replace(prepared_inputs, job_dir / "inputs")
             (job_dir / JOB_RESULTS_DIR).mkdir()
@@ -726,6 +757,23 @@ class ShakeScenarioServer:
                     }
             result["capabilities"] = capabilities
         return result
+
+    def _op_models_inspect(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Describe one installed model and its current content identity."""
+        model_id = payload.get("model_id")
+        if not isinstance(model_id, str):
+            raise _JobOperationError("MODEL_INVALID", "Invalid model ID.")
+        root = self._config.paths.model_root
+        try:
+            revision = read_model_revision(root, model_id)
+            description = describe_model(root, model_id)
+            verify_model_revision(root, model_id, revision)
+        except (ValueError, TypeError, KeyError, OSError,
+                ImportError, OverflowError) as exc:
+            raise _JobOperationError(
+                "MODEL_INVALID", "Model is unavailable or invalid.",
+            ) from exc
+        return {**description, "revision": revision}
 
     def _op_get(self, payload: dict[str, Any]) -> dict[str, Any]:
         job_id = payload.get("job_id")
@@ -869,6 +917,9 @@ class ShakeScenarioServer:
             impact_cfg = params.get("impact_config", {})
     
             model_id = models_cfg["model_id"]
+            revision = params.get("_model_revision")
+            if revision is not None:
+                verify_model_revision(cfg.paths.model_root, model_id, revision)
             model = load_model(cfg.paths.model_root, model_id)
             
             # Import here to keep server startup light
@@ -915,6 +966,9 @@ class ShakeScenarioServer:
                 config=config,
             )
             
+            if revision is not None:
+                verify_model_revision(cfg.paths.model_root, model_id, revision)
+
             results_dir = job_dir / JOB_RESULTS_DIR
             logs_dir = job_dir / JOB_LOGS_DIR
             results_dir.mkdir(parents=True, exist_ok=True)
@@ -980,6 +1034,10 @@ class ShakeScenarioServer:
                     ),
                 },
             }
+            if revision is not None:
+                manifest["model_revision"] = revision
+                if revision["geometry_sha256"] is not None:
+                    manifest["artifacts"]["model_geometry"] = MODEL_GEOMETRY
             (job_dir / JOB_MANIFEST).write_text(
                 json.dumps(manifest, indent=2, sort_keys=True),
                 encoding="utf-8",
@@ -1025,6 +1083,8 @@ class ShakeScenarioServer:
                         "message": str(exc),
                     },
                 }
+                if params.get("_model_revision") is not None:
+                    manifest["model_revision"] = params["_model_revision"]
                 (job_dir / JOB_MANIFEST).write_text(
                     json.dumps(manifest, indent=2, sort_keys=True),
                     encoding="utf-8",
