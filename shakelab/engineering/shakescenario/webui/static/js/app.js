@@ -143,6 +143,7 @@ function clearRunResults(message = "No impact results available.") {
     clearAssetHighlight();
     setLegend([]);
     clearImpact(message);
+    clearImpactSummary(message);
     setActionButtonsEnabled(false);
 }
 
@@ -187,7 +188,9 @@ async function loadRuns(preferredJobId = null, { manual = false } = {}) {
                     "unknown")
         );
         setRuns(runs);
-        renderArchive(applyFilters(AppState.runs, AppState.filters));
+        updateModelFilter(runs);
+        renderArchive(applyFilters(AppState.runs, AppState.filters),
+            preferredJobId === AppState.selectedRunId ? preferredJobId : null);
         highlightSelectedRun(AppState.selectedRunId);
         updateFooter();
 
@@ -210,7 +213,11 @@ async function loadRuns(preferredJobId = null, { manual = false } = {}) {
         } else if (selectionAtStart === selectionGeneration) {
             const defaultRun = getDefaultRun(
                 applyFilters(AppState.runs, AppState.filters));
-            if (defaultRun) await selectRun(defaultRun.job_id);
+            if (defaultRun) {
+                renderArchive(applyFilters(AppState.runs, AppState.filters),
+                    defaultRun.job_id);
+                await selectRun(defaultRun.job_id);
+            }
         }
     } catch (error) {
         if (generation !== archiveGeneration) return;
@@ -362,6 +369,19 @@ async function loadImpactAssets(jobId, generation) {
     }
 }
 
+async function loadImpactSummary(jobId, generation) {
+    try {
+        const summary = await getRunImpactSummary(jobId);
+        if (!selectionIsCurrent(jobId, generation)) return;
+        renderImpactSummary(summary);
+    } catch (error) {
+        if (!selectionIsCurrent(jobId, generation)) return;
+        clearImpactSummary(error.httpStatus === 404
+            ? "Aggregate summary not available for this run."
+            : "Aggregate summary unavailable: " + error.message);
+    }
+}
+
 /** Select a run; late responses cannot overwrite a newer selection. */
 async function selectRun(jobId, { refresh = false } = {}) {
     if (!jobId) return;
@@ -398,7 +418,8 @@ async function selectRun(jobId, { refresh = false } = {}) {
         // Result panels are independent: a missing map must not hide assets.
         const [layersOK] = await Promise.all([
             loadLayers(jobId, generation),
-            loadImpactAssets(jobId, generation)
+            loadImpactAssets(jobId, generation),
+            loadImpactSummary(jobId, generation)
         ]);
         if (!selectionIsCurrent(jobId, generation)) return;
         renderLayerSelector();
@@ -425,6 +446,7 @@ async function selectRun(jobId, { refresh = false } = {}) {
 /** Filters change the archive only, not the scenario being inspected. */
 function handleFilters(filters) {
     setFilters(filters);
+    resetArchivePage();
     renderArchive(applyFilters(AppState.runs, AppState.filters));
     highlightSelectedRun(AppState.selectedRunId);
 }
@@ -493,11 +515,12 @@ function bindAppEvents() {
 
     bindMapControls();
 
-    bindArchiveSorting(() => {
-        const filtered = applyFilters(AppState.runs, AppState.filters);
-        renderArchive(filtered);
+    const redrawArchive = () => {
+        renderArchive(applyFilters(AppState.runs, AppState.filters));
         highlightSelectedRun(AppState.selectedRunId);
-    });
+    };
+    bindArchiveSorting(redrawArchive);
+    bindArchivePagination(redrawArchive);
 
     bindDownloadButtons();
     bindNewScenarioDialog();

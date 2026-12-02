@@ -9,7 +9,10 @@ const AppState = {
         jobId: "",
         magnitudeMin: null,
         magnitudeMax: null,
-        status: ""
+        status: "",
+        modelId: "",
+        dateFrom: "",
+        dateTo: ""
     },
     backendStatus: "unknown",
     serverStatus: null,
@@ -37,7 +40,10 @@ function setFilters(filters) {
         jobId: filters.jobId || "",
         magnitudeMin: filters.magnitudeMin,
         magnitudeMax: filters.magnitudeMax,
-        status: filters.status || ""
+        status: filters.status || "",
+        modelId: filters.modelId || "",
+        dateFrom: filters.dateFrom || "",
+        dateTo: filters.dateTo || ""
     };
 }
 

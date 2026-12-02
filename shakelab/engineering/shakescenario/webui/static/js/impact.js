@@ -142,3 +142,45 @@ function bindImpactAssetSelection(callback) {
         }
     });
 }
+
+function clearImpactSummary(message = "No aggregate summary available.") {
+    const panel = document.getElementById("impact-overview");
+    if (panel) panel.textContent = message;
+}
+
+function renderImpactSummary(summary) {
+    const panel = document.getElementById("impact-overview");
+    if (!panel) return;
+    const levels = summary?.damage_scale?.levels;
+    const counts = summary?.expected_counts;
+    const units = summary?.total_units;
+    if (!Array.isArray(levels) || !levels.length || !counts ||
+            !Number.isFinite(units) || units < 0 ||
+            levels.some(level => !Number.isFinite(counts[level]) ||
+                counts[level] < 0)) {
+        clearImpactSummary("Invalid aggregate summary.");
+        return;
+    }
+    const maximum = levels.reduce((max, level) =>
+        Math.max(max, counts[level]), 0);
+    const number = value => formatNumber(value, 1);
+    const rows = levels.map(level => {
+        const count = counts[level];
+        const width = maximum > 0 ? count / maximum * 100 : 0;
+        return `<div class="impact-state-row">
+            <span>${safeValue(level)}</span>
+            <div class="impact-state-track">
+                <div class="impact-state-fill" style="width:${width}%"></div>
+            </div>
+            <span>${number(count)}</span>
+        </div>`;
+    }).join("");
+    panel.innerHTML = `
+        <div class="impact-overview-totals">
+            <div><strong>${formatNumber(summary.asset_count, 0)}</strong> Assets</div>
+            <div><strong>${number(units)}</strong> Exposure units</div>
+        </div>
+        <div class="impact-state-caption">Expected units by damage state</div>
+        ${rows}
+    `;
+}

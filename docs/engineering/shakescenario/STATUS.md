@@ -317,3 +317,26 @@ the full archive; pagination, additional filters, aggregate impact
 summary and CSV remain follow-up work. Scientific algorithms and
 server protocol unchanged. Next: finish archive/results presentation
 and model provenance before administrative model import.
+
+
+## Completion increments 4c–4d: archive navigation and impact exports
+
+Base: 0a2a6158. The maintainer confirmed the full Python and Node
+regressions for 4a–4b (counts not supplied). Archive pagination
+(10/20/50 rows, default 20), exact model and inclusive UTC origin-date
+filters operate locally on the full sorted archive. Filter/refresh
+preserve the selected detail; page bounds are clamped after deletion.
+The aggregate impact panel loads the canonical summary independently
+of map and asset requests, preserving model-specific damage states.
+New REST routes expose impact-summary and all-asset CSV. CSV includes
+available state counts, probabilities, IMTs and provider metadata;
+missing numeric values remain empty, and formula-like text is escaped.
+Canonical JSON remains unchanged. Historical runs without summary
+files retain access to other artifacts. The top-ten/map D4+D5 metric
+remains unchanged; generic damage-layer selection is future work.
+
+Verification: targeted JavaScript checks and new API/Node regressions;
+full local execution and browser review pending. Pagination is
+client-side and does not reduce registry or filesystem query costs.
+Next: model inspection, stable model identity and run geometry
+provenance (5–6), then safe administrative model import/archive.

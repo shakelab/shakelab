@@ -201,3 +201,28 @@ disabled. The damage map uses expected D4+D5 counts and a distinct
 unavailable color; other layers are neutral, not styled as damage.
 Clicking a top-ten asset highlights its matching feature when present.
 Numeric missing values are displayed as unavailable rather than zero.
+
+
+## Archive navigation, aggregate impact and CSV
+
+Archive sorting and filtering are applied before client-side pagination
+(20 rows by default, selectable 10/20/50). Filters include the model
+identifier and inclusive UTC origin-date bounds; undated events are
+excluded only when a date filter is active. Legacy timezone-free ISO
+timestamps are interpreted as UTC. Refresh keeps the current page
+unless it no longer exists; an explicitly accepted scenario is revealed
+if it matches the filters.
+
+GET /api/v1/runs/<job_id>/impact-summary reads the canonical
+impact_summary.json artifact. The result overview shows the asset count,
+total exposure units and expected counts in the declared damage-scale
+order, independently of the map and top-ten asset table. Missing or
+invalid summaries do not prevent access to other completed artifacts.
+
+GET /api/v1/runs/<job_id>/download/csv exports one row per asset, including
+coordinates, exposure units, expected damage-state counts, probabilities,
+and each IMT's median, sigma_ln and provider ID. IMT values retain their
+native units. Missing values are empty, not zero; text formula prefixes
+are neutralized for spreadsheet safety. The complete JSON remains
+authoritative, including typology breakdowns. No calculation is repeated.
+The existing top-ten/map damage metric remains D4+D5-specific.

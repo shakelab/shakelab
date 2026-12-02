@@ -12,6 +12,7 @@ from shakelab.engineering.shakescenario.protocol import RemoteError
 from .client import Client
 from .config import WebUIConfig
 from .errors import ArtifactError
+from .exports import impact_assets_csv
 from .models import parse_run_id
 from .repository import ScenarioRepository
 from .submission import SubmissionError, scenario_arguments
@@ -346,9 +347,28 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
             "assets": items,
         })
 
+    @api.get("/runs/<job_id>/impact-summary")
+    def run_impact_summary(job_id: str):
+        """Return the canonical aggregate impact summary."""
+        return jsonify(repository.read_impact_summary(job_id))
+
     # ------------------------------------------------------------------
     # Downloads
     # ------------------------------------------------------------------
+
+    @api.get("/runs/<job_id>/download/csv")
+    def download_run_csv(job_id: str):
+        """Export every impact asset, not only the top-ten table."""
+        data = repository.read_impact_assets_object(job_id)
+        return Response(
+            impact_assets_csv(data["assets"]),
+            content_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    f"attachment; filename={job_id}_impact_assets.csv"
+                )
+            },
+        )
 
     @api.get("/runs/<job_id>/download/json")
     def download_run_json(job_id: str):

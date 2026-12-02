@@ -833,3 +833,86 @@ body {
 .impact-assets-table tbody tr {
     cursor: pointer;
 }
+
+
+/* Archive navigation and aggregate impact presentation. */
+.filter-grid {
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+}
+
+#filter-feedback {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: #991b1b;
+}
+
+#filter-feedback:empty {
+    display: none;
+}
+
+.archive-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 14px;
+}
+
+.archive-pagination label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: auto;
+}
+
+#impact-overview {
+    padding: 10px 14px;
+    overflow: auto;
+    flex: 0 1 auto;
+}
+
+.impact-overview-totals {
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    margin-bottom: 10px;
+}
+
+.impact-state-caption, .impact-section-heading {
+    font-size: 12px;
+    font-weight: 600;
+    margin: 6px 0;
+}
+
+.impact-section-heading {
+    padding: 0 14px;
+}
+
+.impact-state-row {
+    display: grid;
+    grid-template-columns: minmax(40px, auto) 1fr minmax(60px, auto);
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    margin: 3px 0;
+}
+
+.impact-state-row > :last-child {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.impact-state-track {
+    background: #e5e7eb;
+    border-radius: 4px;
+    height: 7px;
+    overflow: hidden;
+}
+
+.impact-state-fill {
+    height: 100%;
+    background: var(--color-primary);
+    border-radius: 4px;
+}

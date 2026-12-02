@@ -456,7 +456,8 @@ def test_unexpected_ping_not_online(client, monkeypatch, capabilities):
 
 @pytest.mark.parametrize("suffix", [
     "", "/error", "/layers", "/layer/damage", "/impact-assets",
-    "/download/json", "/download/geojson",
+    "/download/json", "/download/geojson", "/download/csv",
+    "/impact-summary",
 ])
 def test_all_run_routes_validate_id(client, suffix):
     response = client.get("/api/v1/runs/job_invalid" + suffix)
@@ -466,7 +467,8 @@ def test_all_run_routes_validate_id(client, suffix):
 
 @pytest.mark.parametrize("suffix", [
     "/error", "/layers", "/layer/damage", "/impact-assets",
-    "/download/json", "/download/geojson",
+    "/download/json", "/download/geojson", "/download/csv",
+    "/impact-summary",
 ])
 def test_missing_run_artifact_routes(client, suffix):
     response = client.get("/api/v1/runs/job_000001" + suffix)
@@ -1409,3 +1411,73 @@ def test_mixed_upload_source_rejection_cleans_staging(
     assert not list((tmp_path / "runs").glob("job_*"))
     assert not list((tmp_path / "runs").glob(".upload_*"))
     assert tcp_server._active_uploads == 0
+
+
+def test_aggregate_summary_preserves_model_damage_scale(client, tmp_path):
+    _make_run(tmp_path, "job_000001", {"status": "completed"})
+    results = tmp_path / "runs/job_000001/results"
+    results.mkdir()
+    data = {
+        "type": "ShakeScenarioImpactSummary",
+        "schema_version": "1.0.0",
+        "asset_count": 12,
+        "total_units": 100,
+        "damage_scale": {
+            "levels": ["none", "slight", "collapse"],
+            "no_damage_key": "none",
+            "expected_counts_convention": "state",
+        },
+        "expected_counts": {"none": 75.5, "slight": 20, "collapse": 4.5},
+    }
+    path = results / "impact_summary.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    url = "/api/v1/runs/job_000001/impact-summary"
+    assert client.get(url).get_json() == data
+    data["expected_counts"]["collapse"] = -1
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert client.get(url).status_code == 422
+
+
+def test_csv_exports_all_assets_and_native_imts(client, tmp_path):
+    import csv
+    import io
+
+    _make_run(tmp_path, "job_000001", {})
+    results = tmp_path / "runs/job_000001/results"
+    results.mkdir()
+    assets = [{
+        "id": f"{i:04d}", "name": '=HYPERLINK("bad")',
+        "reference_location": {"longitude": -13, "latitude": 46},
+        "n_units": 10,
+        "damage": {"expected_counts": {"D0": 0, "collapse": 1.25}},
+        "ground_motion": {"SA(0.3)": {
+            "median": 0.1, "sigma_ln": 0.5, "provider_id": "gmpe",
+        }},
+    } for i in range(12)]
+    assets[0]["ground_motion"]["PGA"] = 0.0
+    (results / "impact_assets.json").write_text(
+        json.dumps({"assets": assets}), encoding="utf-8",
+    )
+    response = client.get("/api/v1/runs/job_000001/download/csv")
+    assert response.status_code == 200
+    assert response.mimetype == "text/csv"
+    rows = list(csv.DictReader(io.StringIO(response.get_data(as_text=True))))
+    assert len(rows) == 12
+    assert rows[0]["asset_id"] == "0000"
+    assert rows[0]["name"].startswith("'=")
+    assert rows[0]["longitude_deg"] == "-13"
+    assert rows[0]["expected_D0"] == "0"
+    assert rows[0]["expected_collapse"] == "1.25"
+    assert rows[0]["imt_SA(0.3)_sigma_ln"] == "0.5"
+    assert rows[0]["imt_PGA_median"] == "0.0"
+    assert rows[1]["imt_PGA_median"] == ""
+
+
+@pytest.mark.parametrize("suffix", ["/impact-summary", "/download/csv"])
+def test_new_result_routes_reject_unsafe_paths(client, tmp_path, suffix):
+    key = "impact_summary" if suffix == "/impact-summary" else "impact_assets"
+    _make_run(tmp_path, "job_000001", {
+        "artifacts": {key: "../secret.json"},
+    })
+    response = client.get("/api/v1/runs/job_000001" + suffix)
+    assert response.status_code == 422

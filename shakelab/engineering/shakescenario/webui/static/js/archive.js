@@ -8,27 +8,86 @@ const ArchiveSortState = {
     direction: "desc"
 };
 
+const ArchivePageState = { page: 0, size: 20 };
+
+function archivePage(runs, revealJobId = null) {
+    const sorted = sortRuns(runs);
+    const pages = Math.max(1, Math.ceil(sorted.length / ArchivePageState.size));
+    if (revealJobId) {
+        const index = sorted.findIndex(run => run.job_id === revealJobId);
+        if (index >= 0) ArchivePageState.page =
+            Math.floor(index / ArchivePageState.size);
+    }
+    ArchivePageState.page = Math.max(0,
+        Math.min(pages - 1, ArchivePageState.page));
+    const start = ArchivePageState.page * ArchivePageState.size;
+    return {
+        items: sorted.slice(start, start + ArchivePageState.size),
+        start, pages, total: sorted.length
+    };
+}
+
+function resetArchivePage() {
+    ArchivePageState.page = 0;
+}
+
+function updateArchivePagination(page) {
+    const prev = document.getElementById("archive-prev");
+    const next = document.getElementById("archive-next");
+    const label = document.getElementById("archive-page");
+    if (prev) prev.disabled = ArchivePageState.page === 0;
+    if (next) next.disabled = ArchivePageState.page >= page.pages - 1;
+    if (label) label.textContent =
+        `Page ${ArchivePageState.page + 1} of ${page.pages}`;
+}
+
+function bindArchivePagination(callback) {
+    const prev = document.getElementById("archive-prev");
+    const next = document.getElementById("archive-next");
+    const size = document.getElementById("archive-page-size");
+    if (prev) prev.addEventListener("click", () => {
+        ArchivePageState.page--;
+        callback();
+    });
+    if (next) next.addEventListener("click", () => {
+        ArchivePageState.page++;
+        callback();
+    });
+    if (size) size.addEventListener("change", () => {
+        const value = Number(size.value);
+        if (![10, 20, 50].includes(value)) return;
+        ArchivePageState.size = value;
+        resetArchivePage();
+        callback();
+    });
+}
+
 function getRunSortValue(run, key) {
     const event = run.event || {};
 
     if (key === "origin_time") {
-        return event.origin_time || "";
+        const time = originTimestamp(event.origin_time);
+        return Number.isFinite(time) ? time : null;
     }
 
     if (key === "magnitude") {
-        return Number(event.magnitude);
+        return event.magnitude === null || event.magnitude === undefined ||
+            event.magnitude === "" ? null : Number(event.magnitude);
     }
 
     if (key === "longitude") {
-        return Number(event.longitude);
+        return event.longitude === null || event.longitude === undefined ||
+            event.longitude === "" ? null : Number(event.longitude);
     }
 
     if (key === "latitude") {
-        return Number(event.latitude);
+        return event.latitude === null || event.latitude === undefined ||
+            event.latitude === "" ? null : Number(event.latitude);
     }
 
     if (key === "depth_km") {
-        return Number(event.depth_km);
+        return event.depth_km === null || event.depth_km === undefined ||
+            event.depth_km === "" ? null : Number(event.depth_km);
     }
 
     if (key === "model_id") {
@@ -60,7 +119,13 @@ function sortRuns(runs) {
     const sorted = [...runs];
 
     sorted.sort((a, b) => {
+        const aValue = getRunSortValue(a, ArchiveSortState.key);
+        const bValue = getRunSortValue(b, ArchiveSortState.key);
+        const missing = value => value === null ||
+            (typeof value === "number" && !Number.isFinite(value));
+        if (missing(aValue) !== missing(bValue)) return missing(aValue) ? 1 : -1;
         const result = compareRuns(a, b, ArchiveSortState.key);
+        if (!result) return String(b.job_id).localeCompare(String(a.job_id));
 
         if (ArchiveSortState.direction === "desc") {
             return -result;
@@ -83,7 +148,7 @@ function formatTableNumber(value, decimals = 3) {
     return number.toFixed(decimals);
 }
 
-function renderArchive(runs) {
+function renderArchive(runs, revealJobId = null) {
     const body = document.getElementById("scenario-table-body");
     const counter = document.getElementById("archive-count");
 
@@ -91,7 +156,9 @@ function renderArchive(runs) {
         return;
     }
 
-    if (!Array.isArray(runs) || runs.length === 0) {
+    const page = archivePage(Array.isArray(runs) ? runs : [], revealJobId);
+    updateArchivePagination(page);
+    if (!page.total) {
         body.innerHTML = `
             <tr>
                 <td colspan="9" class="empty-state">
@@ -107,13 +174,12 @@ function renderArchive(runs) {
         return;
     }
 
-    const sortedRuns = sortRuns(runs);
-
     if (counter) {
-        counter.textContent = `${sortedRuns.length} scenario(s)`;
+        counter.textContent = `${page.start + 1}–${page.start + page.items.length}` +
+            ` of ${page.total} matching scenario(s)`;
     }
 
-    const rows = sortedRuns.map((run) => {
+    const rows = page.items.map((run) => {
         const event = run.event || {};
         const canDelete = AppState.archiveStatus === "registry" &&
             run.registered === true &&
@@ -147,7 +213,7 @@ function renderArchive(runs) {
     }).join("");
 
     body.innerHTML = rows;
-
+    highlightSelectedRun(AppState.selectedRunId);
     updateArchiveSortHeader();
 }
 
@@ -276,9 +342,8 @@ function bindArchiveSorting(callback) {
                     ArchiveSortState.direction = "asc";
                 }
 
-                if (callback) {
-                    callback();
-                }
+                resetArchivePage();
+                if (callback) callback();
             });
         });
 }

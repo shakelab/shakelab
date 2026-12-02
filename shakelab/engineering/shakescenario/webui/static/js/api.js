@@ -129,3 +129,16 @@ async function getRunGeoJsonBlob(jobId) {
         `${API_BASE}/runs/${encodeURIComponent(jobId)}/download/geojson`
     );
 }
+
+async function getRunImpactSummary(jobId) {
+    return requestJson(
+        `${API_BASE}/runs/${encodeURIComponent(jobId)}/impact-summary`,
+        { cache: "no-store" }
+    );
+}
+
+async function getRunCsvBlob(jobId) {
+    return requestBlob(
+        `${API_BASE}/runs/${encodeURIComponent(jobId)}/download/csv`
+    );
+}

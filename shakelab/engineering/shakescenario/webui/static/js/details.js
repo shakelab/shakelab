@@ -70,6 +70,7 @@ function clearDetails(message = "No scenario selected.") {
 function setActionButtonsEnabled(json, geojson = false) {
     const states = {
         "btn-download-json": json,
+        "btn-download-csv": json,
         "btn-download-geojson": geojson,
         "btn-report": false
     };
@@ -212,7 +213,20 @@ async function downloadSelectedGeoJson() {
     }
 }
 
+async function downloadSelectedCsv() {
+    const jobId = AppState.selectedRunId;
+    if (!jobId) return;
+    try {
+        const blob = await getRunCsvBlob(jobId);
+        downloadBlob(blob, `${jobId}_impact_assets.csv`);
+    } catch (error) {
+        window.alert("CSV download failed: " + error.message);
+    }
+}
+
 function bindDownloadButtons() {
+    const csvButton = document.getElementById("btn-download-csv");
+    if (csvButton) csvButton.addEventListener("click", downloadSelectedCsv);
     const jsonButton = document.getElementById("btn-download-json");
     const geojsonButton = document.getElementById("btn-download-geojson");
     const reportButton = document.getElementById("btn-report");

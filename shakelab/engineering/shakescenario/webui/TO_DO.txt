@@ -1,8 +1,5 @@
 TO DO:
-- raggruppare la lista degli scenari calcolati in pagine di ~10-20 eventi
-- CSV output
 - includere i nome degli assets nella lista
-- aggiungere altri filtri, tipo del modello usato e data
 
 Future enhancement (low priority):
 - Interactive fault geometry viewer with strike, dip, dimensions,

@@ -429,16 +429,44 @@ class ScenarioRepository:
     def _read_impact_assets(self, job_id: str) -> list[JsonDict]:
         return self._read_impact_assets_object(job_id)["assets"]
 
-    def _read_impact_summary(self, job_id: str) -> JsonDict:
-        """Read aggregate impact summary."""
-        summary = self._read_json(
-            self._impact_summary_path(job_id),
-        )
+    def read_impact_summary(self, job_id: str) -> JsonDict:
+        """Read the canonical aggregate summary, preserving damage levels."""
+        summary = self._read_json(self._impact_summary_path(job_id))
+        if not isinstance(summary, dict):
+            raise invalid_artifact()
+        scale = summary.get("damage_scale")
+        counts = summary.get("expected_counts")
+        assets = summary.get("asset_count")
+        units = summary.get("total_units")
 
-        if isinstance(summary, dict):
-            return summary
+        def nonnegative(value: Any) -> bool:
+            return (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and (not isinstance(value, float) or math.isfinite(value))
+                and value >= 0
+            )
 
-        raise invalid_artifact()
+        if (
+            not isinstance(scale, dict)
+            or not isinstance(counts, dict)
+            or type(assets) is not int or assets < 0
+            or not nonnegative(units)
+        ):
+            raise invalid_artifact()
+        levels = scale.get("levels")
+        if (
+            not isinstance(levels, list) or not levels
+            or any(not isinstance(level, str) or not level
+                   for level in levels)
+            or len(set(levels)) != len(levels)
+            or set(levels) != set(counts)
+            or any(not nonnegative(value) for value in counts.values())
+            or scale.get("expected_counts_convention") != "state"
+            or scale.get("no_damage_key") not in levels
+        ):
+            raise invalid_artifact()
+        return summary
 
     def _model_geometry_path(self, job_id: str) -> Path | None:
         """Return the geometry file associated with a run model."""

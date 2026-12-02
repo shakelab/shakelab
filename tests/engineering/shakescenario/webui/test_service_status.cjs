@@ -42,6 +42,10 @@ function makeContext(responses) {
         CONFIG: { autoSelectLatest: false },
         applyFilters: (runs) => runs,
         renderArchive: () => {},
+        updateModelFilter: () => {},
+        resetArchivePage: () => {},
+        clearImpactSummary: () => {},
+        renderImpactSummary: () => {},
         highlightSelectedRun: () => {},
         clearDetails: () => {},
         renderDetails: () => {},
@@ -292,6 +296,10 @@ test("queued selection waits for completion before requesting artifacts",
             [base]: response(queued),
             [base + "/layers"]: response({layers: [{name: "damage"}]}),
             [base + "/impact-assets"]: response({assets: [{id: "A"}]}),
+            [base + "/impact-summary"]: response({
+                asset_count: 1, total_units: 2,
+                damage_scale: {levels: ["D0"]}, expected_counts: {D0: 2}
+            }),
             [base + "/layer/damage"]: response({
                 type: "FeatureCollection", features: []
             })
@@ -393,4 +401,44 @@ test("polling selects active cadence and skips hidden tabs", async () => {
     await ctx.run("scheduled()");
     assert.equal(ctx.run("refreshes"), 1);
     assert.equal(ctx.run("delay"), 30000);
+});
+
+
+test("missing aggregate summary does not hide completed asset results",
+    async () => {
+        const base = "/api/v1/runs/" + runA;
+        const ctx = makeContext({
+            [base]: response(summary(runA, "completed")),
+            [base + "/layers"]: response({layers: []}),
+            [base + "/impact-assets"]: response({assets: [{id: "A"}]}),
+            [base + "/impact-summary"]: {status: 404, body: {
+                error: "artifact_not_found"
+            }}
+        });
+        ctx.run(`
+            let summaryMessage = "";
+            clearImpactSummary = message => {summaryMessage = message;};
+        `);
+        await ctx.run(`selectRun("${runA}")`);
+        assert.equal(ctx.run("AppState.impactAssets.length"), 1);
+        assert.match(ctx.run("summaryMessage"), /not available/);
+    }
+);
+
+test("late aggregate response cannot replace newer scenario", async () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        setSelectedRun({job_id: "${runA}", status: "completed"});
+        let resolveOld, rendered = false;
+        getRunImpactSummary = () => new Promise(resolve => {
+            resolveOld = resolve;
+        });
+        renderImpactSummary = () => {rendered = true;};
+        getRun = id => Promise.resolve({job_id: id, status: "running"});
+    `);
+    const old = ctx.run(`loadImpactSummary("${runA}", selectionGeneration)`);
+    await ctx.run(`selectRun("${runB}")`);
+    ctx.run("resolveOld({asset_count: 2})");
+    await old;
+    assert.equal(ctx.run("rendered"), false);
 });
