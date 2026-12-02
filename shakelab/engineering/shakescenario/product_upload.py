@@ -35,14 +35,17 @@ class Attachment:
     filename: str
 
     @classmethod
-    def parse(cls, value: Any) -> "Attachment":
+    def parse(cls, value: Any, *, allow_model: bool = False) -> "Attachment":
         """Validate an attachment descriptor before reading its payload."""
         if not isinstance(value, dict):
             raise ValueError("attachment must be a JSON object.")
         if set(value) != {"kind", "format", "size", "sha256", "filename"}:
             raise ValueError("Invalid attachment descriptor fields.")
         kind, fmt = value["kind"], value["format"]
-        if (kind, fmt) not in {("shakemap", "zip"), ("imt", "json")}:
+        allowed = {("shakemap", "zip"), ("imt", "json")}
+        if allow_model:
+            allowed = {("model", "zip")}
+        if (kind, fmt) not in allowed:
             raise ValueError("Unsupported attachment kind or format.")
         size = value["size"]
         if type(size) is not int or not 0 < size <= MAX_ATTACHMENT_BYTES:

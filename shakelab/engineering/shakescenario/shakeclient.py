@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import ipaddress
 import tempfile
 import zipfile
 import math
@@ -172,19 +173,53 @@ class ShakeScenarioClient:
 
     def models_list(
         self, *, include_capabilities: bool = False,
+        include_archived: bool = False,
     ) -> dict[str, Any]:
         """List models; optionally include provider configuration metadata."""
+        payload = {}
+        if include_capabilities:
+            payload["include_capabilities"] = True
+        if include_archived:
+            payload["include_archived"] = True
         return self._client.request(
-            "models.list",
-            payload={"include_capabilities": True}
-            if include_capabilities else {},
-            req_id=self._req_id(),
+            "models.list", payload=payload, req_id=self._req_id(),
         )
 
     def models_inspect(self, model_id: str) -> dict[str, Any]:
         """Inspect the installed model and its local bundle revision."""
         return self._client.request(
             "models.inspect", payload={"model_id": model_id},
+            req_id=self._req_id(),
+        )
+
+    def _require_local_admin(self) -> None:
+        """Never send the administration token to a remote TCP address."""
+        host = self._client.host
+        if host == "localhost":
+            return
+        try:
+            local = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            local = False
+        if not local:
+            raise ValueError("Model administration requires loopback TCP.")
+
+    def models_import(self, model_id: str, path: str | Path,
+                      *, token: str) -> dict[str, Any]:
+        """Install a new model ID from a bounded ZIP."""
+        self._require_local_admin()
+        return self._client.request_attachment(
+            {"model_id": model_id, "admin_token": token},
+            self._req_id(), path, "model", "zip", op="models.import",
+        )
+
+    def models_archive(self, model_id: str, *, token: str,
+                       archived: bool = True) -> dict[str, Any]:
+        """Archive or restore a model without removing its files."""
+        self._require_local_admin()
+        return self._client.request(
+            "models.archive" if archived else "models.restore",
+            payload={"model_id": model_id, "admin_token": token},
             req_id=self._req_id(),
         )
 
@@ -330,6 +365,13 @@ def _build_parser() -> argparse.ArgumentParser:
     models_sub.add_parser("list", help="List model_id available on server.")
     p_inspect = models_sub.add_parser("inspect", help="Inspect a model.")
     p_inspect.add_argument("model_id")
+    models_sub.add_parser("catalog", help="List active and archived models.")
+    p_import = models_sub.add_parser("import", help="Install a model ZIP.")
+    p_import.add_argument("model_id")
+    p_import.add_argument("zip_file")
+    for action in ("archive", "restore"):
+        p_action = models_sub.add_parser(action, help=f"{action} a model.")
+        p_action.add_argument("model_id")
 
     p_get = sub.add_parser("get", help="Get job details.")
     p_get.add_argument("job_id", type=int)
@@ -750,6 +792,30 @@ def main() -> None:
                 return
             if args.models_cmd == "inspect":
                 _print_json(client.models_inspect(args.model_id))
+                return
+            if args.models_cmd == "catalog":
+                _print_json(client.models_list(include_archived=True))
+                return
+            if args.models_cmd in ("import", "archive", "restore"):
+                from shakelab.engineering.shakescenario.model_admin import (
+                    TOKEN_ENV,
+                )
+                import os
+                import getpass
+
+                token = os.environ.get(TOKEN_ENV) or getpass.getpass(
+                    "Model administration token: "
+                )
+                if args.models_cmd == "import":
+                    result = client.models_import(
+                        args.model_id, args.zip_file, token=token,
+                    )
+                else:
+                    result = client.models_archive(
+                        args.model_id, token=token,
+                        archived=args.models_cmd == "archive",
+                    )
+                _print_json(result)
                 return
 
         if args.cmd == "get":

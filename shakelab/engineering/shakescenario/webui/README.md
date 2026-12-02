@@ -244,3 +244,25 @@ A missing or altered snapshot is an artifact error, not a reason to
 substitute a newer model's geometry. Legacy runs are explicitly
 identified as having an unverified revision. This is local-bundle
 provenance, not complete replay of external resources or software.
+
+
+## Model administration (opt-in)
+
+The Models dialog includes an Administration section only when the
+server and WebUI have SHAKESCENARIO_MODEL_ADMIN_TOKEN configured and
+the browser/HTTP transport is secure (HTTPS or localhost development).
+Both processes must receive the same random secret. The operator
+enters it for each mutation; it is sent in X-ShakeScenario-Admin, never
+stored in a run or persisted by the frontend. The server independently
+checks the token and local TCP peer. Deploy the WebUI behind an
+authenticated HTTPS reverse proxy with a correctly trusted WSGI
+scheme; do not enable Flask debug or log the credential header.
+There is no general role/account system yet.
+
+GET /api/v1/model-catalog returns active and archived IDs.
+POST /api/v1/models/import accepts multipart model_id and model_zip.
+POST /api/v1/models/<model_id>/archive and /restore change availability
+without deleting files. Import is GMPE-only in this increment and
+requires a new ID. Archive and restore are reversible. The default
+model cannot be archived. A connection error is an unconfirmed
+operation; refresh the catalog before retrying. No automatic retry.

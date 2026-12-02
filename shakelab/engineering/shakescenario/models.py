@@ -220,7 +220,7 @@ def _validate_defaults(paths: ServerPaths, defaults: ServerDefaults) -> None:
 
 
 def _validate_model_id(model_id: str) -> None:
-    if not _MODEL_ID_RE.match(model_id):
+    if not isinstance(model_id, str) or not _MODEL_ID_RE.fullmatch(model_id):
         raise ValueError(
             "Invalid model_id. Allowed: [A-Za-z0-9._-], "
             "max length 64, no slashes."
@@ -649,6 +649,8 @@ def list_models(model_root: Path) -> list[str]:
         if not p.is_dir():
             continue
         model_id = p.name
+        if (root / ".archived" / model_id).exists():
+            continue
         try:
             _validate_model_id(model_id)
             _validate_model_dir(p)

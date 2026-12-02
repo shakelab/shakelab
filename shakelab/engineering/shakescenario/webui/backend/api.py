@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import json
+import ipaddress
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 
 from flask import Blueprint, current_app, jsonify, request, Response
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from shakelab.engineering.shakescenario.protocol import RemoteError
+from shakelab.engineering.shakescenario import model_admin
+from shakelab.engineering.shakescenario.product_upload import (
+    CHUNK_SIZE, MAX_ATTACHMENT_BYTES,
+)
 
 from .client import Client
 from .config import WebUIConfig
@@ -112,6 +120,118 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
                 "error": "server_unavailable",
                 "message": str(exc),
             }), 503
+
+    def admin_transport_safe() -> bool:
+        if request.is_secure:
+            return True
+        # Plain HTTP is permitted only for local development. A deployed
+        # reverse proxy must expose HTTPS and set the trusted WSGI scheme.
+        try:
+            peer = ipaddress.ip_address(request.remote_addr or "")
+            host = urlsplit("//" + request.host).hostname
+            return peer.is_loopback and host in (
+                "localhost", "127.0.0.1", "::1",
+            )
+        except ValueError:
+            return False
+
+    def admin_error(exc):
+        if isinstance(exc, RemoteError):
+            if exc.code == "ADMIN_FORBIDDEN":
+                return jsonify({"error": "admin_forbidden",
+                                "message": exc.message}), 403
+            if exc.code == "MODEL_INVALID":
+                return jsonify({"error": "model_invalid",
+                                "message": exc.message}), 422
+        current_app.logger.warning("Model administration outcome unconfirmed.")
+        return jsonify({
+            "error": "admin_unconfirmed",
+            "message": "Operation could not be confirmed. "
+                       "Refresh the model catalog before retrying.",
+        }), 503
+
+    def admin_token():
+        token = request.headers.get("X-ShakeScenario-Admin")
+        if not admin_transport_safe() or not model_admin.authorized(token):
+            return None
+        return token
+
+    @api.get("/model-catalog")
+    def model_catalog():
+        try:
+            data = client.model_catalog()
+            data["administration_enabled"] = bool(
+                data.get("administration_enabled")
+                and model_admin.administration_enabled()
+                and admin_transport_safe()
+            )
+            return jsonify(data)
+        except Exception:
+            return jsonify({
+                "error": "server_unavailable",
+                "message": "Model catalog unavailable.",
+            }), 503
+
+    @api.post("/models/import")
+    def import_model():
+        token = admin_token()
+        if token is None:
+            return jsonify({"error": "admin_forbidden",
+                            "message": "Administration not authorized."}), 403
+        if (request.mimetype != "multipart/form-data"
+                or set(request.form) != {"model_id"}
+                or len(request.form.getlist("model_id")) != 1
+                or set(request.files) != {"model_zip"}
+                or len(request.files.getlist("model_zip")) != 1):
+            return jsonify({"error": "invalid_request",
+                            "message": "Supply model ID and one ZIP."}), 400
+        model_id = request.form["model_id"]
+        upload = request.files["model_zip"]
+        try:
+            model_admin.archive_marker(Path("."), model_id)
+        except ValueError:
+            return jsonify({"error": "invalid_request",
+                            "message": "Invalid model ID."}), 400
+        if not (upload.filename or "").lower().endswith(".zip"):
+            return jsonify({"error": "invalid_request",
+                            "message": "Expected a model ZIP."}), 400
+        try:
+            with TemporaryDirectory(prefix="shakewebui_model_") as folder:
+                path = Path(folder) / "model.zip"
+                size = 0
+                with path.open("wb") as stream:
+                    while True:
+                        block = upload.stream.read(CHUNK_SIZE)
+                        if not block:
+                            break
+                        size += len(block)
+                        if size > MAX_ATTACHMENT_BYTES:
+                            raise RequestEntityTooLarge()
+                        stream.write(block)
+                if not size:
+                    return jsonify({"error": "invalid_request",
+                                    "message": "Empty model ZIP."}), 400
+                result = client.import_model(model_id, path, token)
+                return jsonify(result), 201
+        except RequestEntityTooLarge:
+            raise
+        except Exception as exc:
+            return admin_error(exc)
+
+    @api.post("/models/<model_id>/archive")
+    @api.post("/models/<model_id>/restore")
+    def change_model_availability(model_id: str):
+        token = admin_token()
+        if token is None:
+            return jsonify({"error": "admin_forbidden",
+                            "message": "Administration not authorized."}), 403
+        archived = request.path.endswith("/archive")
+        try:
+            return jsonify(client.archive_model(
+                model_id, token, archived=archived,
+            ))
+        except Exception as exc:
+            return admin_error(exc)
 
     @api.get("/models/<model_id>")
     def inspect_model(model_id: str):

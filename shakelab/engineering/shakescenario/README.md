@@ -845,3 +845,43 @@ resources, installed ShakeLab code, environment and external product
 data are not included. Complete replay requires these dependencies
 and the exact model bundle to remain available. No administrative
 model mutations are exposed yet.
+
+
+### Administrative model import and archive
+
+Administration is disabled unless SHAKESCENARIO_MODEL_ADMIN_TOKEN is
+set in the calculation server environment (32–1024 characters; generate
+a random secret, do not use a memorable password). TCP administrative
+mutations require a loopback peer and the token. The client refuses
+remote TCP targets for these operations; use a local shell or SSH to
+the calculation host. Existing unauthenticated operations remain
+unchanged and still require a trusted network/deployment boundary.
+
+```sh
+shakeclient models catalog
+shakeclient models import nei_20261202 nei_model.zip
+shakeclient models archive nei_20261202
+shakeclient models restore nei_20261202
+```
+
+The CLI prompts for the token if it is absent from its environment.
+Import requires a new model ID, a flat or single-rooted ZIP containing
+manifest.json and the complete local model bundle. Limits: 128 MiB
+compressed, 512 MiB expanded, 4096 entries; unsafe paths, special
+files, conflicting names and excessive compression are rejected.
+Import stages on the model filesystem, validates scientific components
+using the existing loader and inspects GMPE configuration, then
+publishes atomically. Failed validation removes staging. Model authors
+must be trusted; this is not a sandbox for arbitrary third-party
+scientific configurations.
+
+This first version accepts GMPE-only bundles. IMT/ShakeMap or mixed
+file-backed models remain manually installable: portable, confined
+provider path resolution has not yet been defined. No existing model
+ID can be replaced via import, including archived IDs. Archive uses
+an independent .archived/<model_id> marker and does not move or delete
+the bundle. Already accepted jobs can continue and legacy geometry
+lookup is preserved. The configured default model cannot be archived.
+Restore re-enables selection. Physical deletion and export are not
+implemented. Local filesystem writers must obey the immutable-ID
+contract; the service cannot enforce it against external writers.

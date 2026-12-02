@@ -150,3 +150,25 @@ async function inspectModel(modelId) {
         { cache: "no-store" }
     );
 }
+
+
+async function getModelCatalog() {
+    return requestJson(`${API_BASE}/model-catalog`, {cache: "no-store"});
+}
+
+async function changeModelAvailability(modelId, archived, token) {
+    return requestJson(
+        `${API_BASE}/models/${encodeURIComponent(modelId)}/` +
+            (archived ? "archive" : "restore"),
+        {method: "POST", headers: {"X-ShakeScenario-Admin": token}}
+    );
+}
+
+async function importModelZip(modelId, file, token) {
+    const body = new FormData();
+    body.append("model_id", modelId);
+    body.append("model_zip", file);
+    return requestJson(`${API_BASE}/models/import`, {
+        method: "POST", body, headers: {"X-ShakeScenario-Admin": token}
+    });
+}

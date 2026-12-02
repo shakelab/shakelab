@@ -138,7 +138,7 @@ def tcp_server(tmp_path, client, monkeypatch):
         receiver, sender = socket.socketpair()
         thread = Thread(
             target=server._handle_connection,
-            args=(receiver, None),
+            args=(receiver, ("127.0.0.1", 0)),
             daemon=True,
         )
         threads.append(thread)
@@ -1630,3 +1630,179 @@ def test_new_run_geometry_never_uses_replaced_model(
         snapshot.chmod(0o644)
         snapshot.write_text("{}", encoding="utf-8")
         assert client.get(url).status_code == 422
+
+
+def _valid_admin_zip(tmp_path, *, wrapped=True):
+    """Use real exposure, fragility and taxonomy serializers."""
+    import zipfile
+    from tests.engineering.test_impact_integration import _inputs
+
+    _, exposure, tree, collection = _inputs(0.35)
+    folder = tmp_path / "source_model"
+    folder.mkdir()
+    exposure.to_json(folder / "exposure.json")
+    tree.to_json(folder / "taxonomy.json")
+    collection.to_json(folder / "fragility.json")
+    (folder / "manifest.json").write_text(json.dumps({
+        "schema_version": "1.0.0",
+        "files": {
+            "exposure": "exposure.json", "taxonomy_tree": "taxonomy.json",
+            "fragility": ["fragility.json"],
+            "ground_motion": "groundmotion.json",
+        },
+    }), encoding="utf-8")
+    (folder / "groundmotion.json").write_text(json.dumps({
+        "type": "ShakeLabGroundMotion", "schema_version": "1.0.0",
+        "providers": [{
+            "id": "regional", "provider": "gmpe", "default": True,
+            "config": {"gmpe_name": "BragatoSlejko2005"},
+        }],
+    }), encoding="utf-8")
+    (folder / "geometry.geojson").write_text(json.dumps({
+        "type": "FeatureCollection", "features": [],
+    }), encoding="utf-8")
+    path = tmp_path / "model.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        for member in folder.iterdir():
+            archive.write(
+                member, ("model/" if wrapped else "") + member.name,
+            )
+    return path
+
+
+def test_model_admin_disabled_and_requires_token(client, monkeypatch):
+    from shakelab.engineering.shakescenario.model_admin import TOKEN_ENV
+
+    monkeypatch.delenv(TOKEN_ENV, raising=False)
+    assert client.post("/api/v1/models/test/archive").status_code == 403
+    monkeypatch.setenv(TOKEN_ENV, "a" * 48)
+    assert client.post("/api/v1/models/import").status_code == 403
+    response = client.post(
+        "/api/v1/models/test/restore",
+        headers={"X-ShakeScenario-Admin": "wrong"},
+    )
+    assert response.status_code == 403
+    response = client.post(
+        "/api/v1/models/test/archive",
+        headers={"X-ShakeScenario-Admin": "a" * 48},
+        base_url="http://example.test",
+    )
+    assert response.status_code == 403
+
+
+def test_model_import_archive_restore_through_webui_and_tcp(
+    client, tcp_server, tmp_path, monkeypatch, scenario_form,
+):
+    from io import BytesIO
+    from shakelab.engineering.shakescenario.model_admin import TOKEN_ENV
+
+    token = "a" * 48
+    monkeypatch.setenv(TOKEN_ENV, token)
+    root = tmp_path / "models"
+    root.mkdir()
+    tcp_server._config = SimpleNamespace(
+        defaults=SimpleNamespace(model_id="default", impact_config={}),
+        paths=SimpleNamespace(model_root=root),
+    )
+    path = _valid_admin_zip(tmp_path)
+    headers = {"X-ShakeScenario-Admin": token}
+    direct = ShakeScenarioClient("127.0.0.1", 6000)
+    assert client.get("/api/v1/model-catalog").get_json()[
+        "administration_enabled"
+    ] is True
+
+    def upload():
+        return client.post("/api/v1/models/import", data={
+            "model_id": "test",
+            "model_zip": (BytesIO(path.read_bytes()), "model.zip"),
+        }, headers=headers)
+
+    response = upload()
+    assert response.status_code == 201, response.get_json()
+    revision = response.get_json()["revision"]
+    assert direct.models_inspect("test")["revision"] == revision
+    assert direct.models_list()["model_ids"] == ["test"]
+    assert upload().status_code == 422
+    assert direct.models_inspect("test")["revision"] == revision
+    assert not list(root.glob(".model_import_*"))
+
+    monkeypatch.setattr(tcp_server._executor, "submit", lambda *args: None)
+    response = client.post("/api/v1/scenarios", json=scenario_form)
+    assert response.status_code == 202, response.get_json()
+    job = tcp_server._db.get_job(response.get_json()["job_id"])
+    assert job["params"]["_model_revision"] == revision
+    assert token not in json.dumps(job)
+    assert client.post("/api/v1/models/test/archive",
+                       headers=headers).status_code == 200
+    catalog = direct.models_list(include_archived=True)
+    assert catalog["model_ids"] == []
+    assert catalog["archived_ids"] == ["test"]
+    assert direct.models_inspect("test")["revision"] == revision
+    assert (root / "test" / "manifest.json").is_file()
+    assert client.post("/api/v1/scenarios",
+                       json=scenario_form).status_code == 422
+    assert len(tcp_server._db.list_jobs()) == 1
+
+    with pytest.raises(protocol.RemoteError) as exc:
+        direct.models_archive("test", token="wrong", archived=False)
+    assert exc.value.code == "ADMIN_FORBIDDEN"
+    assert direct.models_archive("test", token=token, archived=False) == {
+        "model_id": "test", "archived": False,
+    }
+    assert direct.models_list()["model_ids"] == ["test"]
+    tcp_server._config.defaults.model_id = "test"
+    response = client.post("/api/v1/models/test/archive", headers=headers)
+    assert response.status_code == 422
+    assert "default model" in response.get_json()["message"]
+    assert direct.models_list()["model_ids"] == ["test"]
+
+
+def test_admin_tcp_rejects_nonloopback_peer(tcp_server, monkeypatch):
+    from shakelab.engineering.shakescenario.model_admin import TOKEN_ENV
+
+    monkeypatch.setenv(TOKEN_ENV, "a" * 48)
+    receiver, sender = socket.socketpair()
+    thread = Thread(
+        target=tcp_server._handle_connection,
+        args=(receiver, ("192.0.2.1", 12345)),
+        daemon=True,
+    )
+    thread.start()
+    try:
+        with sender:
+            sender.settimeout(2)
+            protocol.send_message(sender, {
+                "v": 1, "op": "models.archive", "req_id": "test",
+                "payload": {"model_id": "test", "admin_token": "a" * 48},
+            })
+            response = protocol.recv_message(sender)
+            assert response["ok"] is False
+            assert response["error"]["code"] == "ADMIN_FORBIDDEN"
+    finally:
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+
+
+def test_failed_model_import_is_not_published(
+    client, tcp_server, tmp_path, monkeypatch,
+):
+    from io import BytesIO
+    import zipfile
+    from shakelab.engineering.shakescenario.model_admin import TOKEN_ENV
+
+    monkeypatch.setenv(TOKEN_ENV, "a" * 48)
+    root = tmp_path / "models"
+    root.mkdir()
+    tcp_server._config = SimpleNamespace(
+        paths=SimpleNamespace(model_root=root),
+    )
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("manifest.json", "{}")
+        archive.writestr("../outside.json", "{}")
+    buffer.seek(0)
+    response = client.post("/api/v1/models/import", data={
+        "model_id": "test", "model_zip": (buffer, "model.zip"),
+    }, headers={"X-ShakeScenario-Admin": "a" * 48})
+    assert response.status_code == 422
+    assert not list(root.iterdir())

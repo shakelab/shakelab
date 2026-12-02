@@ -36,6 +36,17 @@ class Client:
         """Return the registered exposure models."""
         return self._client.models_list(include_capabilities=True)
 
+    def model_catalog(self) -> dict[str, Any]:
+        return self._client.models_list(include_archived=True)
+
+    def import_model(self, model_id: str, path: Path, token: str):
+        return self._client.models_import(model_id, path, token=token)
+
+    def archive_model(self, model_id: str, token: str, *, archived: bool):
+        return self._client.models_archive(
+            model_id, token=token, archived=archived,
+        )
+
     def inspect_model(self, model_id: str) -> dict[str, Any]:
         """Inspect a model through the calculation service."""
         return self._client.models_inspect(model_id)

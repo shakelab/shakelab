@@ -57,6 +57,8 @@ import socket
 import threading
 import signal
 import traceback
+import ipaddress
+import zipfile
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
@@ -74,6 +76,7 @@ from shakelab.engineering.shakescenario.models import (
     load_server_config,
     list_models,
 )
+from shakelab.engineering.shakescenario import model_admin
 from shakelab.engineering.shakescenario.model_revision import (
     read_model_revision,
     verify_model_revision,
@@ -415,14 +418,28 @@ class ShakeScenarioServer:
                         continue
 
                     try:
-                        if op == "submit" and req.get("attachment") is not None:
+                        if op in {"models.import", "models.archive",
+                                  "models.restore"}:
+                            if not isinstance(addr, tuple) or not (
+                                ipaddress.ip_address(addr[0]).is_loopback
+                            ):
+                                raise _JobOperationError(
+                                    "ADMIN_FORBIDDEN",
+                                    "Model administration requires local TCP.",
+                                )
+                            self._authorize_model_admin(payload)
+                        if op == "models.import":
+                            res = self._op_models_import(
+                                payload, req.get("attachment"), conn,
+                            )
+                        elif op == "submit" and req.get("attachment") is not None:
                             res = self._op_submit_attachment(
                                 payload, req["attachment"], conn
                             )
                         else:
                             if "attachment" in req:
                                 raise ValueError(
-                                    "Attachment is only supported by submit."
+                                    "Unexpected attachment for operation."
                                 )
                             res = self._dispatch(op, payload)
                     except Exception as exc:  # noqa: BLE001
@@ -436,7 +453,8 @@ class ShakeScenarioServer:
                             code=code,
                             message=str(exc),
                         )
-                        if op == "submit" and req.get("attachment") is not None:
+                        if (req.get("attachment") is not None
+                                or op == "models.import"):
                             return
                         continue
 
@@ -486,6 +504,11 @@ class ShakeScenarioServer:
 
         if op == "models.inspect":
             return self._op_models_inspect(payload)
+
+        if op in ("models.archive", "models.restore"):
+            return self._op_models_archive(
+                payload, archived=op == "models.archive",
+            )
 
         if op == "get":
             return self._op_get(payload)
@@ -592,6 +615,8 @@ class ShakeScenarioServer:
         """Capture a model revision before loading its scientific data."""
         try:
             root = self._config.paths.model_root
+            if model_admin.is_archived(root, model_id):
+                raise ValueError("Model is archived.")
             revision = read_model_revision(root, model_id)
             return load_model(root, model_id), revision
         except (ValueError, TypeError, KeyError, OSError,
@@ -675,6 +700,12 @@ class ShakeScenarioServer:
                 f"Model {model_id!r} changed or is unavailable.",
             ) from exc
         with self._submission_lock:
+            if model_admin.is_archived(
+                self._config.paths.model_root, model_id,
+            ):
+                raise _JobOperationError(
+                    "MODEL_INVALID", "Selected model is archived.",
+                )
             resolved["_model_revision"] = revision
             return self._publish_job(resolved, tag, prepared_inputs)
 
@@ -742,6 +773,18 @@ class ShakeScenarioServer:
         root = self._config.paths.model_root
         mids = list_models(root)
         result = {"model_ids": mids}
+        if (payload or {}).get("include_archived") is True:
+            archive = root / ".archived"
+            result["archived_ids"] = sorted(
+                p.name for p in archive.iterdir()
+                if p.is_file() and (root / p.name).is_dir()
+            ) if archive.is_dir() else []
+            result["administration_enabled"] = (
+                model_admin.administration_enabled()
+            )
+            result["default_model_id"] = getattr(
+                getattr(self._config, "defaults", None), "model_id", None,
+            )
         include = (payload or {}).get("include_capabilities", False)
         if not isinstance(include, bool):
             raise ValueError("include_capabilities must be boolean.")
@@ -757,6 +800,89 @@ class ShakeScenarioServer:
                     }
             result["capabilities"] = capabilities
         return result
+
+    @staticmethod
+    def _authorize_model_admin(payload: dict[str, Any]) -> None:
+        if not isinstance(payload, dict) or not model_admin.authorized(
+            payload.get("admin_token"),
+        ):
+            raise _JobOperationError(
+                "ADMIN_FORBIDDEN", "Model administration is not authorized.",
+            )
+
+    def _op_models_import(
+        self, payload: dict[str, Any], descriptor: Any,
+        conn: socket.socket,
+    ) -> dict[str, Any]:
+        """Validate a staged bundle before installing a new immutable ID."""
+        self._authorize_model_admin(payload)
+        root = self._config.paths.model_root
+        model_id = payload.get("model_id")
+        try:
+            if not isinstance(model_id, str):
+                raise ValueError("Invalid model ID.")
+            # Validate before constructing a destination path.
+            model_admin.archive_marker(root, model_id)
+            attachment = Attachment.parse(descriptor, allow_model=True)
+            if (root / model_id).exists() or (root / model_id).is_symlink():
+                raise ValueError("Model ID already exists.")
+            if model_admin.is_archived(root, model_id):
+                raise ValueError("Model ID is reserved by the archive.")
+            with tempfile.TemporaryDirectory(
+                prefix=".model_import_", dir=root,
+            ) as folder:
+                stage = Path(folder)
+                received = stage / "model.zip"
+                receive_attachment(conn, received, attachment)
+                bundle = stage / model_id
+                try:
+                    model_admin.extract_model_zip(received, bundle)
+                except (ValueError, zipfile.BadZipFile) as exc:
+                    raise _JobOperationError(
+                        "MODEL_INVALID", "Invalid or unsafe model ZIP.",
+                    ) from exc
+                revision = model_admin.validate_import(stage, model_id)
+                with self._submission_lock:
+                    target = root / model_id
+                    if (target.exists() or target.is_symlink() or
+                            model_admin.is_archived(root, model_id)):
+                        raise ValueError("Model ID already exists.")
+                    bundle.rename(target)
+                return {"model_id": model_id, "revision": revision}
+        except _JobOperationError:
+            raise
+        except (ValueError, TypeError, KeyError, OSError, ImportError,
+                OverflowError, RuntimeError, zipfile.BadZipFile) as exc:
+            # Scientific reader exceptions can contain server paths.
+            raise _JobOperationError(
+                "MODEL_INVALID",
+                "Model import rejected. Check ZIP structure, model ID, "
+                "GMPE-only configuration and scientific components.",
+            ) from exc
+
+    def _op_models_archive(
+        self, payload: dict[str, Any], *, archived: bool,
+    ) -> dict[str, Any]:
+        """Remove from or restore to selection, without deleting files."""
+        self._authorize_model_admin(payload)
+        root = self._config.paths.model_root
+        model_id = payload.get("model_id")
+        try:
+            if not isinstance(model_id, str):
+                raise ValueError("Invalid model ID.")
+            if archived and model_id == self._config.defaults.model_id:
+                raise _JobOperationError(
+                    "MODEL_INVALID", "Cannot archive the default model.",
+                )
+            with self._submission_lock:
+                model_admin.set_archived(root, model_id, archived)
+            return {"model_id": model_id, "archived": archived}
+        except _JobOperationError:
+            raise
+        except (ValueError, TypeError, OSError) as exc:
+            raise _JobOperationError(
+                "MODEL_INVALID", "Model unavailable or default model.",
+            ) from exc
 
     def _op_models_inspect(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Describe one installed model and its current content identity."""

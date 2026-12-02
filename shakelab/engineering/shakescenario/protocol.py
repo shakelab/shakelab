@@ -187,6 +187,8 @@ class ProtocolClient:
         kind: str,
         fmt: str,
         filename: str | None = None,
+        *,
+        op: str = "submit",
     ) -> dict[str, Any]:
         """Submit one binary attachment following the framed JSON header."""
         source = Path(path)
@@ -209,7 +211,7 @@ class ProtocolClient:
         }
         req = {
             "v": self.api_version,
-            "op": "submit",
+            "op": op,
             "req_id": req_id,
             "payload": payload,
             "attachment": descriptor,

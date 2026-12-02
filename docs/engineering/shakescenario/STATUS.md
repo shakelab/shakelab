@@ -367,3 +367,31 @@ Full local tests and browser checks pending; new tests cover identity,
 mutation detection, geometry snapshot/fallback and read-only inspection.
 Next: decide deployment/admin trust boundary and enforce immutable
 installed revisions before ZIP import/archive (7), then deployment (8).
+
+
+## Completion increment 7: opt-in model administration
+
+Base: efa8bb5a. The maintainer confirmed the full Python and Node
+regressions for 5–6 (counts not supplied); browser and real-model
+performance verification will be performed directly by the maintainer.
+Added bounded model ZIP import and reversible archive/restore through
+TCP, CLI and WebUI. Mutations are disabled by default, require an
+explicit random shared token and local TCP; HTTP requires HTTPS or
+localhost. No credential persistence in jobs. Bundles are validated in
+same-filesystem staging and installed under new IDs without overwriting.
+Archive markers are outside the hashed bundle; archive removes models
+from new scenario selection, preserves already accepted jobs and
+historical geometry, and protects the configured default model.
+
+Scope: trusted administrator-authored GMPE-only bundles; file-backed
+and mixed providers require manual installation until their portable
+path policy is defined. No physical deletion or export. No general
+user authentication/roles; the existing trusted network boundary is
+still required. The model revision contract disallows concurrent
+external filesystem changes, but is not a filesystem permission
+sandbox. Deployment must configure HTTPS/proxy trust and secret
+handling before enabling administration. Full local test execution
+and browser checks pending; new tests cover safe extraction, actual
+scientific model serialization/load, REST/TCP import, archive/restore,
+authorization, immutable IDs and cleanup. Next: automated deployment,
+operational end-to-end validation and final branch review (8).

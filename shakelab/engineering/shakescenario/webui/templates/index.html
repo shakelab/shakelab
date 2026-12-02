@@ -218,7 +218,7 @@
         <div class="modal-header">
             <div>
                 <h2 id="model-manager-title">Installed models</h2>
-                <p>Read-only model inspection</p>
+                <p>Inspect, import and archive installed model revisions</p>
             </div>
             <button id="btn-close-models" type="button">Close</button>
         </div>
@@ -227,6 +227,36 @@
                 <select id="inspect-model-id" disabled></select>
             </label>
             <pre id="model-inspection" role="status"></pre>
+            <details id="model-admin-controls" hidden>
+                <summary>Administration</summary>
+                <p class="form-help">
+                    Archive hides a model from new scenarios without deleting
+                    files. Install updates under new model IDs.
+                </p>
+                <label>Administration token
+                    <input id="model-admin-token" type="password"
+                           autocomplete="off" maxlength="1024">
+                </label>
+                <div class="action-row">
+                    <button id="btn-model-archive" type="button" disabled>
+                        Archive selected model
+                    </button>
+                    <button id="btn-model-restore" type="button" disabled>
+                        Restore selected model
+                    </button>
+                </div>
+                <p class="form-help">
+                    Import a self-contained GMPE-only ZIP (max 128 MiB).
+                </p>
+                <label>New model ID
+                    <input id="import-model-id" type="text" maxlength="64">
+                </label>
+                <label>Model ZIP
+                    <input id="import-model-zip" type="file" accept=".zip">
+                </label>
+                <button id="btn-model-import" type="button">Import ZIP</button>
+                <p id="model-admin-message" role="status"></p>
+            </details>
         </div>
     </dialog>
 

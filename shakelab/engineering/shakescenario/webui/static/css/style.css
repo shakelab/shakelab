@@ -947,3 +947,26 @@ body {
 .detail-value {
     overflow-wrap: anywhere;
 }
+
+
+#model-admin-controls {
+    border-top: 1px solid var(--color-border);
+    padding-top: 12px;
+}
+
+#model-admin-controls[hidden] {
+    display: none !important;
+}
+
+#model-admin-controls label {
+    margin: 8px 0;
+}
+
+#model-admin-controls summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+#model-admin-message {
+    overflow-wrap: anywhere;
+}
