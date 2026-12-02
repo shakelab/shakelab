@@ -420,3 +420,32 @@ together. Stage bundle paths separately from the received ZIP.
 Added an explicit header-only duplicate regression and direct wrong
 credential check. Full local regression rerun pending; deployment
 remains blocked until confirmed.
+
+
+## Completion increment 8: Linux deployment recipe
+
+Base: ed27545a. Maintainer confirmed all Python and Node tests passed
+after regression correction (counts not supplied). Use fail-fast
+command chains (git checks && pytest && Node) so later success cannot
+mask a failure. Added a fresh-install Linux/systemd recipe under
+deploy/shakescenario: a root-owned venv from a clean Git revision,
+matching absolute-path JSON configs, separate calculation and
+read-only WebUI service accounts, loopback Gunicorn and TCP, opt-in
+admin secret file, authenticated TLS Apache virtual host helper and
+read-only deployment smoke check. Default model is copied and loaded
+as the calculation account before units are installed. No existing
+installation is overwritten. Record source commit and pip freeze.
+
+Limitations: fresh installation only, no migration/upgrade rollback,
+certificate provisioning or firewall changes. Services must be
+drained before restart; stale active jobs after interruption remain
+a known operational limitation. External provider resources must be
+made accessible separately. Full Linux installation, authenticated
+HTTPS and real-model end-to-end testing are pending. Next: verify
+deployment tooling and scientific/browser workflows; review remaining
+operational blockers before integration.
+
+Added non-invasive deployment regression tests for canonical config
+parsing, input validation, refusal to overwrite, Bash syntax/help
+and agreement of service/proxy boundaries. Full test suite and live
+systemd/Apache tests still pending; no installation performed here.

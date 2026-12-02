@@ -55,6 +55,7 @@ all = ["matplotlib>=3.7", "wxPython>=4.0.7", "flask"]
 dev = ["pytest>=6.0"]
 plot = ["matplotlib>=3.7"]
 webui = ["flask"]
+deployment = ["flask", "gunicorn>=23"]
 
 [project.scripts]
 shakeserver = "shakelab.engineering.shakescenario.shakeserver:main"

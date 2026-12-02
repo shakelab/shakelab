@@ -153,7 +153,7 @@ itself provide a reproducible run.
 | Python | >= 3.10 (CI matrix: 3.10 to 3.14 on Linux and macOS) |
 | NumPy | >= 1.24, compatible with NumPy 2.x |
 | SciPy | >= 1.10 |
-| Optional extras | `plot` (matplotlib >= 3.7, for the figures), `webui` (Flask), `dev` (pytest); `all` installs every run-time extra, including the wxPython GUI dependency |
+| Optional extras | `plot` (matplotlib >= 3.7, for the figures), `webui` (Flask), `deployment` (Flask and Gunicorn, Linux service deployment), `dev` (pytest); `all` installs the general desktop/scientific runtime extras, including wxPython |
 
 `pyproject.toml` is the single source of declared dependency requirements
 and of the package version (`shakelab.__version__`). The CI workflow

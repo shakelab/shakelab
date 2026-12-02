@@ -1,0 +1,29 @@
+# Dedicated HTTPS virtual host; do not mount at a URL subpath.
+<VirtualHost *:443>
+    ServerName @DOMAIN@
+    SSLEngine on
+    SSLCertificateFile "@CERT@"
+    SSLCertificateKeyFile "@KEY@"
+
+    ProxyRequests Off
+    ProxyPreserveHost On
+    ProxyTimeout 900
+    LimitRequestBody 135266304
+
+    # Discard client-supplied scheme indicators before forwarding.
+    RequestHeader unset X-Forwarded-Proto
+    RequestHeader unset X-Forwarded-Protocol
+    RequestHeader unset X-Forwarded-SSL
+    RequestHeader set X-Forwarded-Proto "https"
+
+    <Location "/">
+        AuthType Basic
+        AuthName "ShakeScenario"
+        AuthBasicProvider file
+        AuthUserFile "@AUTH@"
+        Require valid-user
+    </Location>
+
+    ProxyPass "/" "http://127.0.0.1:8000/" connectiontimeout=5 timeout=900
+    ProxyPassReverse "/" "http://127.0.0.1:8000/"
+</VirtualHost>

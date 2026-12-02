@@ -894,3 +894,12 @@ Only then does the client transmit raw ZIP bytes and wait for the final
 result. A rejected header produces a structured error without uploading
 the ZIP. The existing scenario-product submit framing is unchanged.
 Update the server and client together for model imports.
+
+
+## Linux service deployment
+
+See [deployment guide](../../../deploy/shakescenario/README.md)
+for the fresh-install helper, isolated service accounts, matched
+configuration, systemd units, Gunicorn, optional authenticated HTTPS
+Apache proxy and read-only smoke check. Installation of an existing
+production instance, migration and restart recovery are not automated.

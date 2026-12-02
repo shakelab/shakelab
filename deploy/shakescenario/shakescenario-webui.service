@@ -1,0 +1,27 @@
+[Unit]
+Description=ShakeScenario WebUI (Gunicorn)
+Wants=shakescenario-server.service
+After=network.target shakescenario-server.service
+
+[Service]
+Type=simple
+User=shakeweb
+Group=shakescenario
+WorkingDirectory=/var/lib/shakescenario
+Environment=PYTHONUNBUFFERED=1
+Environment=SHAKESCENARIO_WEBUI_CONFIG=/etc/shakescenario/webui.json
+Environment=SHAKESCENARIO_WEB_DEBUG=0
+EnvironmentFile=-/etc/shakescenario/admin.env
+ExecStart=/opt/shakescenario/venv/bin/gunicorn --bind 127.0.0.1:8000 --workers 2 --threads 4 --worker-class gthread --timeout 900 --graceful-timeout 60 --forwarded-allow-ips 127.0.0.1 --access-logfile - --error-logfile - "shakelab.engineering.shakescenario.webui.app:create_app()"
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=75s
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=/var/lib/shakescenario
+
+[Install]
+WantedBy=multi-user.target
