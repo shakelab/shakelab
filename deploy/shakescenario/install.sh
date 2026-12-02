@@ -132,9 +132,12 @@ chown root:shakescenario "$etc/server.json" "$etc/webui.json"
 chmod 0640 "$etc/server.json" "$etc/webui.json"
 # Empty, root-only environment file. Administration stays disabled.
 install -o root -g root -m 0600 /dev/null "$etc/admin.env"
+printf '%s\n' "shakescenario-deployment-v1" > "$etc/managed-installation"
+chmod 0600 "$etc/managed-installation"
 printf '%s\n' "$revision" > "$etc/source-revision"
 "$app/venv/bin/python" -m pip freeze > "$etc/installed-packages.txt"
 install -m 0755 "$stage/deploy/shakescenario/check.py" "$app/check.py"
+install -m 0755 "$stage/deploy/shakescenario/maintenance.py" "$app/maintenance.py"
 
 # Validate as the actual service identity, not as root.
 cd -- "$data"

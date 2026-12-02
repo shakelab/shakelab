@@ -449,3 +449,26 @@ Added non-invasive deployment regression tests for canonical config
 parsing, input validation, refusal to overwrite, Bash syntax/help
 and agreement of service/proxy boundaries. Full test suite and live
 systemd/Apache tests still pending; no installation performed here.
+
+
+## Completion increment 9a: conservative uninstall and offline recovery
+
+Base: ee82f9e2. Maintainer confirmed ALL CHECKS PASSED for increment 8
+(counts not supplied). Retain the fail-fast validation chain ending
+in ALL CHECKS PASSED. Add installer-managed identification and a
+separate uninstall.sh with dry-run and explicit confirmation. Remove
+only application/runtime and matching service units plus a marked
+Apache site; preserve persistent data, configuration, service
+accounts, certificates and shared packages. Reject active jobs,
+unrecognized installations, modified units/overrides and nested
+application mounts. Older unmarked installations require manual review.
+Fresh installer cannot reuse retained state yet.
+
+Offline maintenance lists interrupted queued/running jobs and can
+explicitly transition them to failed atomically in SQLite after both
+systemd services stop. No automatic replay, artifact modification
+or terminal-job changes. Exclusive maintenance (no manual server or
+concurrent start) remains required; offline manifest fallback can
+differ from recovered registry status. New non-invasive regression
+tests added. Full local regression, live Linux install/uninstall and
+real-model/browser checks pending. No integration into develop yet.

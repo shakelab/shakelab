@@ -4,7 +4,7 @@ This recipe installs a **fresh** instance on Debian/Ubuntu or another
 Linux system with systemd. The optional Apache helper targets
 Debian/Ubuntu. The calculation server, WebUI and client use the same
 installed ShakeLab revision. Existing installations are not migrated,
-overwritten or removed. Use a disposable VM first.
+overwritten or removed by the installer. Use a disposable VM first.
 
 ## Layout
 
@@ -15,6 +15,7 @@ overwritten or removed. Use a disposable VM first.
 | /etc/shakescenario/webui.json | WebUI configuration |
 | /etc/shakescenario/admin.env | Optional root-only secret |
 | /etc/shakescenario/source-revision | Installed Git commit |
+| /etc/shakescenario/managed-installation | Root-owned uninstall marker |
 | /etc/shakescenario/installed-packages.txt | Installed package versions |
 | /var/lib/shakescenario/db | SQLite registry |
 | /var/lib/shakescenario/models | Model bundles |
@@ -146,9 +147,9 @@ Back up configuration, models, runs and the SQLite registry together
 while the services are stopped (or use an appropriate consistent
 SQLite backup). Preserve the recorded installed revision and package
 versions; these records are not a fully locked dependency set.
-Upgrades, rollback, migration of an existing instance, recovery of
-interrupted jobs and production performance testing require a separate
-operational procedure. No real-model scenario is submitted automatically.
+Upgrades, rollback, migration of an existing instance and production
+performance testing require a separate operational procedure.
+No real-model scenario is submitted automatically.
 
 
 ## Development regression checks
@@ -166,3 +167,64 @@ input validation, non-overwriting behavior, Bash syntax/help and
 static agreement between unit and reverse-proxy settings. They do
 not install services, modify the host or validate actual systemd
 sandboxing and Apache behavior.
+
+
+## Offline recovery of interrupted jobs
+
+The server does not automatically resume calculations. Stop both
+services and prevent all local/manual server processes or concurrent
+starts during maintenance. Back up the database and run directory.
+Preview the interrupted jobs, then explicitly mark them failed:
+
+```sh
+sudo systemctl stop shakescenario-webui shakescenario-server &&
+sudo -u shakecalc /opt/shakescenario/venv/bin/python \
+    /opt/shakescenario/maintenance.py recover
+```
+
+```sh
+sudo -u shakecalc /opt/shakescenario/venv/bin/python \
+    /opt/shakescenario/maintenance.py recover --apply
+```
+
+Recovery updates only queued/running registry records in one SQLite
+transaction, with a diagnostic and end timestamp. It is idempotent.
+It never deletes or overwrites run artifacts, reruns calculations or
+changes terminal jobs. The registry remains authoritative when online;
+the filesystem-only view may still show the last manifest status.
+Maintenance refuses a registry path that differs from the managed
+server configuration. The systemd checks do not detect a manually launched calculation
+process; exclusive maintenance is the administrator's responsibility.
+
+## Uninstallation
+
+Drain jobs and prevent new submissions. From a matching trusted checkout:
+
+```sh
+sudo bash deploy/shakescenario/uninstall.sh --dry-run
+sudo bash deploy/shakescenario/uninstall.sh
+```
+
+Use --yes only for an explicitly authorized unattended removal.
+The uninstaller refuses active jobs, unrecognized installations,
+modified units, unit overrides and nested application mounts.
+It stops/disables the two managed services, removes their units and
+the application virtualenv, and disables/removes the Apache site
+only if it carries the deployment marker. It retains all persistent
+data, configuration, credentials and service accounts, as well as
+certificates, password files, OS packages and Apache modules.
+No recursive deletion of the data root is offered.
+
+Installations created before the managed-installation marker was
+introduced require manual review; the script will refuse them.
+The current installer is fresh-only and will not reinstall over
+retained state. For a fresh reinstall, back up/move the retained
+state and have an administrator remove the dedicated accounts and
+group after verifying ownership and absence of other uses.
+Reinstallation using existing state is not automated.
+
+```sh
+python -m pytest -q &&
+node --test tests/engineering/shakescenario/webui/*.cjs &&
+echo "ALL CHECKS PASSED"
+```

@@ -1,3 +1,4 @@
+# Managed by ShakeScenario deployment v1.
 # Dedicated HTTPS virtual host; do not mount at a URL subpath.
 <VirtualHost *:443>
     ServerName @DOMAIN@
