@@ -51,13 +51,13 @@ function detailRow(label, value) {
 /**
  * Clear panel.
  */
-function clearDetails() {
+function clearDetails(message = "No scenario selected.") {
 
     const panel = document.getElementById("event-details");
 
     panel.innerHTML = `
         <div class="empty-state">
-            No scenario selected.
+            ${safeValue(message)}
         </div>
     `;
 
@@ -67,21 +67,16 @@ function clearDetails() {
 /**
  * Enable or disable action buttons.
  */
-function setActionButtonsEnabled(enabled) {
-
-    [
-        "btn-download-json",
-        "btn-download-geojson",
-        "btn-report"
-    ].forEach((id) => {
-
+function setActionButtonsEnabled(json, geojson = false) {
+    const states = {
+        "btn-download-json": json,
+        "btn-download-geojson": geojson,
+        "btn-report": false
+    };
+    for (const [id, enabled] of Object.entries(states)) {
         const button = document.getElementById(id);
-
-        if (button) {
-            button.disabled = !enabled;
-        }
-
-    });
+        if (button) button.disabled = !enabled;
+    }
 }
 
 /**
@@ -172,7 +167,7 @@ function renderDetails(run) {
         panel.appendChild(diagnostic);
     }
 
-    setActionButtonsEnabled(true);
+    setActionButtonsEnabled(false);
 }
 
 function downloadBlob(blob, filename) {
@@ -194,8 +189,13 @@ async function downloadSelectedJson() {
         return;
     }
 
-    const blob = await getRunJsonBlob(AppState.selectedRunId);
-    downloadBlob(blob, `${AppState.selectedRunId}_impact_assets.json`);
+    const jobId = AppState.selectedRunId;
+    try {
+        const blob = await getRunJsonBlob(jobId);
+        downloadBlob(blob, `${jobId}_impact_assets.json`);
+    } catch (error) {
+        window.alert("JSON download failed: " + error.message);
+    }
 }
 
 async function downloadSelectedGeoJson() {
@@ -203,8 +203,13 @@ async function downloadSelectedGeoJson() {
         return;
     }
 
-    const blob = await getRunGeoJsonBlob(AppState.selectedRunId);
-    downloadBlob(blob, `${AppState.selectedRunId}_damage.geojson`);
+    const jobId = AppState.selectedRunId;
+    try {
+        const blob = await getRunGeoJsonBlob(jobId);
+        downloadBlob(blob, `${jobId}_damage.geojson`);
+    } catch (error) {
+        window.alert("GeoJSON download failed: " + error.message);
+    }
 }
 
 function bindDownloadButtons() {

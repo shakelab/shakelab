@@ -42,8 +42,19 @@ function makeContext(responses) {
         CONFIG: { autoSelectLatest: false },
         applyFilters: (runs) => runs,
         renderArchive: () => {},
+        highlightSelectedRun: () => {},
         clearDetails: () => {},
-        clearImpact: () => {}
+        renderDetails: () => {},
+        clearImpact: () => {},
+        clearScenarioLayer: () => {},
+        clearAssetHighlight: () => {},
+        clearEpicenter: () => {},
+        setEpicenter: () => {},
+        setLegend: () => {},
+        setActionButtonsEnabled: () => {},
+        setDefaultDamageLegend: () => {},
+        setScenarioLayer: () => {},
+        renderImpactAssets: () => {}
     });
     for (const name of ["api.js", "state.js", "app.js", "scenario.js"]) {
         vm.runInContext(fs.readFileSync(path.join(scripts, name), "utf8"),
@@ -258,3 +269,128 @@ test("confirmed source rejection keeps form open without retry warning",
         assert.doesNotMatch(message, /Check the archive/);
     }
 );
+
+
+const runA = "job_000001";
+const runB = "job_000002";
+const summary = (job_id, status) => ({
+    job_id, status, status_source: "server", registered: true,
+    has_run_directory: true, event: {latitude: 46, longitude: 13}
+});
+const archive = (...runs) => ({
+    status: 200, body: {registry_available: true, runs}
+});
+const response = body => ({status: 200, body});
+
+test("queued selection waits for completion before requesting artifacts",
+    async () => {
+        const queued = summary(runA, "queued");
+        const completed = summary(runA, "completed");
+        const base = "/api/v1/runs/" + runA;
+        const responses = {
+            "/api/v1/runs": archive(queued),
+            [base]: response(queued),
+            [base + "/layers"]: response({layers: [{name: "damage"}]}),
+            [base + "/impact-assets"]: response({assets: [{id: "A"}]}),
+            [base + "/layer/damage"]: response({
+                type: "FeatureCollection", features: []
+            })
+        };
+        const ctx = makeContext(responses);
+        await ctx.run(`selectRun("${runA}")`);
+        assert.equal(ctx.requests.length, 1);
+        assert.equal(ctx.run("AppState.selectedRun.status"), "queued");
+        responses[base] = response(completed);
+        responses["/api/v1/runs"] = archive(completed);
+        await ctx.run("loadRuns()");
+        assert.equal(ctx.run("AppState.selectedRun.status"), "completed");
+        assert.equal(ctx.run("AppState.impactAssets.length"), 1);
+        assert.equal(ctx.requests.filter(r =>
+            r.url.endsWith("/layer/damage")).length, 1);
+        const before = ctx.requests.length;
+        await ctx.run("loadRuns()");
+        assert.equal(ctx.requests.length, before + 1);
+    }
+);
+
+test("refresh preserves historical selection and last known archive",
+    async () => {
+        const selected = summary(runA, "completed");
+        const responses = {
+            "/api/v1/runs": archive(summary(runB, "completed"), selected)
+        };
+        const ctx = makeContext(responses);
+        ctx.run(`setSelectedRun(${JSON.stringify(selected)});
+            CONFIG.autoSelectLatest = true;`);
+        await ctx.run("loadRuns()");
+        assert.equal(ctx.run("AppState.selectedRunId"), runA);
+        assert.equal(ctx.requests.length, 1);
+        responses["/api/v1/runs"] = new Error("offline");
+        await ctx.run("loadRuns()");
+        assert.equal(ctx.run("AppState.selectedRunId"), runA);
+        assert.equal(ctx.run("AppState.runs.length"), 2);
+        assert.equal(ctx.run("AppState.archiveStatus"), "unavailable");
+        responses["/api/v1/runs"] = archive(summary(runB, "completed"));
+        await ctx.run("loadRuns()");
+        assert.equal(ctx.run("AppState.selectedRunId"), null);
+    }
+);
+
+test("late detail response cannot replace a newer selection", async () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        let resolveOld;
+        getRun = id => id === "${runA}"
+            ? new Promise(resolve => {resolveOld = resolve;})
+            : Promise.resolve({job_id: id, status: "running"});
+    `);
+    const old = ctx.run(`selectRun("${runA}")`);
+    await ctx.run(`selectRun("${runB}")`);
+    ctx.run(`resolveOld({job_id: "${runA}", status: "completed"})`);
+    await old;
+    assert.equal(ctx.run("AppState.selectedRunId"), runB);
+    assert.equal(ctx.run("AppState.selectedRun.status"), "running");
+    assert.equal(ctx.requests.length, 0);
+});
+
+test("late layer response cannot overwrite a newer layer", async () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        setSelectedRun({job_id: "${runA}", status: "completed"});
+        setAvailableLayers([{name: "damage"}, {name: "other"}]);
+        let resolveOld, rendered = [];
+        getRunLayer = (id, name) => name === "damage"
+            ? new Promise(resolve => {resolveOld = resolve;})
+            : Promise.resolve({type: "FeatureCollection", features: []});
+        setScenarioLayer = (data, options) => rendered.push(options.layerName);
+    `);
+    const old = ctx.run(`loadSelectedLayer("${runA}")`);
+    await ctx.run('handleLayerChange({target:{value:"other"}})');
+    ctx.run('resolveOld({type:"FeatureCollection",features:[]})');
+    await old;
+    assert.equal(ctx.run("rendered.join(',')"), "other");
+});
+
+test("polling selects active cadence and skips hidden tabs", async () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        let delay, scheduled, refreshes = 0;
+        CONFIG.refreshInterval = 30000;
+        CONFIG.activeRefreshInterval = 5000;
+        const setTimeout = (callback, ms) => {
+            scheduled = callback; delay = ms; return 1;
+        };
+        const clearTimeout = () => {};
+        refreshApplication = async () => {refreshes++;};
+        setRuns([{job_id: "${runA}", status: "running"}]);
+        scheduleRefresh();
+    `);
+    assert.equal(ctx.run("delay"), 5000);
+    ctx.run("document.hidden = true;");
+    await ctx.run("scheduled()");
+    assert.equal(ctx.run("refreshes"), 0);
+    ctx.run('document.hidden = false; setRuns([]);');
+    await ctx.run("scheduled()");
+    assert.equal(ctx.run("refreshes"), 1);
+    assert.equal(ctx.run("delay"), 30000);
+});

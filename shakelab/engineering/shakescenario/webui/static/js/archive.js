@@ -73,9 +73,10 @@ function sortRuns(runs) {
 }
 
 function formatTableNumber(value, decimals = 3) {
+    if (value === null || value === undefined || value === "") return "-";
     const number = Number(value);
 
-    if (Number.isNaN(number)) {
+    if (!Number.isFinite(number)) {
         return "-";
     }
 
@@ -114,14 +115,15 @@ function renderArchive(runs) {
 
     const rows = sortedRuns.map((run) => {
         const event = run.event || {};
-        const canDelete = run.registered === true &&
+        const canDelete = AppState.archiveStatus === "registry" &&
+            run.registered === true &&
             ["completed", "failed", "canceled"].includes(run.status);
         const deleteTitle = canDelete
             ? "Delete scenario"
             : "Only registered terminal jobs can be deleted";
 
         return `
-            <tr data-job="${run.job_id}">
+            <tr data-job="${safeValue(run.job_id)}">
                 <td>${safeValue(run.job_id)}</td>
                 <td>${safeValue(event.origin_time)}</td>
                 <td>${safeValue(event.magnitude)}</td>
@@ -134,7 +136,7 @@ function renderArchive(runs) {
                     <button
                         type="button"
                         class="delete-run-button"
-                        data-delete-job="${run.job_id}"
+                        data-delete-job="${safeValue(run.job_id)}"
                         title="${deleteTitle}"
                         ${canDelete ? "" : "disabled"}>
                         🗑
@@ -156,7 +158,8 @@ function renderStatus(status, source) {
 
     const value = (status || "").toLowerCase();
 
-    let css = "status-running";
+    let css = ["queued", "running"].includes(value)
+        ? "status-running" : "status-neutral";
 
     if (value === "completed") {
         css = "status-completed";
@@ -170,9 +173,10 @@ function renderStatus(status, source) {
         .includes(value) ? value : "unknown";
     const suffix = source === "server" ? "" :
         (source === "manifest" || source === "error_log" ? " (archive)" : "");
+    const stale = AppState.archiveStatus === "unavailable" ? " (last known)" : "";
     return `
         <span class="status-pill ${css}">
-            ${label}${suffix}
+            ${label}${suffix}${stale}
         </span>
     `;
 }

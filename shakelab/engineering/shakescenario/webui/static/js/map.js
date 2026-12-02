@@ -52,10 +52,13 @@ function setEpicenter(event) {
         return;
     }
 
+    if (event.latitude === null || event.latitude === undefined ||
+            event.longitude === null || event.longitude === undefined) return;
     const lat = Number(event.latitude);
     const lon = Number(event.longitude);
 
-    if (Number.isNaN(lat) || Number.isNaN(lon)) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) ||
+            Math.abs(lat) > 90 || Math.abs(lon) > 180) {
         return;
     }
 
@@ -87,9 +90,10 @@ function getFeatureValue(feature, keys) {
 }
 
 function formatPopupNumber(value, decimals = 1) {
+    if (value === null || value === undefined || value === "") return "-";
     const number = Number(value);
 
-    if (Number.isNaN(number)) {
+    if (!Number.isFinite(number)) {
         return "-";
     }
 
@@ -97,8 +101,8 @@ function formatPopupNumber(value, decimals = 1) {
 }
 
 function getDamageColor(value) {
-    if (value === null || value === undefined || Number.isNaN(value)) {
-        return "#ffffff";
+    if (value === null || value === undefined || !Number.isFinite(value)) {
+        return "#9ca3af";
     }
 
     if (value < 5) {
@@ -123,7 +127,7 @@ function getDamageColor(value) {
     return "#a50026";
 }
 
-function styleScenarioFeature(feature) {
+function styleScenarioFeature(feature, layerName = "damage") {
     const damage = getFeatureValue(feature, [
         "damage_d4_d5",
         "D4_D5",
@@ -134,7 +138,8 @@ function styleScenarioFeature(feature) {
         color: "#374151",
         weight: 0.7,
         opacity: 0.8,
-        fillColor: getDamageColor(Number(damage)),
+        fillColor: layerName === "damage" ?
+            getDamageColor(damage === null ? null : Number(damage)) : "#64748b",
         fillOpacity: 0.65
     };
 }
@@ -176,11 +181,11 @@ function bindScenarioPopup(feature, layer) {
             <span>${safeValue(assetId)}</span>
         </div>
         <div class="popup-row">
-            <span class="popup-label">Buildings</span>
+            <span class="popup-label">Units</span>
             <span>${formatPopupNumber(totalBuildings, 1)}</span>
         </div>
         <div class="popup-row">
-            <span class="popup-label">D4+D5</span>
+            <span class="popup-label">Expected D4+D5</span>
             <span>${formatPopupNumber(severe, 1)}</span>
         </div>
         <div class="popup-row">
@@ -192,11 +197,9 @@ function bindScenarioPopup(feature, layer) {
     layer.bindPopup(html);
 }
 
-function pointToLayer(feature, latlng) {
+function pointToLayer(feature, latlng, layerName = "damage") {
     const damage = getFeatureValue(feature, [
         "damage_d4_d5",
-        "damage_total",
-        "damage",
         "D4_D5",
         "d4_d5"
     ]);
@@ -218,12 +221,13 @@ function pointToLayer(feature, latlng) {
         color: "#374151",
         weight: 0.7,
         opacity: 0.9,
-        fillColor: getDamageColor(Number(damage)),
+        fillColor: layerName === "damage" ?
+            getDamageColor(damage === null ? null : Number(damage)) : "#64748b",
         fillOpacity: 0.75
     });
 }
 
-function setScenarioLayer(geojson) {
+function setScenarioLayer(geojson, { layerName = "damage", fit = true } = {}) {
     clearScenarioLayer();
     clearAssetHighlight();
 
@@ -232,14 +236,14 @@ function setScenarioLayer(geojson) {
     }
 
     scenarioLayer = L.geoJSON(geojson, {
-        style: styleScenarioFeature,
-        pointToLayer: pointToLayer,
+        style: feature => styleScenarioFeature(feature, layerName),
+        pointToLayer: (feature, latlng) => pointToLayer(feature, latlng, layerName),
         onEachFeature: bindScenarioPopup
     }).addTo(map);
 
     try {
         const bounds = scenarioLayer.getBounds();
-        if (bounds.isValid()) {
+        if (fit && bounds.isValid()) {
             map.fitBounds(bounds, {
                 padding: [20, 20]
             });
@@ -249,6 +253,36 @@ function setScenarioLayer(geojson) {
     }
 
     setTimeout(refreshMapSize, 100);
+}
+
+function highlightImpactAsset(assetId) {
+    clearAssetHighlight();
+    if (!scenarioLayer || !assetId) return false;
+    let match = null;
+    scenarioLayer.eachLayer(layer => {
+        const feature = layer.feature;
+        const id = getFeatureValue(feature, ["asset_id", "id"]) ??
+            feature?.id;
+        if (id !== null && id !== undefined &&
+                String(id) === String(assetId)) match = layer;
+    });
+    if (!match) return false;
+    assetHighlightLayer = L.geoJSON(match.feature, {
+        interactive: false,
+        style: { color: "#2563eb", weight: 3, fillOpacity: 0.08 },
+        pointToLayer: (_, latlng) => L.circleMarker(latlng, {
+            radius: 11, color: "#2563eb", weight: 3, fillOpacity: 0.08,
+            interactive: false
+        })
+    }).addTo(map);
+    if (typeof match.getLatLng === "function") {
+        map.panTo(match.getLatLng());
+    } else if (typeof match.getBounds === "function") {
+        const bounds = match.getBounds();
+        if (bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30] });
+    }
+    match.openPopup();
+    return true;
 }
 
 function setLegend(items) {
@@ -276,13 +310,15 @@ function setLegend(items) {
 
 function setDefaultDamageLegend() {
     setLegend([
+        {label: "Expected D4+D5 units", color: "transparent"},
         {label: "0–5", color: "#ffffff"},
         {label: "5–20", color: "#fee8a8"},
         {label: "20–50", color: "#fdd17a"},
         {label: "50–100", color: "#fdae61"},
         {label: "100–200", color: "#f46d43"},
         {label: "200–500", color: "#d73027"},
-        {label: "500+", color: "#a50026"}
+        {label: "500+", color: "#a50026"},
+        {label: "Unavailable", color: "#9ca3af"}
     ]);
 }
 

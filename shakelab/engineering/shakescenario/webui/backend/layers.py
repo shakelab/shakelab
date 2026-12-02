@@ -281,6 +281,9 @@ def _impact_properties(
             "name",
         )
 
+    if asset.get("name") not in (None, ""):
+        properties["name"] = asset["name"]
+
     if "n_units" in asset:
         properties["n_units"] = asset["n_units"]
 

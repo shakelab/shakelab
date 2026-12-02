@@ -295,3 +295,25 @@ performance and browser behavior remain to be measured.
 Verification: static review, new Python/Node tests pending maintainer
 execution. Next: operational browser/real-model checks, job refresh
 and archive/results completion. Model administration remains deferred.
+
+
+## Completion increments 4a–4b: refresh and result selection
+
+Base: 4aca9c28. The maintainer confirmed the full local Python and Node
+regressions for 3c (exact counts not supplied). Automatic refresh uses
+a 30 s idle / 5 s active cadence with visible-tab and submission guards.
+The archive retains its last successful snapshot on refresh failure;
+selection and map viewport are not reset by unchanged polling. Explicit
+selection and layer request generations discard obsolete responses.
+Only completed runs request result artifacts; failures remain visible
+without disabling unrelated panels. Result download controls reflect
+successful reads, Report stays disabled, and top-ten asset rows focus
+matching mapped features. Missing numeric values are distinguished
+from zero; asset labels use canonical names when available.
+
+Verification: source review and new frontend regression tests, local
+suite execution and browser verification pending. Polling still reads
+the full archive; pagination, additional filters, aggregate impact
+summary and CSV remain follow-up work. Scientific algorithms and
+server protocol unchanged. Next: finish archive/results presentation
+and model provenance before administrative model import.

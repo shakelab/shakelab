@@ -47,8 +47,16 @@ status unknown; an explicit offline response from the WebUI is not
 inferred from a browser/network error. If the calculation service is
 offline, filesystem results remain available. New scenario controls
 require verified calculation availability; the server remains the
-authority for accepting operations. Checks run on initialization and
-manual Refresh, not continuously.
+authority for accepting operations. Checks run on initialization,
+manual Refresh and automatic polling. Visible tabs poll every 30 s
+when idle and every 5 s while queued/running jobs are known. Polling
+does not overlap its own refresh and pauses while the tab is hidden
+or a submission is in progress. The last successful archive remains
+visible after a failed refresh, explicitly marked as last known;
+delete controls require a verified registry. The selected run is
+preserved and updated on status changes, without refetching unchanged
+completed results on each poll. Manual Refresh retries results.
+Filters affect the archive, not the current detail selection.
 
 Optional frontend regression tests (Node.js 22 or compatible, no npm
 dependencies), from the repository root:
@@ -180,3 +188,16 @@ retains its values for correction; no new run is created. Connection
 failures or other unconfirmed outcomes still require checking the
 archive before retrying. Preflight does not guarantee complete site,
 product, IMT or fragility coverage.
+
+
+## Result selection and display
+
+Queued, running, failed and canceled jobs do not request completed
+result artifacts. Completed runs load layer inventory and asset summary
+independently; request generations prevent stale responses from replacing
+a newer run or layer. JSON and damage GeoJSON downloads are enabled
+only after successful corresponding result reads; Report remains
+disabled. The damage map uses expected D4+D5 counts and a distinct
+unavailable color; other layers are neutral, not styled as damage.
+Clicking a top-ten asset highlights its matching feature when present.
+Numeric missing values are displayed as unavailable rather than zero.

@@ -599,6 +599,7 @@ async function handleScenarioSubmit(event) {
     updateProductConfiguration();
     closeNewScenarioDialog();
     await loadRuns(runId);
+    scheduleRefresh();
 }
 
 function bindNewScenarioDialog() {

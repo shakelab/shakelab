@@ -31,7 +31,9 @@ function applyFilters(runs, filters) {
 
     return runs.filter((run) => {
         const event = run.event || {};
-        const magnitude = Number(event.magnitude);
+        const magnitude = event.magnitude === null ||
+            event.magnitude === undefined || event.magnitude === ""
+            ? NaN : Number(event.magnitude);
 
         if (filters.jobId) {
             const jobId = String(run.job_id || "").toLowerCase();

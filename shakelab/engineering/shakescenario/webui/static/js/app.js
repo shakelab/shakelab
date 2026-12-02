@@ -56,10 +56,6 @@ function updateFooter() {
  * Check Flask first; a failed web request does not prove TCP is offline.
  */
 async function loadStatus() {
-    setBackendStatus("unknown");
-    setServerStatus(null);
-    updateFooter();
-
     try {
         const status = await getStatus();
         if (status?.status !== "online") {
@@ -69,6 +65,7 @@ async function loadStatus() {
     } catch (error) {
         console.warn("Unable to verify WebUI backend:", error);
         setBackendStatus("unavailable");
+        setServerStatus(null);
         updateFooter();
         return;
     }
@@ -117,12 +114,69 @@ function getDefaultRun(runs) {
     return runs[0];
 }
 
-/**
- * Load and render archive.
- */
-async function loadRuns(preferredJobId = null) {
+let archiveGeneration = 0;
+let selectionGeneration = 0;
+let layerGeneration = 0;
+let refreshInFlight = null;
+let pollTimer = null;
+let selectedDetailLoading = false;
+
+function selectionIsCurrent(jobId, generation) {
+    return generation === selectionGeneration &&
+        AppState.selectedRunId === jobId;
+}
+
+function setMapMessage(message) {
+    const subtitle = document.getElementById("map-subtitle");
+    if (subtitle) subtitle.textContent = message;
+}
+
+function clearRunResults(message = "No impact results available.") {
+    ++layerGeneration;
+    impactResultsReady = false;
+    const feedback = document.getElementById("asset-selection-feedback");
+    if (feedback) feedback.textContent = "";
+    setAvailableLayers([]);
+    setImpactAssets([]);
+    renderLayerSelector();
+    clearScenarioLayer();
+    clearAssetHighlight();
+    setLegend([]);
+    clearImpact(message);
+    setActionButtonsEnabled(false);
+}
+
+function clearRunSelection() {
+    ++selectionGeneration;
+    selectedDetailLoading = false;
+    setSelectedRun(null);
+    clearDetails();
+    clearRunResults();
+    clearEpicenter();
+    highlightSelectedRun(null);
+    setMapMessage("No scenario selected");
+    updateFooter();
+}
+
+function runStateKey(run) {
+    return JSON.stringify([
+        run?.status, run?.status_source, run?.registered,
+        run?.has_run_directory, run?.completed_at, run?.has_error,
+        run?.error
+    ]);
+}
+
+/** Refresh archive without replacing the user's current selection. */
+async function loadRuns(preferredJobId = null, { manual = false } = {}) {
+    // Select accepted submissions immediately; a poll may supersede
+    // the archive request but must not supersede this explicit selection.
+    const preferredSelection = preferredJobId
+        ? selectRun(preferredJobId) : null;
+    const generation = ++archiveGeneration;
+    const selectionAtStart = selectionGeneration;
     try {
         const payload = await getRuns();
+        if (generation !== archiveGeneration) return;
         const runs = Array.isArray(payload) ? payload : payload?.runs;
         if (!Array.isArray(runs)) {
             throw new Error("Unexpected scenario archive response.");
@@ -132,193 +186,254 @@ async function loadRuns(preferredJobId = null) {
                 (payload.registry_available === false ? "filesystem" :
                     "unknown")
         );
+        setRuns(runs);
+        renderArchive(applyFilters(AppState.runs, AppState.filters));
+        highlightSelectedRun(AppState.selectedRunId);
         updateFooter();
 
-        setRuns(runs);
-
-        const filtered = applyFilters(AppState.runs, AppState.filters);
-        renderArchive(filtered);
-
-        const defaultRun = getDefaultRun(filtered);
-
-        if (preferredJobId) {
-            await selectRun(preferredJobId);
-        } else if (defaultRun) {
-            await selectRun(defaultRun.job_id);
+        if (preferredSelection) return;
+        const selectedId = AppState.selectedRunId;
+        if (selectedId) {
+            const current = runs.find(run => run.job_id === selectedId);
+            if (!current) {
+                if (payload.registry_available === true &&
+                        !selectedDetailLoading &&
+                        selectionAtStart === selectionGeneration) {
+                    clearRunSelection();
+                }
+                return;
+            }
+            if (!selectedDetailLoading && (manual ||
+                    runStateKey(current) !== runStateKey(AppState.selectedRun))) {
+                await selectRun(selectedId, { refresh: true });
+            }
+        } else if (selectionAtStart === selectionGeneration) {
+            const defaultRun = getDefaultRun(
+                applyFilters(AppState.runs, AppState.filters));
+            if (defaultRun) await selectRun(defaultRun.job_id);
         }
     } catch (error) {
+        if (generation !== archiveGeneration) return;
         console.error("Unable to load runs:", error);
+        // Keep the last successful snapshot; its status is now unverified.
         setArchiveStatus("unavailable");
+        renderArchive(applyFilters(AppState.runs, AppState.filters));
+        highlightSelectedRun(AppState.selectedRunId);
         updateFooter();
-        setRuns([]);
-        renderArchive([]);
-        clearDetails();
-        clearImpact();
+    } finally {
+        if (preferredSelection) await preferredSelection;
     }
 }
 
-/**
- * Load available layers for a run.
- */
-async function loadLayers(jobId) {
+async function refreshApplication({ manual = false } = {}) {
+    if (refreshInFlight) return refreshInFlight;
+    refreshInFlight = (async () => {
+        await loadStatus();
+        await loadRuns(null, { manual });
+    })();
+    try {
+        await refreshInFlight;
+    } finally {
+        refreshInFlight = null;
+    }
+}
+
+function scheduleRefresh() {
+    if (pollTimer !== null) clearTimeout(pollTimer);
+    const active = AppState.runs.some(run =>
+        ["queued", "running"].includes(run.status)) ||
+        ["queued", "running"].includes(AppState.selectedRun?.status);
+    const interval = active
+        ? (CONFIG.activeRefreshInterval || 5000)
+        : CONFIG.refreshInterval;
+    if (!Number.isFinite(interval) || interval <= 0) return;
+    pollTimer = setTimeout(async () => {
+        pollTimer = null;
+        try {
+            if (!document.hidden && !AppState.submittingScenario) {
+                await refreshApplication();
+            }
+        } finally {
+            scheduleRefresh();
+        }
+    }, interval);
+}
+
+/** Load available layers only for the current completed run. */
+async function loadLayers(jobId, generation) {
     try {
         const payload = await getRunLayers(jobId);
-        const layers = Array.isArray(payload) ? payload : payload.layers;
-
-        setAvailableLayers(layers || []);
+        if (!selectionIsCurrent(jobId, generation)) return false;
+        const layers = Array.isArray(payload) ? payload : payload?.layers;
+        if (!Array.isArray(layers)) throw new Error("Invalid layer list.");
+        setAvailableLayers(layers);
+        return true;
     } catch (error) {
+        if (!selectionIsCurrent(jobId, generation)) return false;
         console.warn("Unable to load run layers:", error);
         setAvailableLayers([]);
-        renderLayerSelector();
+        setMapMessage("Result layers unavailable: " + error.message);
+        return false;
     }
 }
 
-/**
- * Render available map layers in the layer selector.
- */
 function renderLayerSelector() {
     const selector = document.getElementById("layer-selector");
-
-    if (!selector) {
-        return;
-    }
-
+    if (!selector) return;
     const layers = AppState.availableLayers;
-
-    if (!Array.isArray(layers) || layers.length === 0) {
-        selector.innerHTML = `
-            <option value="damage">Damage</option>
-        `;
-        setSelectedLayer("damage");
+    selector.replaceChildren();
+    selector.disabled = layers.length === 0;
+    if (!layers.length) {
+        const option = document.createElement("option");
+        option.textContent = "No result layers";
+        option.value = "";
+        selector.appendChild(option);
         return;
     }
-
-    selector.innerHTML = layers.map((layer) => {
-        const name = layer.name;
-        const title = layer.title || layer.name;
-
-        return `
-            <option value="${name}">
-                ${title}
-            </option>
-        `;
-    }).join("");
-
-    const selectedExists = layers.some((layer) => {
-        return layer.name === AppState.selectedLayer;
-    });
-
-    if (!selectedExists) {
+    for (const layer of layers) {
+        const option = document.createElement("option");
+        option.value = layer.name;
+        option.textContent = layer.title || layer.name;
+        selector.appendChild(option);
+    }
+    if (!layers.some(layer => layer.name === AppState.selectedLayer)) {
         setSelectedLayer(layers[0].name);
     }
-
     selector.value = AppState.selectedLayer;
 }
 
-/**
- * Load and render selected layer.
- */
-async function loadSelectedLayer(jobId) {
+async function loadSelectedLayer(jobId, generation = selectionGeneration,
+    { fit = true } = {}) {
+    const request = ++layerGeneration;
+    const layerName = AppState.selectedLayer || CONFIG.defaultLayer;
+    const current = () => selectionIsCurrent(jobId, generation) &&
+        request === layerGeneration && AppState.selectedLayer === layerName;
+    if (!current() || !AppState.availableLayers.some(
+        layer => layer.name === layerName)) return false;
+    clearScenarioLayer();
+    clearAssetHighlight();
+    setLegend([]);
+    const feedback = document.getElementById("asset-selection-feedback");
+    if (feedback) feedback.textContent = "";
+    setActionButtonsEnabled(impactResultsReady, false);
     try {
-        const layerName = AppState.selectedLayer || CONFIG.defaultLayer;
         const layerData = await getRunLayer(jobId, layerName);
-
-        setScenarioLayer(layerData);
-        setDefaultDamageLegend();
+        if (!current()) return false;
+        if (layerData?.type !== "FeatureCollection" ||
+                !Array.isArray(layerData.features)) {
+            throw new Error("Invalid GeoJSON result layer.");
+        }
+        setScenarioLayer(layerData, { layerName, fit });
+        if (layerName === "damage" && layerData.features.length) {
+            setDefaultDamageLegend();
+        }
+        setMapMessage(layerData.features.length
+            ? `Scenario ${jobId} — ${layerName}`
+            : `Scenario ${jobId} — no mapped features`);
+        setActionButtonsEnabled(impactResultsReady, layerName === "damage");
+        return true;
     } catch (error) {
+        if (!current()) return false;
         console.warn("Unable to load selected layer:", error);
         clearScenarioLayer();
+        setMapMessage("Result layer unavailable: " + error.message);
+        return false;
     }
 }
 
-/**
- * Load and render asset-level impact summary.
- */
-async function loadImpactAssets(jobId) {
+let impactResultsReady = false;
+async function loadImpactAssets(jobId, generation) {
     try {
         const payload = await getRunImpactAssets(jobId);
-        const items = Array.isArray(payload)
-            ? payload
-            : payload.assets;
-
-        setImpactAssets(items || []);
+        if (!selectionIsCurrent(jobId, generation)) return false;
+        const items = Array.isArray(payload) ? payload : payload?.assets;
+        if (!Array.isArray(items)) throw new Error("Invalid asset list.");
+        setImpactAssets(items);
         renderImpactAssets(AppState.impactAssets);
+        impactResultsReady = true;
+        setActionButtonsEnabled(true, false);
+        return true;
     } catch (error) {
+        if (!selectionIsCurrent(jobId, generation)) return false;
         console.warn("Unable to load impact assets:", error);
         setImpactAssets([]);
-        clearImpact();
+        clearImpact("Impact results unavailable: " + error.message);
+        return false;
     }
 }
 
-/**
- * Select a scenario run.
- */
-async function selectRun(jobId) {
-    if (!jobId) {
-        return;
+/** Select a run; late responses cannot overwrite a newer selection. */
+async function selectRun(jobId, { refresh = false } = {}) {
+    if (!jobId) return;
+    const generation = ++selectionGeneration;
+    selectedDetailLoading = true;
+    const previous = AppState.selectedRun;
+    const wasCompleted = refresh && previous?.job_id === jobId &&
+        isCompletedRun(previous);
+    setSelectedRun({ job_id: jobId });
+    highlightSelectedRun(jobId);
+    if (!refresh) {
+        setSelectedLayer(CONFIG.defaultLayer || "damage");
     }
+    clearDetails("Loading scenario...");
+    clearRunResults("Loading scenario...");
+    clearEpicenter();
+    setMapMessage(`Scenario ${jobId} — loading`);
+    updateFooter();
 
     try {
         const run = await getRun(jobId);
-
+        if (!selectionIsCurrent(jobId, generation)) return;
+        if (run?.job_id !== jobId) throw new Error("Unexpected scenario ID.");
         setSelectedRun(run);
-        highlightSelectedRun(jobId);
         renderDetails(run);
         setEpicenter(run.event);
-
-        const subtitle = document.getElementById("map-subtitle");
-        if (subtitle) {
-            subtitle.textContent = `Scenario ${jobId}`;
+        setMapMessage(`Scenario ${jobId} — ${run.status || "unknown"}`);
+        if (!isCompletedRun(run)) {
+            clearRunResults(["queued", "running"].includes(run.status)
+                ? "Calculation in progress. Results will appear automatically."
+                : "No completed results available.");
+            return;
         }
-
-        await loadLayers(jobId);
+        // Result panels are independent: a missing map must not hide assets.
+        const [layersOK] = await Promise.all([
+            loadLayers(jobId, generation),
+            loadImpactAssets(jobId, generation)
+        ]);
+        if (!selectionIsCurrent(jobId, generation)) return;
         renderLayerSelector();
-        await loadSelectedLayer(jobId);
-        await loadImpactAssets(jobId);
-
-        updateFooter();
+        if (layersOK && AppState.availableLayers.length) {
+            await loadSelectedLayer(jobId, generation, { fit: !wasCompleted });
+        } else if (layersOK) {
+            setMapMessage(`Scenario ${jobId} — no result layers`);
+        }
     } catch (error) {
+        if (!selectionIsCurrent(jobId, generation)) return;
         console.error(`Unable to select run ${jobId}:`, error);
-        clearDetails();
-        clearImpact();
-        clearScenarioLayer();
+        clearDetails("Scenario details unavailable: " + error.message);
+        clearRunResults();
+        clearEpicenter();
+        setMapMessage("Scenario details unavailable");
+    } finally {
+        if (selectionIsCurrent(jobId, generation)) {
+            selectedDetailLoading = false;
+            updateFooter();
+        }
     }
 }
 
-/**
- * Apply filters and re-render archive.
- */
+/** Filters change the archive only, not the scenario being inspected. */
 function handleFilters(filters) {
     setFilters(filters);
-
-    const filtered = applyFilters(AppState.runs, AppState.filters);
-    renderArchive(filtered);
-
-    if (
-        AppState.selectedRunId &&
-        !filtered.some((run) => run.job_id === AppState.selectedRunId)
-    ) {
-        setSelectedRun(null);
-        highlightSelectedRun(null);
-        clearDetails();
-        clearImpact();
-        clearScenarioLayer();
-        updateFooter();
-    } else {
-        highlightSelectedRun(AppState.selectedRunId);
-    }
+    renderArchive(applyFilters(AppState.runs, AppState.filters));
+    highlightSelectedRun(AppState.selectedRunId);
 }
 
-/**
- * Handle layer selector changes.
- */
 async function handleLayerChange(event) {
-    const layerName = event.target.value;
-
-    setSelectedLayer(layerName);
-
-    if (AppState.selectedRunId) {
-        await loadSelectedLayer(AppState.selectedRunId);
+    setSelectedLayer(event.target.value);
+    const jobId = AppState.selectedRunId;
+    if (jobId && isCompletedRun(AppState.selectedRun || {})) {
+        await loadSelectedLayer(jobId, selectionGeneration, { fit: false });
     }
 }
 
@@ -335,18 +450,7 @@ async function handleRunDeletion(jobId) {
     try {
         await deleteRun(jobId);
 
-        if (AppState.selectedRunId === jobId) {
-            setSelectedRun(null);
-            clearDetails();
-            clearImpact();
-            clearScenarioLayer();
-
-            const subtitle = document.getElementById("map-subtitle");
-            if (subtitle) {
-                subtitle.textContent = "No scenario selected";
-            }
-        }
-
+        if (AppState.selectedRunId === jobId) clearRunSelection();
         await loadRuns();
 
     } catch (error) {
@@ -365,8 +469,7 @@ function bindAppEvents() {
         refreshButton.addEventListener("click", async () => {
             refreshButton.disabled = true;
             try {
-                await loadStatus();
-                await loadRuns();
+                await refreshApplication({ manual: true });
             } finally {
                 refreshButton.disabled = false;
             }
@@ -382,8 +485,10 @@ function bindAppEvents() {
     bindFilterEvents(handleFilters);
 
     bindImpactAssetSelection((assetId) => {
-        console.log("Impact asset selected:", assetId);
-        /* Future: highlightImpactAsset(assetId); */
+        const found = highlightImpactAsset(assetId);
+        const info = document.getElementById("asset-selection-feedback");
+        if (info) info.textContent = found
+            ? "" : "Asset not present in the selected map layer.";
     });
 
     bindMapControls();
@@ -391,6 +496,7 @@ function bindAppEvents() {
     bindArchiveSorting(() => {
         const filtered = applyFilters(AppState.runs, AppState.filters);
         renderArchive(filtered);
+        highlightSelectedRun(AppState.selectedRunId);
     });
 
     bindDownloadButtons();
@@ -402,7 +508,8 @@ function bindAppEvents() {
  */
 async function initApp() {
     initMap();
-    setDefaultDamageLegend();
+    setLegend([]);
+    renderLayerSelector();
 
     bindAppEvents();
 
@@ -410,8 +517,13 @@ async function initApp() {
     clearImpact();
     updateFooter();
 
-    await loadStatus();
-    await loadRuns();
+    await refreshApplication();
+    scheduleRefresh();
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && !AppState.submittingScenario) {
+            refreshApplication().finally(scheduleRefresh);
+        }
+    });
 }
 
 document.addEventListener("DOMContentLoaded", () => {

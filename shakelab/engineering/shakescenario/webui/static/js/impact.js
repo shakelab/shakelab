@@ -3,7 +3,7 @@
 /**
  * Clear the impact panel.
  */
-function clearImpact() {
+function clearImpact(message = "No impact results available.") {
     const panel = document.getElementById("impact-assets-summary");
 
     if (!panel) {
@@ -12,15 +12,16 @@ function clearImpact() {
 
     panel.innerHTML = `
         <div class="empty-state">
-            No impact results available.
+            ${safeValue(message)}
         </div>
     `;
 }
 
 function formatNumber(value, decimals = 1) {
+    if (value === null || value === undefined || value === "") return "-";
     const number = Number(value);
 
-    if (Number.isNaN(number)) {
+    if (!Number.isFinite(number)) {
         return "-";
     }
 
@@ -87,9 +88,9 @@ function renderImpactAssets(items) {
         ]);
 
         return `
-            <tr data-asset-id="${assetId}">
-                <td>${assetId}</td>
-                <td>${name}</td>
+            <tr data-asset-id="${safeValue(assetId)}">
+                <td>${safeValue(assetId)}</td>
+                <td>${safeValue(name)}</td>
                 <td>${formatNumber(totalBuildings, 1)}</td>
                 <td>${formatNumber(severe, 1)}</td>
                 <td>${formatNumber(pga, 3)}</td>
@@ -104,8 +105,8 @@ function renderImpactAssets(items) {
                     <tr>
                         <th>Asset ID</th>
                         <th>Name</th>
-                        <th>Buildings</th>
-                        <th>D4+D5</th>
+                        <th>Units</th>
+                        <th>Expected D4+D5</th>
                         <th>PGA (g)</th>
                     </tr>
                 </thead>

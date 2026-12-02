@@ -88,20 +88,23 @@ async function deleteRun(jobId) {
 
 async function getRunLayers(jobId) {
     return requestJson(
-        `${API_BASE}/runs/${encodeURIComponent(jobId)}/layers`
+        `${API_BASE}/runs/${encodeURIComponent(jobId)}/layers`,
+        { cache: "no-store" }
     );
 }
 
 async function getRunLayer(jobId, layerName) {
     return requestJson(
         `${API_BASE}/runs/${encodeURIComponent(jobId)}` +
-        `/layer/${encodeURIComponent(layerName)}`
+        `/layer/${encodeURIComponent(layerName)}`,
+        { cache: "no-store" }
     );
 }
 
 async function getRunImpactAssets(jobId) {
     return requestJson(
-        `${API_BASE}/runs/${encodeURIComponent(jobId)}/impact-assets`
+        `${API_BASE}/runs/${encodeURIComponent(jobId)}/impact-assets`,
+        { cache: "no-store" }
     );
 }
 

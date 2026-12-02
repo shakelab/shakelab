@@ -48,10 +48,8 @@
                     </div>
 
                     <div class="map-tools">
-                        <select id="layer-selector">
-                            <option value="damage">Damage</option>
-                            <option value="shaking">Shaking</option>
-                            <option value="exposure">Exposure</option>
+                        <select id="layer-selector" disabled>
+                            <option value="">No result layers</option>
                         </select>
                     </div>
                 </div>
@@ -86,7 +84,10 @@
 
                 <section class="impact-panel panel">
                     <div class="panel-header">
-                        <h2>Top 10 Impacted Assets</h2>
+                        <div>
+                            <h2>Top 10 Impacted Assets</h2>
+                            <p id="asset-selection-feedback" role="status"></p>
+                        </div>
                     </div>
 
                     <div id="impact-assets-summary">
@@ -126,8 +127,11 @@
                     <select id="filter-status">
                         <option value="">Any</option>
                         <option value="completed">Completed</option>
+                        <option value="queued">Queued</option>
                         <option value="running">Running</option>
                         <option value="failed">Failed</option>
+                        <option value="canceled">Canceled</option>
+                        <option value="unknown">Unknown</option>
                     </select>
                 </label>
 
