@@ -2,7 +2,7 @@
 
 [ShakeLab documentation](README.md) › Status
 
-Updated: 2026-12-01. This records the integration candidate and
+Updated: 2026-12-02. This records reviewed integration candidates and
 historical validation evidence, not a new scientific validation.
 
 ## Inspected baseline
@@ -40,10 +40,11 @@ were not inspected for this integration.
 
 ## Active work
 
-- [ShakeScenario](engineering/shakescenario/STATUS.md): immediate next
-  development priority, on a separate feature branch. Complete WebUI,
-  operational verification and deployment tooling without requiring
-  architectural migration.
+- [ShakeScenario](engineering/shakescenario/STATUS.md): application
+  completion candidate reviewed for develop integration on 2026-12-02
+  (locally validated code 9e22a75e; maintainer reports ALL CHECKS PASSED).
+  Browser, real-model and Linux deployment verification remain pending.
+  Master is not promoted; the separate signals branch is retained.
 - [Location](location/STATUS.md): recover and review the separate
   branch against current scientific and API contracts.
 - Documentation infrastructure: the reconciled integration f09a1bfb
@@ -54,9 +55,6 @@ were not inspected for this integration.
 - [Signals](signals/STATUS.md): API consolidation on
   feature/signals-review, synchronized with the reviewed integration
   (55028000); next, group 3 (metadata and response).
-- ShakeScenario: feature/shakescenario-completion was at 3fff20e8;
-  synchronize it with the reviewed develop baseline while preserving
-  its own application checkpoint.
 - [Architecture audit](ARCHITECTURE_AUDIT.md): static scan and targeted
   source review complete for the inspected baseline. Remaining runtime,
   API, resource and packaging checks are open.
