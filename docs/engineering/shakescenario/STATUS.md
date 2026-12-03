@@ -190,3 +190,15 @@ Canonical damage coexists with supplementary archived layers.
 No continuous ground-motion grid, interpolation or terrain intersection
 is introduced. Regression evidence and browser acceptance remain
 pending. Next bounded increment: live monitoring and notifications.
+
+
+## Live monitoring — 2026-12-03
+
+Increments 4–5 local fail-fast checks reported ALL CHECKS PASSED after
+a README whitespace-only correction (2d9ad338). Visual acceptance
+remains pending. Increment 6 adds registered-job notifications with
+verified snapshot baseline, reconnect deduplication, opt-in follow of
+new jobs, editing guards and explicit navigation, and a CI whitespace
+gate. Browser and actual external-client submission acceptance remain
+open. No scientific calculation or result schema changes in this step.
+Next: standalone ground-motion field API (increment 7).

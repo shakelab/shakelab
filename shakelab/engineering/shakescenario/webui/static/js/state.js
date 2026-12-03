@@ -26,6 +26,8 @@ const AppState = {
     serverStatus: null,
     archiveStatus: "unknown",
     submittingScenario: false,
+    followLatest: false,
+    detailRefreshError: "",
     impactAssets: [],
     impactSummary: null,
     damageScale: null,

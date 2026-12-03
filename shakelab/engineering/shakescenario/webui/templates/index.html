@@ -27,6 +27,23 @@
         <nav class="app-nav" aria-label="Application actions">
             <span id="header-server-status" class="service-indicator"
                   data-status="unknown" role="status">Server: unknown</span>
+            <div class="monitor-controls">
+                <label class="monitor-follow">
+                    <input id="follow-latest" type="checkbox">
+                    Follow new jobs
+                </label>
+                <span id="monitor-status">Monitoring unverified</span>
+                <details class="monitor-menu">
+                    <summary id="monitor-count" aria-live="polite">Job updates</summary>
+                    <div class="monitor-dropdown">
+                        <p>Scenario updates, not earthquake alerts.</p>
+                        <div id="monitor-notices">No unread job updates.</div>
+                        <button id="monitor-clear" type="button" disabled>
+                            Dismiss all
+                        </button>
+                    </div>
+                </details>
+            </div>
             <button id="btn-refresh" class="nav-button">
                 Refresh
             </button>
@@ -611,6 +628,7 @@
     <script src="/static/js/scenario.js"></script>
     <script src="/static/js/models.js"></script>
     
+    <script src="/static/js/monitor.js"></script>
     <script src="/static/js/app.js"></script>
 </body>
 </html>

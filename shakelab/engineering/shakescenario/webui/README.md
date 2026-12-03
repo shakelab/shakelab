@@ -335,3 +335,28 @@ are selectable, with unavailable values distinct from zero. The legend
 uses a relative linear scale for the selected run and quantity; it is
 not an intensity or hazard classification. The Asset tab exposes all
 available IMTs with native units, sigma and provider provenance.
+
+
+## Live monitoring (increment 6)
+
+The header exposes a session-local list of unread registered-job updates.
+The first verified registry snapshot establishes the baseline without
+notifying historical jobs. New job identities and status changes are
+reported once per observed transition; multiple jobs for the same event
+remain distinct. An unverified registry never advances the monitor.
+Reconnection compares against the last verified snapshot. No claim is
+made that an observed job is an automatic submission or a new earthquake.
+
+Manual selection is the default. Follow new jobs is explicitly opt-in
+and follows future registered arrivals in creation-time order (job ID
+fallback), not earthquake origin time. It is deferred while editing,
+submitting, or using the model manager. Manual selection and accepted
+local submission disable follow mode. Open and Dismiss all act on the
+session-local notification list independently of archive filters.
+A failed detail or completed-product refresh retains the last available
+views and reports the failure. No sound, OS alerts, or persistent notification
+storage is introduced. Existing adaptive 5/30 s polling remains.
+
+The CI whitespace gate checks changed lines before the Python/Node jobs.
+Pushes to the ShakeScenario completion branch also check the cumulative
+diff against develop.

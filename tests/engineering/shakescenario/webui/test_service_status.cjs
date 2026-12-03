@@ -67,7 +67,7 @@ function makeContext(responses) {
         configureDamageControls: () => {},
         damageMetricLabel: () => "Damage"
     });
-    for (const name of ["api.js", "state.js", "app.js", "scenario.js"]) {
+    for (const name of ["api.js", "state.js", "monitor.js", "app.js", "scenario.js"]) {
         vm.runInContext(fs.readFileSync(path.join(scripts, name), "utf8"),
             context, { filename: name });
     }
@@ -518,4 +518,142 @@ test("stale damage export check cannot enable another run", async () => {
     ctx.run('resolveDamage({type:"FeatureCollection",features:[]})');
     await old;
     assert.equal(ctx.run("damageExportReady"), false);
+});
+
+
+test("monitor establishes a baseline and distinguishes jobs of one event", async () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        setArchiveStatus("registry");
+        const first = {job_id:"job_000001",registered:true,status_source:"server",
+            status:"completed",event:{event_id:"same"}};
+        const second = {...first,job_id:"job_000002",status:"queued"};
+        const third = {...first,job_id:"job_000003",status:"running"};
+        observeRegisteredJobs([first],true);
+    `);
+    assert.equal(ctx.run("MonitorState.notices.size"), 0);
+    ctx.run("observeRegisteredJobs([first,second,third],true)");
+    assert.equal(ctx.run("MonitorState.notices.size"), 2);
+    ctx.run("observeRegisteredJobs([first,second,third],true)");
+    assert.equal(ctx.run("MonitorState.notices.size"), 2);
+    ctx.run('acknowledgeJob(second.job_id); observeRegisteredJobs([first,second,third],true)');
+    assert.equal(ctx.run("MonitorState.notices.size"), 1);
+    ctx.run('observeRegisteredJobs([first,{...second,status:"completed"},third],true)');
+    assert.equal(ctx.run('MonitorState.notices.get(second.job_id).kind'), "transition");
+});
+
+test("monitor ignores unverified snapshots and detects changes after reconnect", () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        const a={job_id:"job_000001",registered:true,status_source:"server",status:"running"};
+        const b={...a,status:"completed"};
+        observeRegisteredJobs([a],true);
+        observeRegisteredJobs([{...b,registered:null,status_source:"manifest"}],false);
+    `);
+    assert.equal(ctx.run("MonitorState.notices.size"), 0);
+    ctx.run("observeRegisteredJobs([b],true)");
+    assert.equal(ctx.run("MonitorState.notices.size"), 1);
+    ctx.run("acknowledgeJob(b.job_id);observeRegisteredJobs([],true);observeRegisteredJobs([b],true)");
+    assert.equal(ctx.run("MonitorState.notices.size"), 0);
+});
+
+test("follow is opt-in and defers while operator is editing", () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        setArchiveStatus("registry");
+        const a={job_id:"job_000001",registered:true,status_source:"server",status:"running"};
+        const b={...a,job_id:"job_000002",created_at:"2026-12-03T10:00:00Z"};
+        const c={...a,job_id:"job_000003",created_at:"2026-12-03T09:00:00Z"};
+        observeRegisteredJobs([a],true);
+        setFollowLatest(true);
+        document.activeElement={tagName:"INPUT"};
+        observeRegisteredJobs([c,b,a],true);
+    `);
+    assert.equal(ctx.run("takeFollowCandidate([a,b,c])"), null);
+    ctx.run("document.activeElement=null");
+    assert.equal(ctx.run("takeFollowCandidate([a,b,c]).job_id"), "job_000002");
+    assert.equal(ctx.run("takeFollowCandidate([a,b,c])"), null);
+    ctx.run('setFollowLatest(false);observeRegisteredJobs([{...a,job_id:"job_000004"}],true)');
+    assert.equal(ctx.run("MonitorState.pending"), null);
+});
+
+test("local acceptance suppresses new-job notice but not completion", () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        const a={job_id:"job_000001",registered:true,status_source:"server",status:"queued"};
+        observeRegisteredJobs([],true);
+        rememberAcceptedJob(a.job_id);
+        observeRegisteredJobs([a],true);
+    `);
+    assert.equal(ctx.run("MonitorState.notices.size"), 0);
+    ctx.run('observeRegisteredJobs([{...a,status:"completed"}],true)');
+    assert.equal(ctx.run("MonitorState.notices.size"), 1);
+});
+
+test("automatic archive refresh does not select while modal is open", async () => {
+    const ctx = makeContext({
+        "/api/v1/runs": archive(summary(runA,"running"))
+    });
+    ctx.run(`
+        CONFIG.autoSelectLatest=true;
+        const originalLookup=document.getElementById;
+        document.getElementById=id=>id==="new-scenario-modal" ?
+            {classList:{contains:()=>false}} : originalLookup(id);
+    `);
+    await ctx.run("loadRuns()");
+    assert.equal(ctx.run("AppState.selectedRunId"), null);
+    assert.equal(ctx.requests.length, 1);
+});
+
+test("same-run refresh failure preserves previous completed result", async () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        setSelectedRun({job_id:"job_000001",status:"completed"});
+        setImpactAssets([{id:"A"}]);
+        getRun=async()=>{throw new Error("network")};
+    `);
+    await ctx.run('selectRun("job_000001",{refresh:true})');
+    assert.equal(ctx.run("AppState.selectedRun.status"), "completed");
+    assert.equal(ctx.run("AppState.impactAssets.length"), 1);
+    assert.match(ctx.run("AppState.detailRefreshError"), /Refresh failed/);
+});
+
+
+test("follow selection is independent of archive filters", async () => {
+    const first = summary(runA, "running");
+    const next = summary(runB, "queued");
+    const responses = {"/api/v1/runs": archive(first)};
+    const ctx = makeContext(responses);
+    ctx.run(`
+        setSelectedRun(${JSON.stringify(first)});
+        let selections = [];
+        selectRun = async id => {selections.push(id);setSelectedRun({job_id:id,status:"queued"});};
+        applyFilters = runs => runs.filter(run => run.job_id === "${runA}");
+    `);
+    await ctx.run("loadRuns()");
+    ctx.run("setFollowLatest(true)");
+    responses["/api/v1/runs"] = archive(first, next);
+    await ctx.run("loadRuns()");
+    assert.equal(ctx.run("selections.join(',')"), runB);
+    assert.equal(ctx.run("MonitorState.notices.size"), 0);
+});
+
+test("completed refresh retains previously available products on errors", async () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        const run={job_id:"job_000001",status:"completed",status_source:"server"};
+        setSelectedRun(run);
+        setImpactAssets([{id:"A"}]);
+        AppState.impactSummary={asset_count:1};
+        setAvailableLayers([{name:"damage"}]);
+        getRun=async()=>run;
+        getRunLayers=async()=>{throw new Error("network")};
+        getRunImpactAssets=async()=>{throw new Error("network")};
+        getRunImpactSummary=async()=>{throw new Error("network")};
+    `);
+    await ctx.run('selectRun("job_000001",{refresh:true})');
+    assert.equal(ctx.run("AppState.impactAssets.length"), 1);
+    assert.equal(ctx.run("AppState.impactSummary.asset_count"), 1);
+    assert.equal(ctx.run("AppState.availableLayers.length"), 1);
+    assert.match(ctx.run("AppState.detailRefreshError"), /could not be refreshed/);
 });

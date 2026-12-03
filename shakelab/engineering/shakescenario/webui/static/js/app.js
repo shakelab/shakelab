@@ -39,9 +39,10 @@ function updateFooter() {
         event?.depth_km == null ? null : event.depth_km + " km depth",
         event?.origin_time, run?.model_id, run?.status
     ].filter(value => value != null && value !== "").join(" · ");
-    if (error) error.textContent = run?.status === "failed"
-        ? (run.error?.message || "Calculation failed. See Source details.")
-        : "";
+    if (error) error.textContent = AppState.detailRefreshError ||
+        (run?.status === "failed"
+            ? (run.error?.message || "Calculation failed. See Source details.")
+            : "");
 
     if (archiveStatus) {
         const label = {
@@ -145,6 +146,7 @@ let layerGeneration = 0;
 let refreshInFlight = null;
 let pollTimer = null;
 let selectedDetailLoading = false;
+let initialArchiveLoaded = false;
 
 function selectionIsCurrent(jobId, generation) {
     return generation === selectionGeneration &&
@@ -181,20 +183,13 @@ function clearRunSelection() {
     ++selectionGeneration;
     selectedDetailLoading = false;
     setSelectedRun(null);
+    AppState.detailRefreshError = "";
     clearDetails();
     clearRunResults();
     clearEpicenter();
     highlightSelectedRun(null);
     setMapMessage("No scenario selected");
     updateFooter();
-}
-
-function runStateKey(run) {
-    return JSON.stringify([
-        run?.status, run?.status_source, run?.registered,
-        run?.has_run_directory, run?.completed_at, run?.has_error,
-        run?.error
-    ]);
 }
 
 /** Refresh archive without replacing the user's current selection. */
@@ -218,13 +213,23 @@ async function loadRuns(preferredJobId = null, { manual = false } = {}) {
                     "unknown")
         );
         setRuns(runs);
+        const initial = !initialArchiveLoaded;
+        initialArchiveLoaded = true;
+        observeRegisteredJobs(runs, payload.registry_available === true);
         updateModelFilter(runs);
         renderArchive(applyFilters(AppState.runs, AppState.filters),
             preferredJobId === AppState.selectedRunId ? preferredJobId : null);
         highlightSelectedRun(AppState.selectedRunId);
         updateFooter();
 
-        if (preferredSelection) return;
+        if (preferredSelection || selectionAtStart !== selectionGeneration ||
+                selectedDetailLoading || operatorBusy()) return;
+        const follow = takeFollowCandidate(runs);
+        if (follow && follow.job_id !== AppState.selectedRunId) {
+            acknowledgeJob(follow.job_id);
+            await selectRun(follow.job_id);
+            return;
+        }
         const selectedId = AppState.selectedRunId;
         if (selectedId) {
             const current = runs.find(run => run.job_id === selectedId);
@@ -236,11 +241,14 @@ async function loadRuns(preferredJobId = null, { manual = false } = {}) {
                 }
                 return;
             }
-            if (!selectedDetailLoading && (manual ||
-                    runStateKey(current) !== runStateKey(AppState.selectedRun))) {
+            // A filesystem fallback must not replace verified results
+            // merely because status provenance changed.
+            if (manual || (payload.registry_available === true &&
+                    (current.status !== AppState.selectedRun?.status ||
+                    AppState.detailRefreshError))) {
                 await selectRun(selectedId, { refresh: true });
             }
-        } else if (selectionAtStart === selectionGeneration) {
+        } else if (initial && selectionAtStart === selectionGeneration) {
             const defaultRun = getDefaultRun(
                 applyFilters(AppState.runs, AppState.filters));
             if (defaultRun) {
@@ -254,6 +262,7 @@ async function loadRuns(preferredJobId = null, { manual = false } = {}) {
         console.error("Unable to load runs:", error);
         // Keep the last successful snapshot; its status is now unverified.
         setArchiveStatus("unavailable");
+        renderMonitor();
         renderArchive(applyFilters(AppState.runs, AppState.filters));
         highlightSelectedRun(AppState.selectedRunId);
         updateFooter();
@@ -297,7 +306,7 @@ function scheduleRefresh() {
 }
 
 /** Load available layers only for the current completed run. */
-async function loadLayers(jobId, generation) {
+async function loadLayers(jobId, generation, {preserve = false} = {}) {
     try {
         const payload = await getRunLayers(jobId);
         if (!selectionIsCurrent(jobId, generation)) return false;
@@ -308,7 +317,7 @@ async function loadLayers(jobId, generation) {
     } catch (error) {
         if (!selectionIsCurrent(jobId, generation)) return false;
         console.warn("Unable to load run layers:", error);
-        setAvailableLayers([]);
+        if (!preserve) setAvailableLayers([]);
         setMapMessage("Result layers unavailable: " + error.message);
         return false;
     }
@@ -360,15 +369,17 @@ async function loadDamageLayer(jobId, generation = selectionGeneration,
 
 // Supplementary archived overlays never replace the source, damage,
 // exposure or ground-motion groups. Late responses cannot re-enable them.
-async function loadAdditionalLayer(jobId, generation = selectionGeneration) {
+async function loadAdditionalLayer(jobId, generation = selectionGeneration,
+    {preserve = false} = {}) {
     const request = ++layerGeneration;
     const name = AppState.selectedLayer;
     const current = () => selectionIsCurrent(jobId, generation) &&
         request === layerGeneration && AppState.selectedLayer === name;
     if (!current()) return false;
-    clearAdditionalLayer();
+    if (!preserve) clearAdditionalLayer();
     if (name === "damage" || !AppState.availableLayers.some(
             layer => layer.name === name)) {
+        clearAdditionalLayer();
         updateMapLegend();
         return false;
     }
@@ -426,7 +437,7 @@ function getVerifiedDamageLayer(jobId, generation) {
     return damageLayerPromise;
 }
 
-async function loadImpactAssets(jobId, generation) {
+async function loadImpactAssets(jobId, generation, {preserve = false} = {}) {
     try {
         const payload = await getRunImpactAssets(jobId);
         if (!selectionIsCurrent(jobId, generation)) return false;
@@ -443,24 +454,30 @@ async function loadImpactAssets(jobId, generation) {
     } catch (error) {
         if (!selectionIsCurrent(jobId, generation)) return false;
         console.warn("Unable to load impact assets:", error);
-        setImpactAssets([]);
-        clearImpact("Impact results unavailable: " + error.message);
-        updateGroundMotionLayers();
+        if (!preserve) {
+            setImpactAssets([]);
+            clearImpact("Impact results unavailable: " + error.message);
+            updateGroundMotionLayers();
+        }
         return false;
     }
 }
 
-async function loadImpactSummary(jobId, generation) {
+async function loadImpactSummary(jobId, generation, {preserve = false} = {}) {
     try {
         const summary = await getRunImpactSummary(jobId);
         if (!selectionIsCurrent(jobId, generation)) return;
         AppState.impactSummary = summary;
         renderImpactSummary(summary);
+        return true;
     } catch (error) {
         if (!selectionIsCurrent(jobId, generation)) return;
-        clearImpactSummary(error.httpStatus === 404
-            ? "Aggregate summary not available for this run."
-            : "Aggregate summary unavailable: " + error.message);
+        if (!preserve || !AppState.impactSummary) {
+            clearImpactSummary(error.httpStatus === 404
+                ? "Aggregate summary not available for this run."
+                : "Aggregate summary unavailable: " + error.message);
+        }
+        return false;
     }
 }
 
@@ -475,7 +492,8 @@ async function selectRun(jobId, { refresh = false } = {}) {
     const previousAsset = refresh && previous?.job_id === jobId
         ? AppState.selectedAssetId : null;
     const previousLayer = AppState.selectedLayer;
-    setSelectedRun({ job_id: jobId });
+    AppState.detailRefreshError = "";
+    if (!refresh) setSelectedRun({ job_id: jobId });
     highlightSelectedRun(jobId);
     if (!refresh) {
         setSelectedLayer(CONFIG.defaultLayer || "damage");
@@ -484,17 +502,36 @@ async function selectRun(jobId, { refresh = false } = {}) {
         AppState.damageView.metric = "fraction";
         AppState.damageView.level = "";
     }
-    clearDetails("Loading scenario...");
-    clearRunResults("Loading scenario...");
-    if (refresh) setSelectedLayer(previousLayer);
-    clearEpicenter();
-    setMapMessage(`Scenario ${jobId} — loading`);
+    // During same-run refresh leave the last verified display intact
+    // until the new detail request has succeeded.
+    if (!refresh) {
+        clearDetails("Loading scenario...");
+        clearRunResults("Loading scenario...");
+        clearEpicenter();
+        setMapMessage(`Scenario ${jobId} — loading`);
+    }
     updateFooter();
 
     try {
         const run = await getRun(jobId);
         if (!selectionIsCurrent(jobId, generation)) return;
         if (run?.job_id !== jobId) throw new Error("Unexpected scenario ID.");
+        // A nonterminal/unknown filesystem snapshot must not erase a
+        // previously completed view during a transient service failure.
+        if (refresh && wasCompleted && !isCompletedRun(run) &&
+                run.status_source !== "server") {
+            AppState.detailRefreshError = "Scenario status unverified; showing last known results.";
+            return;
+        }
+        const preserve = wasCompleted && isCompletedRun(run);
+        if (refresh && !preserve) {
+            clearRunResults("Loading scenario...");
+            setSelectedLayer(previousLayer);
+        } else if (preserve) {
+            // Completed runs are immutable. Re-read products on explicit
+            // refresh, but retain previous successful views on failure.
+            damageLayerPromise = null;
+        }
         setSelectedRun(run);
         renderDetails(run);
         setEpicenter(run.event, run.resolved_sources);
@@ -506,20 +543,29 @@ async function selectRun(jobId, { refresh = false } = {}) {
             return;
         }
         // Result panels are independent: a missing map must not hide assets.
-        const [layersOK] = await Promise.all([
-            loadLayers(jobId, generation),
-            loadImpactAssets(jobId, generation),
-            loadImpactSummary(jobId, generation)
+        const [layersOK, assetsOK, summaryOK] = await Promise.all([
+            loadLayers(jobId, generation, {preserve}),
+            loadImpactAssets(jobId, generation, {preserve}),
+            loadImpactSummary(jobId, generation, {preserve})
         ]);
         if (!selectionIsCurrent(jobId, generation)) return;
-        renderLayerSelector();
+        let productsOK = layersOK && assetsOK && summaryOK;
+        if (layersOK) renderLayerSelector();
         if (layersOK && AppState.availableLayers.length) {
-            await Promise.all([
-                loadDamageLayer(jobId, generation, {fit: !wasCompleted}),
-                loadAdditionalLayer(jobId, generation)
+            const [damageOK, additionalOK] = await Promise.all([
+                loadDamageLayer(jobId, generation, {fit: !refresh}),
+                loadAdditionalLayer(jobId, generation, {preserve})
             ]);
+            if (!selectionIsCurrent(jobId, generation)) return;
+            productsOK &&= damageOK || !AppState.availableLayers.some(
+                layer => layer.name === "damage");
+            productsOK &&= additionalOK || AppState.selectedLayer === "damage";
         } else if (layersOK) {
             setMapMessage(`Scenario ${jobId} — no archived geometry layers`);
+        }
+        if (preserve && !productsOK) {
+            AppState.detailRefreshError =
+                "Some results could not be refreshed; available views retained.";
         }
         if (previousAsset != null && selectionIsCurrent(jobId, generation) &&
                 AppState.impactAssets.some(asset => asset.id === previousAsset)) {
@@ -529,6 +575,11 @@ async function selectRun(jobId, { refresh = false } = {}) {
     } catch (error) {
         if (!selectionIsCurrent(jobId, generation)) return;
         console.error(`Unable to select run ${jobId}:`, error);
+        if (refresh) {
+            AppState.detailRefreshError =
+                "Refresh failed; showing last available scenario: " + error.message;
+            return;
+        }
         clearDetails("Scenario details unavailable: " + error.message);
         clearRunResults();
         clearEpicenter();
@@ -600,7 +651,12 @@ function bindAppEvents() {
         layerSelector.addEventListener("change", handleLayerChange);
     }
 
-    bindRunSelection(selectRun);
+    bindRunSelection(jobId => {
+        setFollowLatest(false);
+        acknowledgeJob(jobId);
+        return selectRun(jobId);
+    });
+    bindMonitorControls();
     bindRunDeletion(handleRunDeletion);
     bindFilterEvents(handleFilters);
 

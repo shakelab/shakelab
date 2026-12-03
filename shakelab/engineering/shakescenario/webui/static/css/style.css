@@ -1348,3 +1348,69 @@ button.primary:disabled, .nav-button.primary:disabled {
 #map { border-radius: 0 0 var(--radius-panel) var(--radius-panel); }
 .legend-heading { margin: 8px 0 6px; font-size: 11px; font-weight: 650; }
 .legend-heading:first-child { margin-top: 0; }
+
+
+/* Session-local monitoring: nonmodal, no layout shifts on new jobs. */
+.monitor-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: 12px;
+}
+.monitor-follow {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+.monitor-follow input { min-height: 0; }
+#monitor-status { color: #e0e8ef; font-size: 11px; }
+.monitor-menu { position: relative; }
+.monitor-menu summary {
+    cursor: pointer;
+    padding: 6px 9px;
+    border: 1px solid #aebdca;
+    border-radius: 5px;
+    white-space: nowrap;
+}
+.monitor-dropdown {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 620;
+    width: min(360px, 85vw);
+    padding: 10px;
+    color: var(--color-text);
+    background: var(--color-panel);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    box-shadow: 0 4px 16px #0f172a26;
+}
+.monitor-dropdown p { margin: 0 0 8px; color: var(--color-muted); }
+#monitor-notices { max-height: min(45vh, 360px); overflow: auto; }
+.monitor-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--color-border);
+    overflow-wrap: anywhere;
+}
+#monitor-clear { margin-top: 8px; }
+.app-header .monitor-dropdown button:focus-visible { outline-color: #286d94; }
+@media (max-width: 760px) {
+    .monitor-dropdown { right: auto; left: 0; }
+}
+
+/* Allow the additional monitoring controls to wrap without clipping. */
+.app-header {
+    height: auto;
+    min-height: var(--header-height);
+    padding-block: 6px;
+    flex-wrap: wrap;
+}
+.app-title { min-width: 0; }
+.app-nav { min-width: 0; }

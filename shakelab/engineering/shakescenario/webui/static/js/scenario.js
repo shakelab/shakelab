@@ -591,6 +591,8 @@ async function handleScenarioSubmit(event) {
         updateFooter();
     }
 
+    rememberAcceptedJob(runId);
+    setFollowLatest(false);
     setSubmissionFeedback(`Scenario accepted: ${runId}`);
     const form = document.getElementById("new-scenario-form");
     if (form) {
