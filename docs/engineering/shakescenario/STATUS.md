@@ -138,3 +138,24 @@ cartographic metrics follow in increments 2–5.
 Added targeted Node regression cases for workspace and download state.
 Local full regression, CI results and visual browser acceptance are
 pending for this increment. No release or integration into master.
+
+
+## Impact API consolidation — 2026-12-03
+
+Increment 1 local fail-fast suite reported ALL CHECKS PASSED by the
+maintainer; screenshot confirms the desktop workspace and persistent
+exports. Compact archive navigation remains a usability follow-up for
+the later layout refinement.
+
+Increment 2 canonicalizes the in-memory state distribution, exposes
+exceedance as a derived view, preserves explicit aggregated/critical
+metadata, and records evaluated counts and coverage. Count-weighted
+fractions differ from uniform typology mixtures. Unnormalized probability
+mixtures are rejected. A scenario requires a single compatible declared
+ordered damage scale; no implicit remapping. Mixed inventory totals are
+record sums, not verified counts of distinct physical buildings. Group
+summaries preserve that distinction. Artifact schema is 1.1.0; the
+selected probability view and existing main result keys are retained
+for the current frontend, not as historical-run compatibility adapters.
+Step 3 must consume the new metadata and remove hard-coded D4+D5.
+New regression evidence and real-model checks remain pending.

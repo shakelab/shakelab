@@ -47,7 +47,7 @@ Conventions
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isfinite
+from math import isfinite, isclose
 from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple
 import json, os
 
@@ -71,6 +71,7 @@ __all__ = [
     "ImpactResult",
     "compute_impact_scenario",
     "damage_probabilities",
+    "state_to_exceedance",
     "save_impact_result",
     "save_impact_summary",
     "build_impact_summary",
@@ -97,10 +98,9 @@ class ImpactConfig:
         - "count": weights proportional to typology.count (default)
         - "uniform": each typology contributes equally.
     normalize_asset_probabilities
-        If True, the asset-level probability output is normalized so
-        that probabilities form a convex mixture across typologies.
-        If False, typology mixtures are summed without normalization.
-        (Expected counts are always computed using typology.count.)
+        Must be True: an asset probability must be a normalized mixture.
+        Unnormalized sums are not probabilities. Expected counts always
+        use typology.count, independently of probability weighting.
     missing_taxonomy
         Behavior when a typology.taxonomy is not found in the
         TaxonomyTree ("raise" or "skip").
@@ -171,8 +171,23 @@ class TypologyImpactResult:
 
     taxonomy: str
     count: float
-    probabilities: Dict[str, float]
+    state_probabilities: Dict[str, float]
     expected_counts: Dict[str, float]
+    probability_output: DamageOutput = "state"
+
+    @property
+    def probabilities(self) -> Dict[str, float]:
+        """Configured view of the canonical state distribution."""
+        if self.probability_output == "state":
+            return dict(self.state_probabilities)
+        return self.exceedance_probabilities
+
+    @property
+    def exceedance_probabilities(self) -> Dict[str, float]:
+        """Probability of reaching or exceeding each damage level."""
+        return state_to_exceedance(
+            self.state_probabilities, tuple(self.state_probabilities),
+        )
 
 
 @dataclass
@@ -187,11 +202,19 @@ class AssetImpactResult:
     reference_location
         Reference location dict with keys: longitude, latitude, elevation.
     n_units
-        Total number of units for the asset (sum of typology counts).
+        Total inventory units, including any unevaluated typologies.
+    evaluated_units
+        Units contributing to the damage calculation.
+    aggregated
+        Explicit exposure classification, not inferred from geometry.
+    critical
+        Optional critical-asset flag from exposure.
     ground_motion_by_imt
         Ground motion values used within this asset, keyed by IMT.
-    probabilities
-        Asset-level damage probabilities mixed over typologies.
+    state_probabilities
+        Canonical normalized mixture over evaluated typologies.
+        Empty if none were evaluated. Uniform weighting is not the same
+        as the expected fraction of inventory units.
     expected_counts
         Asset-level expected counts per state, summed over typologies.
     typologies
@@ -201,10 +224,45 @@ class AssetImpactResult:
     name: Optional[str]
     reference_location: Dict[str, float]
     n_units: float
+    evaluated_units: float
+    aggregated: bool
+    critical: Optional[bool]
     ground_motion_by_imt: Dict[str, GroundMotionValue]
-    probabilities: Dict[str, float]
+    state_probabilities: Dict[str, float]
     expected_counts: Dict[str, float]
+    probability_output: DamageOutput = "state"
     typologies: Optional[List[TypologyImpactResult]] = None
+
+    @property
+    def probabilities(self) -> Dict[str, float]:
+        """Configured view of the canonical state distribution."""
+        if self.probability_output == "state":
+            return dict(self.state_probabilities)
+        return self.exceedance_probabilities
+
+    @property
+    def exceedance_probabilities(self) -> Dict[str, float]:
+        """Exceedance view; empty when no typology was evaluated."""
+        if not self.state_probabilities:
+            return {}
+        return state_to_exceedance(
+            self.state_probabilities, tuple(self.state_probabilities),
+        )
+
+    @property
+    def coverage_fraction(self) -> float:
+        """Fraction of inventory units evaluated, not a probability."""
+        return self.evaluated_units / self.n_units
+
+    @property
+    def expected_fractions(self) -> Dict[str, float]:
+        """Expected state fractions among evaluated inventory units."""
+        if not self.evaluated_units:
+            return {}
+        return {
+            key: value / self.evaluated_units
+            for key, value in self.expected_counts.items()
+        }
 
 
 @dataclass
@@ -219,6 +277,10 @@ class ImpactResult:
     """
 
     assets: Dict[str, AssetImpactResult]
+    damage_scale_id: str
+    damage_levels: Tuple[str, ...]
+    probability_output: DamageOutput
+    typology_weighting: TypologyWeighting
 
 # ---------------------------------------------------------------------------
 # Impact evaluation
@@ -256,13 +318,28 @@ def compute_impact_scenario(
 
     Notes
     -----
-    - Probability output is a *mixture* over typologies, optionally normalized.
+    - Probability output is a normalized mixture over evaluated typologies.
     - Expected counts are computed as sum(count_typ * P_state_typ), and are
       always returned in "state" convention (D0..Dn).
     """
     cfg = config or ImpactConfig()
+    if cfg.output not in ("state", "exceed"):
+        raise ValueError("Invalid impact probability output.")
+    if cfg.typology_weighting not in ("count", "uniform"):
+        raise ValueError("Invalid impact typology weighting.")
+    if not cfg.normalize_asset_probabilities:
+        raise ValueError("Asset probabilities must be normalized.")
+    if cfg.missing_taxonomy not in ("raise", "skip"):
+        raise ValueError("Invalid missing taxonomy policy.")
+    if cfg.uncertainty_mode not in ("lognormal", "median_only"):
+        raise ValueError("Invalid impact uncertainty mode.")
+    if (not isinstance(cfg.no_damage_key, str)
+            or not cfg.no_damage_key.strip()
+            or cfg.no_damage_key != cfg.no_damage_key.strip()):
+        raise ValueError("Invalid no-damage state key.")
 
     assets_out: Dict[str, AssetImpactResult] = {}
+    scenario_scale = None
 
     for asset in exposure_model.assets:
         asset_id = str(asset.id)
@@ -278,7 +355,11 @@ def compute_impact_scenario(
         # Ground-motion provider resolution is asset-specific in schema v1.
         gm_resolution = ground_motion.resolve(asset_id)
 
-        is_aggregated = bool(getattr(asset, "aggregated", False))
+        is_aggregated = asset.aggregated
+        if not isinstance(is_aggregated, bool):
+            raise ValueError(f"Asset {asset_id!r}: invalid aggregated flag.")
+        if not asset.typologies:
+            raise ValueError(f"Asset {asset_id!r}: no typologies.")
         if not is_aggregated and len(asset.typologies) > 1:
             # Non-aggregated asset with multiple typologies is
             # ambiguous (composition vs epistemic uncertainty).
@@ -289,10 +370,17 @@ def compute_impact_scenario(
                 "typology."
             )
 
-        # Total count per asset (n_units)
+        # Inventory counts must not include fictitious individual units.
         n_units = 0.0
         for typ in asset.typologies:
-            n_units += float(getattr(typ, "count", 0.0) or 0.0)
+            if type(typ.count) is not int or typ.count < 1:
+                raise ValueError(f"Asset {asset_id!r}: invalid typology count.")
+            n_units += float(typ.count)
+        if not is_aggregated and n_units != 1.0:
+            raise ValueError(
+                f"Asset {asset_id!r}: a single building requires count=1."
+            )
+        evaluated_units = 0.0
 
         # Typology-level probabilities (for asset mixture)
         typ_prob_list: List[Tuple[Dict[str, float], float]] = []
@@ -325,6 +413,18 @@ def compute_impact_scenario(
             if not resolved:
                 raise ValueError(
                     f"Empty mapping for taxonomy {taxonomy!r} in taxonomy tree."
+                )
+
+            # A single scenario summary requires one declared ordered
+            # damage scale. Do not silently combine different definitions.
+            scale = resolved[0][0].damage_scale
+            scale_key = (scale.id, tuple(scale.levels))
+            if scenario_scale is None:
+                scenario_scale = scale_key
+            elif scenario_scale != scale_key:
+                raise ValueError(
+                    "Incompatible damage scales in scenario: "
+                    f"{scenario_scale!r} vs {scale_key!r}."
                 )
 
             # Determine IMT for this typology (all resolved models share IMT).
@@ -366,12 +466,12 @@ def compute_impact_scenario(
                 )
                 gm_by_imt[imt] = gm_val
 
-            # Damage probabilities at this site for this typology (cfg.output)
-            probs = damage_probabilities(
+            # Always evaluate mutually exclusive states once.
+            probs_state = damage_probabilities(
                 resolved=resolved,
                 im_median=gm_val.median,
                 sigma_ln=gm_val.sigma_ln,
-                output=cfg.output,
+                output="state",
                 mode=cfg.uncertainty_mode,
                 no_damage_key=cfg.no_damage_key,
             )
@@ -382,28 +482,10 @@ def compute_impact_scenario(
             else:
                 w_typ = float(getattr(typ, "count", 0.0) or 0.0)
 
-            typ_prob_list.append((probs, w_typ))
+            typ_prob_list.append((probs_state, w_typ))
 
-            # Expected counts use "state" convention regardless of cfg.output
-            probs_state = probs
-            if cfg.output == "exceed":
-                levels = resolved[0][0].damage_scale.levels
-
-                missing = [lv for lv in levels if lv not in probs]
-                extra = [k for k in probs.keys() if k not in set(levels)]
-                if missing or extra:
-                    raise ValueError(
-                        "Cannot convert exceedance to state probabilities: "
-                        f"missing levels={missing}, extra keys={extra}."
-                    )
-
-                probs_state = _exceed_to_state(
-                    probs,
-                    levels,
-                    no_damage_key=cfg.no_damage_key,
-                )
-
-            cnt = float(getattr(typ, "count", 0.0) or 0.0)
+            cnt = float(typ.count)
+            evaluated_units += cnt
             for k, p in probs_state.items():
                 asset_expected[k] = asset_expected.get(k, 0.0) + cnt * float(p)
 
@@ -417,8 +499,9 @@ def compute_impact_scenario(
                     TypologyImpactResult(
                         taxonomy=taxonomy,
                         count=cnt,
-                        probabilities=probs,
+                        state_probabilities=probs_state,
                         expected_counts=expected_typ,
+                        probability_output=cfg.output,
                     )
                 )
 
@@ -431,13 +514,25 @@ def compute_impact_scenario(
             name=asset.name,
             reference_location=ref_loc,
             n_units=n_units,
+            evaluated_units=evaluated_units,
+            aggregated=is_aggregated,
+            critical=asset.critical,
             ground_motion_by_imt=gm_by_imt,
-            probabilities=asset_probs,
+            state_probabilities=asset_probs,
             expected_counts=asset_expected,
+            probability_output=cfg.output,
             typologies=typology_out,
         )
 
-    return ImpactResult(assets=assets_out)
+    if scenario_scale is None:
+        raise ValueError("No exposure typologies were evaluated.")
+    return ImpactResult(
+        assets=assets_out,
+        damage_scale_id=scenario_scale[0],
+        damage_levels=(cfg.no_damage_key, *scenario_scale[1]),
+        probability_output=cfg.output,
+        typology_weighting=cfg.typology_weighting,
+    )
 
 
 def damage_probabilities(
@@ -485,10 +580,12 @@ def damage_probabilities(
 
     # Scientific guards: ensure the mapping is internally consistent.
     for m, _w in resolved[1:]:
-        if list(m.damage_scale.levels) != levels_ref:
+        if (m.damage_scale.id != model0.damage_scale.id
+                or list(m.damage_scale.levels) != levels_ref):
             raise ValueError(
                 "Inconsistent damage scale in taxonomy mapping: "
-                f"{levels_ref!r} vs {list(m.damage_scale.levels)!r}."
+                f"{model0.damage_scale.id!r} {levels_ref!r} vs "
+                f"{m.damage_scale.id!r} {list(m.damage_scale.levels)!r}."
             )
         if str(m.imt).strip() != imt_ref:
             raise ValueError(
@@ -558,6 +655,37 @@ def damage_probabilities(
     return combined
 
 
+def state_to_exceedance(
+    states: Mapping[str, float],
+    levels: Sequence[str],
+) -> Dict[str, float]:
+    """Convert normalized state probabilities into ordered exceedances.
+
+    Args:
+        states: Mutually exclusive state probabilities.
+        levels: All states in ascending severity order, starting with
+            the no-damage state.
+
+    Returns:
+        Exceedance probabilities, excluding the no-damage state.
+
+    Raises:
+        ValueError: If the levels or distribution are invalid.
+    """
+    ordered = tuple(levels)
+    if (len(ordered) < 2 or len(set(ordered)) != len(ordered)
+            or set(states) != set(ordered)):
+        raise ValueError("State probabilities do not match damage levels.")
+    values = [float(states[level]) for level in ordered]
+    if (any(not isfinite(p) or p < 0.0 or p > 1.0 for p in values)
+            or not isclose(sum(values), 1.0, rel_tol=0.0, abs_tol=1e-10)):
+        raise ValueError("State probabilities must be normalized.")
+    return {
+        level: min(1.0, sum(values[i:]))
+        for i, level in enumerate(ordered) if i > 0
+    }
+
+
 def _ensure_output_dir(output_path: str) -> None:
     """
     Create the parent directory of an output file if needed.
@@ -585,26 +713,34 @@ def _build_damage_scale(
     if not result.assets:
         raise ValueError("Empty ImpactResult: no assets were computed.")
 
-    first_asset = next(iter(result.assets.values()))
-
-    state_levels = list(first_asset.expected_counts.keys())
-    probability_levels = list(first_asset.probabilities.keys())
-
+    state_levels = list(result.damage_levels)
     no_damage_key = str(config.no_damage_key)
-
-    if no_damage_key not in state_levels:
-        raise ValueError(
-            "Expected-count damage states do not contain the configured "
-            f"no-damage key {no_damage_key!r}."
-        )
+    if (no_damage_key != state_levels[0]
+            or config.output != result.probability_output
+            or config.typology_weighting != result.typology_weighting):
+        raise ValueError("Impact configuration does not match the result.")
+    probability_levels = (
+        state_levels if result.probability_output == "state"
+        else state_levels[1:]
+    )
+    for asset in result.assets.values():
+        if not asset.evaluated_units:
+            continue
+        if (list(asset.state_probabilities) != state_levels
+                or list(asset.expected_counts) != state_levels):
+            raise ValueError("Incompatible ordered damage states in result.")
 
     return {
-        "output": config.output,
+        "id": result.damage_scale_id,
+        "output": result.probability_output,
         "levels": state_levels,
         "probability_levels": probability_levels,
         "no_damage_key": no_damage_key,
         "expected_counts_convention": "state",
+        "probability_weighting": result.typology_weighting,
+        "probability_population": "evaluated_units",
     }
+
 
 def _serialize_impact_assets(
     result: ImpactResult,
@@ -619,7 +755,8 @@ def _serialize_impact_assets(
         for imt, gm_val in asset.ground_motion_by_imt.items():
             gm_out[str(imt)] = {
                 "median": float(gm_val.median),
-                "sigma_ln": float(gm_val.sigma_ln),
+                "sigma_ln": (float(gm_val.sigma_ln)
+                             if isfinite(gm_val.sigma_ln) else None),
                 "provider_id": str(gm_val.provider_id),
             }
 
@@ -634,6 +771,10 @@ def _serialize_impact_assets(
                 ),
             },
             "n_units": float(asset.n_units),
+            "evaluated_units": float(asset.evaluated_units),
+            "coverage_fraction": asset.coverage_fraction,
+            "aggregated": asset.aggregated,
+            "critical": asset.critical,
             "ground_motion": gm_out,
             "damage": {
                 "probabilities": {
@@ -642,6 +783,7 @@ def _serialize_impact_assets(
                 "expected_counts": {
                     k: float(v) for k, v in asset.expected_counts.items()
                 },
+                "expected_fractions": asset.expected_fractions,
             },
         }
 
@@ -705,7 +847,7 @@ def save_impact_result(
 
     payload: Dict[str, Any] = {
         "type": "ShakeScenarioImpactAssets",
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "damage_scale": _build_damage_scale(result, config),
         "assets": _serialize_impact_assets(result),
     }
@@ -714,7 +856,7 @@ def save_impact_result(
         payload["metadata"] = metadata
 
     with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
+        json.dump(payload, f, indent=2, allow_nan=False)
 
 
 def build_impact_summary(
@@ -735,15 +877,31 @@ def build_impact_summary(
     levels = list(damage_scale["levels"])
 
     total_units = 0.0
+    evaluated_units = 0.0
     expected_totals = {level: 0.0 for level in levels}
+    groups = {
+        key: {
+            "asset_count": 0, "total_units": 0.0,
+            "evaluated_units": 0.0,
+            "expected_counts": {level: 0.0 for level in levels},
+        }
+        for key in ("aggregated", "individual")
+    }
     imt_stats: Dict[str, Dict[str, float]] = {}
 
     for asset in result.assets.values():
         total_units += float(asset.n_units)
+        evaluated_units += float(asset.evaluated_units)
+        group = groups["aggregated" if asset.aggregated else "individual"]
+        group["asset_count"] += 1
+        group["total_units"] += asset.n_units
+        group["evaluated_units"] += asset.evaluated_units
 
-        for level in levels:
-            value = float(asset.expected_counts.get(level, 0.0))
-            expected_totals[level] = expected_totals.get(level, 0.0) + value
+        if asset.evaluated_units:
+            for level in levels:
+                value = float(asset.expected_counts[level])
+                expected_totals[level] += value
+                group["expected_counts"][level] += value
 
         for imt, gm_val in asset.ground_motion_by_imt.items():
             key = str(imt)
@@ -764,14 +922,34 @@ def build_impact_summary(
                     median,
                 )
 
+    for group in groups.values():
+        inventory = group["total_units"]
+        evaluated = group["evaluated_units"]
+        group["coverage_fraction"] = evaluated / inventory if inventory else None
+        if not evaluated:
+            group["expected_counts"] = None
+        group["expected_fractions"] = (
+            {key: value / evaluated
+             for key, value in group["expected_counts"].items()}
+            if evaluated else None
+        )
+
     return {
         "type": "ShakeScenarioImpactSummary",
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "asset_count": len(result.assets),
         "total_units": float(total_units),
+        "evaluated_units": float(evaluated_units),
+        "coverage_fraction": evaluated_units / total_units,
+        "aggregation_scope": "inventory_records_overlap_not_assessed",
+        "groups": groups,
         "damage_scale": damage_scale,
         "expected_counts": {
             k: float(v) for k, v in expected_totals.items()
+        },
+        "expected_fractions": {
+            key: value / evaluated_units
+            for key, value in expected_totals.items()
         },
         "ground_motion": imt_stats,
     }
@@ -793,7 +971,7 @@ def save_impact_summary(
     )
 
     with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
+        json.dump(payload, f, indent=2, allow_nan=False)
 
 
 # ---------------------------------------------------------------------------
