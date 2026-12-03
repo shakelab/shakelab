@@ -123,8 +123,11 @@ python examples/groundmotion/benchmark_field.py --spacing 0.02 --repeat 3
 
 The benchmark verifies numerical equivalence before timing repeated
 single-IMT, shared-context and full-field evaluation. Optional --memory
-reports traced allocations, not total RSS. Record actual environment
-and measurements before choosing a chunking strategy. The scalar
+reports traced allocations, not total RSS. The first local benchmark
+results are recorded in the
+[development checkpoint](../../docs/engineering/shakescenario/STATUS.md).
+No chunking is planned on the basis of those two measured cases.
+The scalar
 Bragato-Slejko reference calculation uses fixed packaged coefficients;
 it verifies the numerical contract, not independent model calibration.
 
@@ -133,3 +136,12 @@ component compatibility, independent literature/product comparisons,
 real-model runtime and memory measurements remain open. No automatic
 application integration until the maintainer accepts the scientific
 contract and validation evidence.
+
+### Future GIS interoperability
+
+NPZ remains the canonical scientific archive. A future exporter may
+provide a compact structured JSON representation and GeoJSON Point
+features for visualization and GIS, with explicit IMT/units metadata
+and JSON null for missing values. GeoJSON does not preserve logical
+grid topology by itself; raster formats can be considered separately
+for regular grids. Export is distinct from calculation and persistence.

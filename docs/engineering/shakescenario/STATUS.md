@@ -5,7 +5,7 @@
 
 Updated: 2026-12-03.
 
-## Current checkpoint — increment 7D implementation
+## Current checkpoint — increment 7 locally validated
 
 - Branch: `feature/shakescenario-completion`.
 - Validated implementation: [d662041e](https://github.com/shakelab/shakelab/commit/d662041eebe4cd4cdefeda1f6d78f473063e9a36).
@@ -34,11 +34,48 @@ Updated: 2026-12-03.
   observations. Maintainer confirms ALL CHECKS PASSED at c370f43b.
   Increment 7D adds versioned NPZ field/observation archives, spectral
   aliases, source checksums, standalone example and benchmark, and
-  numerical reference tests. Local regression, example execution and
-  measured benchmark evidence for 7D are pending. Independent scientific
-  and real-product validation remain open. Review before increment 8.
+  numerical reference tests. Maintainer confirms ALL CHECKS PASSED
+  at 841ff9f6; standalone example and both benchmarks completed with
+  NUMERICAL EQUIVALENCE PASSED. See measured results below. Independent
+  scientific and real-product validation remain open. Review before
+  increment 8.
   Increment 8 integrates optional field products into ShakeScenario;
   increment 9 covers operational validation and consolidation.
+
+### Increment 7D local evidence (maintainer report, 2026-12-03)
+
+Code revision: 841ff9f635aba55496c1be41dc46ff0279c4995d.
+Environment: macOS 27.2.1 ARM64, Python 3.14.7, NumPy 2.5.3.
+All regression tests passed (counts not supplied). The standalone
+synthetic finite-fault BSSA14 example produced a (76, 101) mesh,
+scenario_field.npz and scenario_field.png; the supplied six-panel
+figure was reviewed qualitatively. Sigma is consistent with the
+reference BSSA14 PGA dispersion and distance correction in this case.
+This is not independent validation against recorded ground motions.
+
+Four IMTs, median of three warm-cache repetitions:
+
+| Spacing (deg) | Nodes | Direct (s) | Batch (s) | Field (s) | Direct / field |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.02 | 7676 | 0.0495 | 0.0126 | 0.0127 | 3.91x |
+| 0.01 | 30351 | 0.2022 | 0.0498 | 0.0496 | 4.08x |
+
+At 30351 nodes, traced peak allocations were 16.91, 11.32 and
+11.55 MiB for direct, batch and field respectively. These are
+tracemalloc peaks, not process RSS; timing excludes disk I/O, plot
+rendering and transfer. No chunking is justified by these cases alone.
+Full CI result for 841ff9f6 is not yet confirmed.
+
+Future export: retain NPZ as the scientific archive; consider JSON
+for lightweight structured interchange and GeoJSON point features
+for GIS interoperability, with explicit units and null missing data.
+Raster GIS export is a separate possible extension for regular fields.
+No export implementation or application integration in this checkpoint.
+
+Scientific follow-up: static inspection of BSSA14 intra-event phi
+suggests overlapping Vs30 conditions at exactly 225 m/s (both <= V1
+and >= V1). Verify against the reference and add a boundary test in
+a separate GMPE audit. The synthetic example uses Vs30 >= 300 m/s.
 
 The preceding implementation cycle is closed at this checkpoint.
 The following sections retain historical evidence and limitations;

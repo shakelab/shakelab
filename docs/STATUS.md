@@ -43,12 +43,13 @@ were not inspected for this integration.
 - [ShakeScenario](engineering/shakescenario/STATUS.md): operational UI
   increments 1–6 implemented on feature/shakescenario-completion;
   locally validated code d662041e (maintainer reports ALL CHECKS PASSED,
-  2026-12-03). Next: standalone scientific ground-motion field API,
-  increment 7 (7A–7C locally validated at bbab303a, 9c31f81c and
-  c370f43b; 7D persistence and examples implemented, pending local
-  regression and benchmark evidence). Browser, real-model and Linux
-  deployment verification remain pending. No new develop/master integration; the separate
-  signals branch is retained.
+  2026-12-03). Standalone ground-motion field API (increment 7A–7D)
+  locally validated through 841ff9f6, with example execution and
+  numerical equivalence benchmarks confirmed by the maintainer.
+  Next: review optional spatial integration contract (increment 8).
+  Independent scientific, browser, real-model and Linux deployment
+  verification remain pending. No new develop/master integration;
+  the separate signals branch is retained.
 - [Location](location/STATUS.md): recover and review the separate
   branch against current scientific and API contracts.
 - Documentation infrastructure: the reconciled integration f09a1bfb

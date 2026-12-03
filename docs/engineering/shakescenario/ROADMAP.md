@@ -304,9 +304,15 @@ equate static inspection, unit tests, browser validation, production
 deployment and independent scientific validation. No automatic data
 deletion, branch merging or release as part of this roadmap.
 
-Next bounded action: validate 7D (7A–7C locally passed at bbab303a,
-9c31f81c and c370f43b). Run the standalone example and benchmark in
-examples/groundmotion and record actual results. Independent reference
-and real-product validation remain open. Do not begin application
-integration (increment 8) until the scientific contract and focused
-validation are agreed.
+Increment 7A–7D passed local regression; the standalone example
+and warm-cache benchmarks passed at 841ff9f6. Measured evidence is
+recorded in STATUS.md. Independent reference and real-product
+validation remain open. Next bounded action: review the optional
+field artifact/configuration and WebUI integration contract (8)
+with the maintainer; no automatic branch integration.
+
+Future interoperability: JSON for small structured products and
+GeoJSON for point features (explicit units and null missing values);
+consider raster export for regular fields. Retain NPZ as the
+canonical scientific archive. Export timing and scope are to be
+agreed separately; do not make GeoJSON the internal field format.
