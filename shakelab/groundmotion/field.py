@@ -98,7 +98,7 @@ def compute_field(
     provider
         GMPE provider supporting shared-context multi-IMT evaluation.
     imts : str or sequence of str
-        Exact model IMT identifiers, in requested order.
+        Model IMT identifiers or equivalent SA(period) aliases.
     rupture_parameters : mapping, optional
         Explicit runtime source overrides.
     distances : mapping, optional
@@ -241,6 +241,11 @@ def field_from_shakemap(
             ),
             "product_event_id": product.event_id,
             "product_info": deepcopy(product.info),
+            "grid_sha256": gm.grid_product.source_sha256,
+            "uncertainty_sha256": (
+                None if gm.uncertainty_product is None
+                else gm.uncertainty_product.source_sha256
+            ),
             "native_units": {name: units.get(name) for name in parameters},
             "native_fields": {
                 key: (value[0], value[1] if value[4] else None)

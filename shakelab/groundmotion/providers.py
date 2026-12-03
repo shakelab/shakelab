@@ -67,6 +67,7 @@ unit framework.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections import OrderedDict
@@ -614,11 +615,43 @@ class _GmpeProvider(_BaseProvider):
     def output_unit(self, imt: str) -> Optional[str]:
         """Use the declared ShakeLab GMPE output convention."""
         key = str(imt).strip().upper().replace(" ", "")
-        if key == "PGA" or key.startswith("SA("):
+        if key == "PGA" or re.fullmatch(
+            r"SA(?:-\d+(?:\.\d+)?|\(\d+(?:\.\d+)?\))", key,
+        ):
             return "g"
         if key == "PGV":
             return "m/s"
         return None
+
+    def resolve_imt(self, imt: str) -> str:
+        """Resolve exact model keys or equivalent SA(period) notation.
+
+        Period matching is exact numerically; no spectral interpolation.
+        """
+        available = self._gmpe.list_imts()
+        if imt in available:
+            return imt
+        match = re.fullmatch(
+            r"SA\((\d+(?:\.\d+)?)\)",
+            imt.strip().upper().replace(" ", ""),
+        )
+        if match:
+            period = float(match.group(1))
+            candidates = []
+            for name in available:
+                spectral = re.fullmatch(
+                    r"SA(?:-([\d.]+)|\(([\d.]+)\))", name,
+                )
+                if spectral and float(
+                    spectral.group(1) or spectral.group(2)
+                ) == period:
+                    candidates.append(name)
+            if len(candidates) == 1:
+                return candidates[0]
+            if len(candidates) > 1:
+                raise ValueError(f"Ambiguous spectral period: {imt!r}.")
+        # Preserve the model's usual error for an unsupported IMT.
+        return imt
 
     def evaluate(
         self,
@@ -645,7 +678,7 @@ class _GmpeProvider(_BaseProvider):
         Evaluate multiple IMTs with a shared rupture and sites context.
 
         Runtime arguments are the same as for evaluate. IMT identifiers
-        must match the registered model's supported keys. Results use
+        may be exact model keys or equivalent SA(period) aliases. Results use
         linear medians and log-space uncertainties in flat site order.
         """
         return self._evaluate_many(
@@ -661,7 +694,8 @@ class _GmpeProvider(_BaseProvider):
         if not keys or any(not isinstance(key, str) or not key
                            for key in keys):
             raise ValueError("At least one nonempty IMT is required.")
-        if len(set(keys)) != len(keys):
+        model_keys = tuple(self.resolve_imt(key) for key in keys)
+        if len(set(model_keys)) != len(model_keys):
             raise ValueError("Duplicate IMTs are not allowed.")
 
         site_list = self._validate_sites(sites)
@@ -706,8 +740,10 @@ class _GmpeProvider(_BaseProvider):
         )
 
         layers = {}
-        for imt in keys:
-            result = self._gmpe.ground_motion(imt, rupture, site_context)
+        for imt, model_key in zip(keys, model_keys):
+            result = self._gmpe.ground_motion(
+                model_key, rupture, site_context,
+            )
             if not isinstance(result, GroundMotionResult):
                 raise TypeError(
                     f"{self._gmpe.__class__.__name__}.ground_motion() "
@@ -755,6 +791,13 @@ class _GmpeProvider(_BaseProvider):
                 "gmpe_class": self._gmpe.__class__.__name__,
                 "gmpe_options": deepcopy(self._gmpe_kwargs),
                 "coefficient_set": self._gmpe._COEFF_SET,
+                "model_imt_keys": dict(zip(keys, model_keys)),
+                "rupture_vertices": (
+                    None if source.rupture is None else [
+                        (pt.longitude, pt.latitude, pt.elevation)
+                        for pt in source.rupture.vertices
+                    ]
+                ),
                 "model_magnitude_type": self._gmpe.MAGNITUDE_TYPE,
                 "event_magnitude_type": event.magnitude_type,
                 "magnitude_conversion_applied": False,
@@ -2009,6 +2052,7 @@ class _IMTProvider(_BaseProvider):
             layers, {
                 "provider": "imt",
                 "product_path": str(dataset["path"]),
+                "product_sha256": dataset["sha256"],
                 "product_event": dataset["event"],
                 "product_metadata": dataset["metadata"],
                 "imt_definitions": definitions,
@@ -2097,9 +2141,8 @@ class _IMTProvider(_BaseProvider):
             )
 
         try:
-            data = json.loads(
-                event_file.read_text(encoding="utf-8")
-            )
+            raw_product = event_file.read_bytes()
+            data = json.loads(raw_product.decode("utf-8"))
         except OSError as exc:
             raise ValueError(
                 f"Cannot read ShakeScenarioIMT file: {event_file}"
@@ -2140,6 +2183,7 @@ class _IMTProvider(_BaseProvider):
 
         dataset = {
             "path": event_file,
+            "sha256": hashlib.sha256(raw_product).hexdigest(),
             "event": deepcopy(data.get("event")),
             "metadata": deepcopy(data.get("metadata")),
             "imts": self._build_imt_definitions(data),

@@ -5,7 +5,7 @@
 
 Updated: 2026-12-03.
 
-## Current checkpoint — increment 7C implementation
+## Current checkpoint — increment 7D implementation
 
 - Branch: `feature/shakescenario-completion`.
 - Validated implementation: [d662041e](https://github.com/shakelab/shakelab/commit/d662041eebe4cd4cdefeda1f6d78f473063e9a36).
@@ -31,8 +31,12 @@ Updated: 2026-12-03.
   ../../../shakelab/groundmotion/FIELD.md. Maintainer confirms
   ALL CHECKS PASSED at 9c31f81c. Increment 7C adds native ShakeMap
   import, explicit rectilinear resampling and distinct station IMT
-  observations. Local regression and CI for 7C are pending.
-  Next after validation: persistence and scientific checks (7D).
+  observations. Maintainer confirms ALL CHECKS PASSED at c370f43b.
+  Increment 7D adds versioned NPZ field/observation archives, spectral
+  aliases, source checksums, standalone example and benchmark, and
+  numerical reference tests. Local regression, example execution and
+  measured benchmark evidence for 7D are pending. Independent scientific
+  and real-product validation remain open. Review before increment 8.
   Increment 8 integrates optional field products into ShakeScenario;
   increment 9 covers operational validation and consolidation.
 

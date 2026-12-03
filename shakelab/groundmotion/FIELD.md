@@ -39,7 +39,8 @@ See [RUPTURE.md](RUPTURE.md) and [GMPE documentation](gmpe/README.md).
   are independent masks. Zero uncertainty is not missing uncertainty.
 - The provider's evaluate_many shares one rupture and site context;
   evaluate retains the existing single-IMT list-pair interface and
-  uses the same numerical path. IMT keys are exact model identifiers.
+  uses the same numerical path. Exact model keys and numerically equal
+  SA(period) aliases are accepted; no spectral interpolation is implied.
 - Provenance contains effective site parameters, distances, source
   parameters, model and configuration, and magnitude conventions.
   Explicit distance overrides are in km, scalar or mesh-shaped.
@@ -85,8 +86,50 @@ products and unknown station coordinates fail explicitly. Missing
 elevation is flagged; no station location is invented. The legacy
 explicit station assignment used in impact remains unchanged.
 
-Persistence, independent benchmarks and scientific validation remain
-subsequent work. No chunk-size option until measured performance
-justifies it. No stochastic spatially correlated realization is
-generated. Product checksums and detailed component compatibility
-are not yet enforced.
+## Persistence and examples
+
+```python
+from shakelab.groundmotion.fieldio import (
+    save_field, load_field, save_observations, load_observations,
+)
+
+save_field(field, "field.npz")
+restored = load_field("field.npz")
+save_observations(observed, "observations.npz")
+points = load_observations("observations.npz")
+```
+
+The versioned ShakeLabGroundMotion 1.0.0 NPZ format stores numeric and
+Unicode arrays plus UTF-8 JSON metadata. Coordinates, shape, event
+(including nanosecond Date), IMT order, site properties and nested
+provenance are preserved. Missing values remain NaN; validity masks
+are derived from values. Field and observation archives have distinct
+kind identifiers. No pickle or object arrays are loaded; unknown
+versions are rejected. Saving does not overwrite existing files unless
+explicitly requested (exclusive publication uses filesystem hard links).
+Archives are self-contained scientific products, not a GIS format or
+ShakeScenario impact artifact. Input SHA-256 is retained for parsed
+ShakeMap grid/uncertainty XML and IMT JSON bytes; info.json is not
+hashed. In-memory products have no original byte checksum.
+
+See [scenario_field.py](../../examples/groundmotion/scenario_field.py)
+for a finite scaled rupture, synthetic variable Vs30, PGA/PGV/SA,
+save/load and a six-panel figure. Run from the repository root:
+
+```sh
+python examples/groundmotion/scenario_field.py --output-dir /tmp/field
+python examples/groundmotion/benchmark_field.py --spacing 0.02 --repeat 3
+```
+
+The benchmark verifies numerical equivalence before timing repeated
+single-IMT, shared-context and full-field evaluation. Optional --memory
+reports traced allocations, not total RSS. Record actual environment
+and measurements before choosing a chunking strategy. The scalar
+Bragato-Slejko reference calculation uses fixed packaged coefficients;
+it verifies the numerical contract, not independent model calibration.
+
+No stochastic spatially correlated realization is generated. Detailed
+component compatibility, independent literature/product comparisons,
+real-model runtime and memory measurements remain open. No automatic
+application integration until the maintainer accepts the scientific
+contract and validation evidence.

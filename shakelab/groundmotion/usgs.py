@@ -52,6 +52,7 @@ ShakeMap XML products are read from ``grid.xml`` and, when available,
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import math
 import xml.etree.ElementTree as ET
@@ -142,6 +143,7 @@ class ShakeMapGrid:
     rows: tuple[Mapping[str, float], ...]
     fields: tuple[ShakeMapGridField, ...]
     spec: Optional[ShakeMapGridSpec] = None
+    source_sha256: Optional[str] = None
 
     @property
     def field_names(self) -> tuple[str, ...]:
@@ -1424,13 +1426,12 @@ def _load_grid_product(path: Path) -> ShakeMapGrid:
         Parsed rows plus field and grid-geometry metadata.
     """
     try:
-        tree = ET.parse(path)
+        raw_product = path.read_bytes()
+        root = ET.fromstring(raw_product)
     except (OSError, ET.ParseError) as exc:
         raise ValueError(
             f"Cannot parse ShakeMap XML file: {path}"
         ) from exc
-
-    root = tree.getroot()
 
     fields = _parse_grid_fields(root)
 
@@ -1530,6 +1531,7 @@ def _load_grid_product(path: Path) -> ShakeMapGrid:
         rows=tuple(rows),
         fields=tuple(fields),
         spec=spec,
+        source_sha256=hashlib.sha256(raw_product).hexdigest(),
     )
 
 

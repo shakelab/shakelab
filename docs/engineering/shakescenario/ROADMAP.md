@@ -304,7 +304,9 @@ equate static inspection, unit tests, browser validation, production
 deployment and independent scientific validation. No automatic data
 deletion, branch merging or release as part of this roadmap.
 
-Next bounded action: validate 7C (7A/7B locally passed at bbab303a
-and 9c31f81c), then implement persistence and validation (7D).
-Do not begin application integration (increment 8) until the scientific
-contract and focused validation are agreed.
+Next bounded action: validate 7D (7A–7C locally passed at bbab303a,
+9c31f81c and c370f43b). Run the standalone example and benchmark in
+examples/groundmotion and record actual results. Independent reference
+and real-product validation remain open. Do not begin application
+integration (increment 8) until the scientific contract and focused
+validation are agreed.

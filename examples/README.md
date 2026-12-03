@@ -10,6 +10,15 @@ direct, with comments on the options. File names (`array.json`,
 `data/*.mseed`, `array.xml`...) and servers are generic: replace them
 with your own data to run an example. The figures need `matplotlib`.
 
+## Ground motion
+
+| Example | Content |
+|---|---|
+| [scenario_field.py](groundmotion/scenario_field.py) | Finite scaled rupture, synthetic variable Vs30, PGA/PGV/SA maps, uncertainty and NPZ round trip |
+| [benchmark_field.py](groundmotion/benchmark_field.py) | Numerical equivalence, shared-context timings and optional allocation measurements |
+
+See [field API documentation](../shakelab/groundmotion/FIELD.md).
+
 ## Signals
 
 | Example | Content |
