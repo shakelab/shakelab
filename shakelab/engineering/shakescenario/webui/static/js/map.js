@@ -10,7 +10,7 @@ const mapLayers = new Map();
 const DEFAULT_MAP_CENTER = [46.15, 13.10];
 const DEFAULT_MAP_ZOOM = 8;
 const MAP_PANES = {
-    exposure: 410, aggregated: 420, additional: 425,
+    spatial: 405, exposure: 410, aggregated: 420, additional: 425,
     individual: 430, groundMotion: 440, source: 450, highlight: 460
 };
 const MAP_CHECKS = {
@@ -25,7 +25,8 @@ function initMap() {
     for (const [name, zIndex] of Object.entries(MAP_PANES)) {
         const pane = map.createPane(name);
         pane.style.zIndex = zIndex;
-        if (name === "highlight") pane.style.pointerEvents = "none";
+        if (name === "highlight" || name === "spatial")
+            pane.style.pointerEvents = "none";
     }
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"

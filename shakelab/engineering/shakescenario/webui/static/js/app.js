@@ -160,6 +160,7 @@ function setMapMessage(message) {
 
 function clearRunResults(message = "No impact results available.") {
     ++layerGeneration;
+    if (typeof clearSpatialProducts === "function") clearSpatialProducts();
     impactResultsReady = false;
     damageExportReady = false;
     damageLayerPromise = null;
@@ -543,13 +544,15 @@ async function selectRun(jobId, { refresh = false } = {}) {
             return;
         }
         // Result panels are independent: a missing map must not hide assets.
-        const [layersOK, assetsOK, summaryOK] = await Promise.all([
+        const [layersOK, assetsOK, summaryOK, spatialOK] = await Promise.all([
             loadLayers(jobId, generation, {preserve}),
             loadImpactAssets(jobId, generation, {preserve}),
-            loadImpactSummary(jobId, generation, {preserve})
+            loadImpactSummary(jobId, generation, {preserve}),
+            typeof loadSpatialCatalog === "function"
+                ? loadSpatialCatalog(jobId, generation, {preserve}) : true
         ]);
         if (!selectionIsCurrent(jobId, generation)) return;
-        let productsOK = layersOK && assetsOK && summaryOK;
+        let productsOK = layersOK && assetsOK && summaryOK && spatialOK;
         if (layersOK) renderLayerSelector();
         if (layersOK && AppState.availableLayers.length) {
             const [damageOK, additionalOK] = await Promise.all([
@@ -669,6 +672,7 @@ function bindAppEvents() {
     });
 
     bindMapControls();
+    if (typeof bindSpatialControls === "function") bindSpatialControls();
     bindDamageControls(() => {
         // The impact-panel group is a summary/ranking scope. Map layer
         // visibility is independent; the selected metric is shared.

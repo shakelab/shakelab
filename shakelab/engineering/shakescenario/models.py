@@ -581,6 +581,12 @@ def describe_model(model_root: Path, model_id: str) -> dict[str, Any]:
                 "source_scaling": scaling,
                 "source_parameters": defaults,
                 "requirements": requirements,
+                "field_source_inputs": {
+                    mode: _gmpe_source_inputs(
+                        requirements, mode, scaling, defaults, set(),
+                    )
+                    for mode in ("native", "point", "finite")
+                },
                 "source_inputs": {
                     mode: _gmpe_source_inputs(
                         requirements, mode, scaling, defaults,

@@ -116,6 +116,25 @@
                                            min="0.15" max="1" step="0.05" value="0.9">
                                 </label>
                                 <p id="map-gm-note" role="status"></p>
+                                <hr>
+                                <label><input id="map-spatial-enabled" type="checkbox" disabled>
+                                    Archived spatial product</label>
+                                <label>Product <select id="map-spatial-product" disabled></select></label>
+                                <label>IMT <select id="map-spatial-imt" disabled></select></label>
+                                <label>Quantity <select id="map-spatial-quantity" disabled></select></label>
+                                <label>Colour scale <select id="map-spatial-scale" disabled>
+                                    <option value="linear">Linear</option>
+                                    <option value="log">Logarithmic (positive values)</option>
+                                </select></label>
+                                <label>Minimum <input id="map-spatial-min" type="number" step="any" placeholder="Auto" disabled></label>
+                                <label>Maximum <input id="map-spatial-max" type="number" step="any" placeholder="Auto" disabled></label>
+                                <label>Spatial opacity <input id="map-spatial-opacity" type="range"
+                                    min="0.1" max="1" step="0.05" value="0.75" disabled></label>
+                                <label><input id="map-spatial-source" type="checkbox" checked disabled>
+                                    Selected field rupture</label>
+                                <button type="button" id="map-spatial-fit" disabled>Fit spatial product</button>
+                                <a id="map-spatial-download" hidden>Download NPZ</a>
+                                <p id="map-spatial-note" role="status"></p>
                                 <label id="additional-layer-control" hidden>
                                     Additional archived layer
                                     <select id="layer-selector" disabled>
@@ -133,6 +152,7 @@
                 <div id="map-legend" class="map-legend">
                     <button id="btn-toggle-legend">Legend</button>
                     <div id="legend-content"></div>
+                    <div id="spatial-legend"></div>
                 </div>
             </section>
 
@@ -592,6 +612,12 @@
                     </div>
                 </details>
 
+                <details id="scenario-spatial-section" class="source-advanced">
+                    <summary>Optional spatial ground-motion products</summary>
+                    <p id="scenario-spatial-note" class="source-info"></p>
+                    <div id="scenario-spatial-products"></div>
+                    <button id="scenario-spatial-add" type="button" disabled>Add product</button>
+                </details>
                 <div id="new-scenario-message" class="form-message"></div>
 
                 <div class="modal-actions">
@@ -621,6 +647,7 @@
     <script src="/static/js/state.js"></script>
     
     <script src="/static/js/map.js"></script>
+    <script src="/static/js/spatial.js"></script>
     <script src="/static/js/details.js"></script>
     <script src="/static/js/impact.js"></script>
     <script src="/static/js/archive.js"></script>

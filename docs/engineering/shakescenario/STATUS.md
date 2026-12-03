@@ -5,14 +5,24 @@
 
 Updated: 2026-12-03.
 
-## Current checkpoint — increment 8B implementation pending validation
+## Current checkpoint — increment 8C implementation pending validation
+
+- Maintainer confirms regression tests passed for 8B at 0ff46f8e.
+- 8C adds optional multi-product scenario form and independent archived
+  spatial overlay with projected Canvas cells or point symbols, IMT and
+  quantity selection, scales, range, opacity and NPZ download.
+- Local regression, browser inspection and performance measurements
+  remain pending. No new scientific computations or raster sampling.
+
+## Previous checkpoint — increment 8B
 
 - Maintainer confirms ALL CHECKS PASSED for 8A at 5615c038.
 - 8B exposes archive-only catalog, metadata, one IMT/quantity as JSON,
   native NPZ downloads and point GeoJSON. Checks confined paths and
   archive SHA-256. Adds Python/CLI and HTTP submission options and
   configured GMPE IMT discovery. WebUI controls remain for 8C.
-- Local regression and CI not yet verified for 8B.
+- Maintainer confirms regression tests passed at 0ff46f8e. CI was
+  still queued at the 8C inspection.
 
 ## Previous checkpoint — increment 8A
 

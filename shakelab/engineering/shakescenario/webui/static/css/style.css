@@ -461,7 +461,8 @@ tbody tr.selected {
     width: auto;
 }
 
-.map-legend.collapsed #legend-content {
+.map-legend.collapsed #legend-content,
+.map-legend.collapsed #spatial-legend {
     display: none;
 }
 
@@ -1414,3 +1415,31 @@ button.primary:disabled, .nav-button.primary:disabled {
 }
 .app-title { min-width: 0; }
 .app-nav { min-width: 0; }
+
+
+/* Optional spatial products and independent Canvas overlay. */
+.spatial-product-form {
+    min-width: 0;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    padding: 10px;
+    margin: 8px 0;
+    display: grid;
+    gap: 8px;
+}
+.spatial-grid-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 8px;
+}
+.spatial-grid-form[hidden],
+.spatial-product-form label[hidden] { display: none; }
+.spatial-product-form label { min-width: 0; }
+.spatial-product-form input, .spatial-product-form select { width: 100%; }
+.spatial-product-form .source-info { overflow-wrap: anywhere; }
+.spatial-canvas { position: absolute; pointer-events: none; }
+.spatial-color-strip { display: flex; height: 12px; margin: 5px 0; }
+.spatial-color-strip span { flex: 1; }
+#spatial-legend:not(:empty) { padding: 8px 10px; border-top: 1px solid #d8dee6; }
+.map-layer-options { max-height: min(65vh, 500px); overflow-y: auto; }
+#map-spatial-note { overflow-wrap: anywhere; }

@@ -259,7 +259,10 @@ function updateSourceConfiguration() {
             if (kind) kind.value = "";
             lastSourceModel = model.value;
         }
-        const capability = scenarioCapabilities[model.value];
+        if (typeof syncSpatialForm === "function") syncSpatialForm();
+        const originalCapability = scenarioCapabilities[model.value];
+        const capability = typeof spatialSourceCapability === "function"
+            ? spatialSourceCapability(originalCapability) : originalCapability;
         const plan = getSourceFormPlan(capability, geometry.value);
         const showSource = !plan || plan.hasGmpe;
         if (!showSource) geometry.value = "";
@@ -317,6 +320,7 @@ function updateSourceConfiguration() {
         }
     }
     updateProductConfiguration();
+    if (typeof syncSpatialForm === "function") syncSpatialForm();
 }
 
 function setScenarioMessage(text, cssClass = "") {
@@ -437,8 +441,10 @@ function readScenarioForm() {
         depth: number("scenario-depth")
     };
     const geometry = value("scenario-source-geometry");
-    const plan = getSourceFormPlan(
-        scenarioCapabilities[payload.model_id], geometry);
+    const originalCapability = scenarioCapabilities[payload.model_id];
+    const capability = typeof spatialSourceCapability === "function"
+        ? spatialSourceCapability(originalCapability) : originalCapability;
+    const plan = getSourceFormPlan(capability, geometry);
     if (geometry && (!plan || plan.hasGmpe)) {
         payload.source_geometry = geometry;
     }
@@ -540,6 +546,16 @@ async function handleScenarioSubmit(event) {
         return;
     }
 
+    try {
+        if (typeof readSpatialForm === "function") {
+            const products = readSpatialForm();
+            if (products.length) payload.ground_motion = products;
+        }
+    } catch (error) {
+        setScenarioMessage(error.message, "error");
+        return;
+    }
+
     const kind = document.getElementById("scenario-product-kind")?.value;
     const file = document.getElementById("scenario-product-file")?.files?.[0];
     let product = null;
@@ -578,7 +594,8 @@ async function handleScenarioSubmit(event) {
                 `${field}: ${reason}`).join("; ")
             : submitError.message;
         const rejected = submitError.httpStatus === 422 &&
-            ["invalid_scenario", "model_invalid", "source_validation_failed"]
+            ["invalid_scenario", "model_invalid", "source_validation_failed",
+                "invalid_ground_motion"]
                 .includes(submitError.payload?.error);
         if (!rejected && ![400, 413].includes(submitError.httpStatus)) {
             message += " Check the archive before retrying; no automatic retry.";
@@ -599,6 +616,10 @@ async function handleScenarioSubmit(event) {
         form.reset();
     }
     updateProductConfiguration();
+    if (typeof resetSpatialForm === "function") {
+        resetSpatialForm();
+        updateSourceConfiguration();
+    }
     closeNewScenarioDialog();
     await loadRuns(runId);
     scheduleRefresh();

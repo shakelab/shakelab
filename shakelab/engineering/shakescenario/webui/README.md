@@ -367,3 +367,22 @@ See the [ShakeScenario README](../README.md) for the 8B catalog,
 metadata, data and download contract. Browser controls and overlays
 are introduced separately in 8C. Existing asset ground-motion and
 impact endpoints remain unchanged.
+
+### Spatial product controls (8C)
+
+The New Scenario dialog includes a collapsed optional spatial product
+section. Add independent products with a configured provider, IMT keys,
+and, for GMPE only, model extent or explicit bounds, spacing, and an
+optional constant Vs30. Imported products always use native coordinates.
+The map Layers panel selects one archived spatial product at a time,
+independently of reference-site motion and impact layers. Canvas draws
+projected node cells or point symbols without scientific interpolation;
+station triangles are not a field. Linear/log scale, manual or automatic
+range, opacity, extent fitting, selected field rupture and NPZ download
+are provided. Missing values and nonpositive log values are transparent.
+The default is disabled; enable explicitly. Browser visual checks and
+large-grid performance measurements remain part of 8D.
+Field-only GMPEs also contribute source requirements to the event form;
+asset-specific rupture assignments are not assumed for a field. Cells
+are display footprints bounded by adjacent node midpoints, not additional
+scientific samples. Only one spatial product is displayed at a time.
