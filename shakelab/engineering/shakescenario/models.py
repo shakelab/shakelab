@@ -185,6 +185,11 @@ def _parse_server(obj: Any) -> dict[str, Any]:
         return {}
     if not isinstance(obj, dict):
         raise ValueError("server must be a JSON object or omitted.")
+    from shakelab.engineering.shakescenario.ground_motion_products import (
+        product_limits,
+    )
+
+    product_limits(obj)
     return dict(obj)
 
 

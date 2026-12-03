@@ -5,7 +5,19 @@
 
 Updated: 2026-12-03.
 
-## Current checkpoint — increment 7 locally validated
+## Current checkpoint — increment 8A implementation pending validation
+
+- Optional TCP output.ground_motion product requests: GMPE regular
+  grids with constant site properties, native ShakeMap and IMT imports.
+- Per-run scientific NPZ products and versioned lightweight catalog.
+  Impact remains direct at asset sites; source traces remain separate.
+- Deferred: GeoTIFF site characterization, REST/client conveniences,
+  WebUI and end-to-end operational validation. See ROADMAP.md.
+- Local regression and CI not yet verified for 8A. At inspection the
+  previous implementation 841ff9f6 passed CI; the document checkpoint
+  542a415b had one canceled macOS 3.10 job, all others successful.
+
+## Previous checkpoint — increment 7 locally validated
 
 - Branch: `feature/shakescenario-completion`.
 - Validated implementation: [d662041e](https://github.com/shakelab/shakelab/commit/d662041eebe4cd4cdefeda1f6d78f473063e9a36).

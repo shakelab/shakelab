@@ -971,6 +971,17 @@ class GroundMotionRuntime:
             ))
         return site
 
+    def field_site_parameters(
+        self, provider_id: str, parameters: Mapping[str, Any],
+    ) -> Dict[str, Any]:
+        """Resolve constant field properties without asset assignments."""
+        config = self._model.provider_config(provider_id)
+        if config.provider != "gmpe":
+            raise ValueError("Field site properties require a GMPE provider.")
+        return self._resolve_site_parameters(
+            config, {}, {"site_parameters": parameters},
+        )
+
     def evaluate_at_asset(
         self,
         asset: Any,

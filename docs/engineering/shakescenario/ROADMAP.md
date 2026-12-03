@@ -267,6 +267,13 @@ for every job.
 Exit: end-to-end optional field calculation, imported ShakeMap field,
   exports and consistency checks, with measured submission/runtime cost.
 
+Agreed sequence (2026-12-03): 8A optional products, constant reference
+site properties, server and NPZ catalog; 8B REST/client and exports;
+8C WebUI submission and spatial overlays; 8D end-to-end validation.
+Spatial site characterization from regional/European Vs30 GeoTIFF and
+DEM is deferred to a separate reusable ShakeLab development cycle.
+No automatic interpolation of exposure asset properties.
+
 ## 9. Operational validation and final consolidation
 
 - Browser checks at normal zoom and representative screen sizes;

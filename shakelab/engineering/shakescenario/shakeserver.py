@@ -77,6 +77,9 @@ from shakelab.engineering.shakescenario.models import (
     list_models,
 )
 from shakelab.engineering.shakescenario import model_admin
+from shakelab.engineering.shakescenario.ground_motion_products import (
+    generate_products, normalize_products, product_limits,
+)
 from shakelab.engineering.shakescenario.model_revision import (
     read_model_revision,
     verify_model_revision,
@@ -687,6 +690,14 @@ class ShakeScenarioServer:
         if revision is None:
             raise ValueError("Missing server model revision.")
         _validate_model_source(model, scenario_event)
+        if "output" in resolved:
+            output = resolved["output"]
+            products = normalize_products(
+                output, model,
+                product_limits(getattr(self._config, "server", {})),
+            )
+            if "ground_motion" in output:
+                resolved["output"] = {**output, "ground_motion": products}
 
         # Keep full-bundle hashing outside the job lifecycle lock.
         # Installed models must not be edited concurrently. The worker
@@ -1106,6 +1117,16 @@ class ShakeScenarioServer:
                 config=config,
             )
             
+            # Optional scientific products never feed the impact calculation.
+            trace = ground_motion.source_trace()
+            catalog = None
+            requests = params.get("output", {}).get("ground_motion", [])
+            if requests:
+                catalog = generate_products(
+                    requests, ground_motion, job_dir,
+                    product_limits(getattr(cfg, "server", {})),
+                )
+
             if revision is not None:
                 verify_model_revision(cfg.paths.model_root, model_id, revision)
 
@@ -1137,7 +1158,6 @@ class ShakeScenarioServer:
                 raise RuntimeError(f"{IMPACT_SUMMARY} was not created.")
 
             trace_path = results_dir / SOURCE_TRACE
-            trace = ground_motion.source_trace()
             trace_path.write_text(
                 json.dumps(trace, indent=2, sort_keys=True,
                            allow_nan=False),
@@ -1174,6 +1194,8 @@ class ShakeScenarioServer:
                     ),
                 },
             }
+            if catalog is not None:
+                manifest["artifacts"]["ground_motion_catalog"] = catalog
             if revision is not None:
                 manifest["model_revision"] = revision
                 if revision["geometry_sha256"] is not None:

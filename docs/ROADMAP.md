@@ -49,6 +49,11 @@ identified compatibility risks and a prioritized remediation plan.
   the public Sphinx documentation from maintained sources where practical.
 - Continue ShakeScenario end-to-end verification, WebUI and deployment
   work; keep reusable impact computations independent of the service.
+- Develop optional spatial site characterization from GeoTIFF (regional
+  Mori or European Vs30, DEM and other site parameters): sample WgsMesh
+  into SiteCollection, validate CRS, units, coverage and NoData, record
+  input hashes and sampling method; then integrate in ShakeScenario.
+  Deferred beyond the current constant-reference-site integration.
 - Evaluate agent usability with representative tasks using only a pinned
   release or commit and repository documentation. Measure correct API
   reuse, scientific results, invented interfaces, redundant code and

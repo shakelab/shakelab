@@ -951,3 +951,39 @@ Summary ground-motion statistics are lists per IMT, separated by
 provider and unit, so incompatible values are not pooled. CSV includes
 the native unit for each IMT. The point map represents values used at
 exposure reference locations, not a reconstructed continuous field.
+
+## Optional spatial ground-motion products (TCP submit)
+
+Request products through the existing raw JSON submit payload, for example:
+
+```json
+{"output": {"ground_motion": [{
+  "id": "regional", "provider_id": "bssa", "imts": ["PGA", "PGV"],
+  "mesh": {"type": "regular", "bounds": [12, 45.5, 14, 47],
+           "spacing_deg": 0.01},
+  "site": {"type": "constant", "parameters": {"vs30": 760}}
+}]}}
+```
+
+Merge this section into an ordinary scenario request; use an actual
+configured provider ID. Omit the list or use an empty list to disable.
+Bounds are west, south, east, north in degrees; regional grids only,
+without antimeridian crossing. Alternatively use domain=model_extent
+and optional margin_deg instead of bounds (extent of asset reference
+locations, not polygon boundaries). Site values default to configured
+model/provider properties; explicit constant parameters override them.
+No automatic asset interpolation. Grid elevation defaults to 0 m (a
+reference plane, not terrain elevation). ShakeMap and IMT providers
+accept id, provider_id and imts only, using their native coordinates.
+Unsupported IMTs or missing scientific inputs fail the requested job.
+
+Products are independent NPZ archives under results/ground_motion;
+manifest.artifacts.ground_motion_catalog points to catalog.json. No
+field feeds impact, and source traces are impact-only. Server config
+server.ground_motion_limits may override positive integer defaults:
+max_products=8, max_imts=16 per product, max_nodes=250000 per product,
+max_node_imts=1000000 per request. GMPE grids are conservatively
+bounded before allocation; native product sizes are checked after
+reading, not a limit on XML/JSON parser allocation. No implicit
+resampling. Requested product failure fails the job. REST and WebUI
+support follow in later increments; GeoTIFF site sampling is deferred.
