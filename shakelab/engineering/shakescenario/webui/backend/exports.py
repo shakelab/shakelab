@@ -31,52 +31,56 @@ def _csv_number(value: Any) -> int | float | str:
     return value
 
 
-def impact_assets_csv(assets: list[dict[str, Any]]) -> str:
-    """Export all assets, all available damage states and all IMTs.
-
-    The wide table uses original IMT units and natural-log sigma.
-    Missing values are empty cells. Typology-level results remain in JSON.
-    """
-    base = ["asset_id", "name", "longitude_deg", "latitude_deg",
-            "elevation_m", "n_units"]
+def impact_assets_csv(data: dict[str, Any]) -> str:
+    """Export all assets, ordered damage levels and native IMT values."""
+    scale = data["damage_scale"]
+    levels = scale["levels"]
+    base = [
+        "asset_id", "name", "aggregated", "critical", "longitude_deg",
+        "latitude_deg", "elevation_m", "n_units", "evaluated_units",
+        "coverage_fraction", "damage_scale_id", "probability_weighting",
+    ]
+    metrics = (
+        ("expected_counts", "expected_state_", levels),
+        ("expected_exceedance_counts", "expected_ge_", levels[1:]),
+        ("expected_fractions", "fraction_state_", levels),
+        ("expected_exceedance_fractions", "fraction_ge_", levels[1:]),
+        ("state_probabilities", "prob_state_", levels),
+        ("exceedance_probabilities", "prob_ge_", levels[1:]),
+    )
     rows = []
-    counts = set()
-    probabilities = set()
     imts = set()
-    for asset in assets:
-        location = asset.get("reference_location") or {}
+    for asset in data["assets"]:
+        location = asset["reference_location"]
         row = dict(zip(base, [
-            _csv_text(asset.get("id")), _csv_text(asset.get("name")),
-            _csv_number(location.get("longitude")),
-            _csv_number(location.get("latitude")),
+            _csv_text(asset["id"]), _csv_text(asset.get("name")),
+            str(asset["aggregated"]).lower(),
+            "" if asset.get("critical") is None
+            else str(asset["critical"]).lower(),
+            _csv_number(location["longitude"]),
+            _csv_number(location["latitude"]),
             _csv_number(location.get("elevation")),
-            _csv_number(asset.get("n_units")),
+            _csv_number(asset["n_units"]),
+            _csv_number(asset["evaluated_units"]),
+            _csv_number(asset["coverage_fraction"]),
+            _csv_text(scale.get("id")),
+            _csv_text(scale.get("probability_weighting")),
         ]))
-        damage = asset.get("damage") or {}
-        for group, prefix, names in (
-            ("expected_counts", "expected_", counts),
-            ("probabilities", "prob_", probabilities),
-        ):
-            for level, value in (damage.get(group) or {}).items():
-                names.add(level)
-                row[prefix + level] = _csv_number(value)
-        for imt, value in (asset.get("ground_motion") or {}).items():
+        for group, prefix, names in metrics:
+            for level in names:
+                row[prefix + level] = _csv_number(
+                    asset["damage"][group].get(level),
+                )
+        for imt, value in asset["ground_motion"].items():
             imts.add(imt)
-            if value is None:
-                continue
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                value = {"median": value}
-            if not isinstance(value, dict):
-                raise invalid_artifact()
             row[f"imt_{imt}_median"] = _csv_number(value.get("median"))
             row[f"imt_{imt}_sigma_ln"] = _csv_number(value.get("sigma_ln"))
-            row[f"imt_{imt}_provider_id"] = _csv_text(
-                value.get("provider_id"),
-            )
+            row[f"imt_{imt}_provider_id"] = _csv_text(value.get("provider_id"))
         rows.append(row)
 
-    fields = base + ["expected_" + level for level in sorted(counts)]
-    fields += ["prob_" + level for level in sorted(probabilities)]
+    fields = base + [
+        prefix + level for _, prefix, names in metrics for level in names
+    ]
     fields += [
         f"imt_{imt}_{suffix}" for imt in sorted(imts)
         for suffix in ("median", "sigma_ln", "provider_id")

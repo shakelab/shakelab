@@ -563,6 +563,43 @@ def test_symlink_artifact_rejected(client, tmp_path, kind):
     assert "private" not in response.get_data(as_text=True)
 
 
+def _impact_payload(assets):
+    return {
+        "type": "ShakeScenarioImpactAssets", "schema_version": "2.0.0",
+        "damage_scale": {
+            "id": "test", "levels": ["none", "slight", "collapse"],
+            "no_damage_key": "none", "output": "exceed",
+            "expected_counts_convention": "state",
+            "probability_weighting": "count",
+        },
+        "assets": assets,
+    }
+
+
+def _impact_asset(identifier="A", *, aggregated=True, evaluated=True):
+    n = 10 if aggregated else 1
+    counts = {"none": n * 0.5, "slight": n * 0.3, "collapse": n * 0.2}
+    fractions = {"none": 0.5, "slight": 0.3, "collapse": 0.2}
+    exceed = {"slight": 0.5, "collapse": 0.2}
+    damage = {
+        "expected_counts": counts,
+        "expected_exceedance_counts": {"slight": n * 0.5, "collapse": n * 0.2},
+        "expected_fractions": fractions,
+        "expected_exceedance_fractions": exceed,
+        "state_probabilities": fractions,
+        "exceedance_probabilities": exceed,
+    }
+    return {
+        "id": identifier, "name": "Asset", "aggregated": aggregated,
+        "critical": None, "n_units": n,
+        "evaluated_units": n if evaluated else 0,
+        "coverage_fraction": 1 if evaluated else 0,
+        "reference_location": {"longitude": 13.0, "latitude": 46.0},
+        "ground_motion": {"PGA": {"median": 0.1, "sigma_ln": None}},
+        "damage": damage if evaluated else {key: {} for key in damage},
+    }
+
+
 @pytest.mark.parametrize("content", [
     "{", "null", "{}", '{"assets": [null]}',
     '{"assets": [{"damage": "invalid"}]}',
@@ -577,15 +614,24 @@ def test_corrupt_impact_artifact(client, tmp_path, content):
         assert response.status_code == 422
 
 
+def test_empty_canonical_impact_artifact(client, tmp_path):
+    _make_run(tmp_path, "job_000001", {})
+    results = tmp_path / "runs" / "job_000001" / "results"
+    results.mkdir()
+    data = _impact_payload([])
+    (results / "impact_assets.json").write_text(json.dumps(data), encoding="utf-8")
+    response = client.get("/api/v1/runs/job_000001/download/json")
+    assert response.status_code == 200
+    assert response.get_json() == data
+
+
 @pytest.mark.parametrize("content", ['{"assets": []}', "[]"])
-def test_valid_empty_impact_artifact(client, tmp_path, content):
+def test_obsolete_impact_artifact_rejected(client, tmp_path, content):
     _make_run(tmp_path, "job_000001", {})
     results = tmp_path / "runs" / "job_000001" / "results"
     results.mkdir()
     (results / "impact_assets.json").write_text(content, encoding="utf-8")
-    response = client.get("/api/v1/runs/job_000001/download/json")
-    assert response.status_code == 200
-    assert response.get_json() == {"assets": []}
+    assert client.get("/api/v1/runs/job_000001/download/json").status_code == 422
 
 
 def test_model_geometry_path_rejected(client, tmp_path):
@@ -593,7 +639,7 @@ def test_model_geometry_path_rejected(client, tmp_path):
     results = tmp_path / "runs" / "job_000001" / "results"
     results.mkdir()
     (results / "impact_assets.json").write_text(
-        '{"assets": []}', encoding="utf-8",
+        json.dumps(_impact_payload([])), encoding="utf-8",
     )
     response = client.get("/api/v1/runs/job_000001/layer/damage")
     assert response.status_code == 422
@@ -642,22 +688,19 @@ def test_valid_nonempty_impact_and_point_fallback(client, tmp_path):
     _make_run(tmp_path, "job_000001", {"model_id": "test"})
     folder = tmp_path / "runs" / "job_000001" / "results"
     folder.mkdir()
-    data = {"assets": [{
-        "id": "A", "name": "Test asset",
-        "reference_location": {"longitude": 13.0, "latitude": 46.0},
-        "damage": {"expected_counts": {"D4": 2, "D5": 3}},
-        "ground_motion": {"PGA": {"median": 0.1}},
-    }]}
+    data = _impact_payload([_impact_asset()])
     (folder / "impact_assets.json").write_text(
         json.dumps(data), encoding="utf-8",
     )
     base = "/api/v1/runs/job_000001"
     assert client.get(base + "/download/json").get_json() == data
     assets = client.get(base + "/impact-assets").get_json()["assets"]
-    assert assets[0]["d4_d5"] == 5
+    assert assets[0]["damage"]["expected_exceedance_counts"]["slight"] == 5
+    assert assets[0]["aggregated"] is True
     features = client.get(base + "/layer/damage").get_json()["features"]
     assert features[0]["geometry"]["coordinates"] == [13.0, 46.0]
-    assert features[0]["properties"]["damage_d4_d5"] == 5
+    assert features[0]["properties"]["damage"] == data["assets"][0]["damage"]
+    assert features[0]["properties"]["geometry_source"] == "reference_location"
 
 
 @pytest.mark.parametrize("depth", [0.0, 8.5, 15.0])
@@ -1448,17 +1491,23 @@ def test_aggregate_summary_preserves_model_damage_scale(client, tmp_path):
     _make_run(tmp_path, "job_000001", {"status": "completed"})
     results = tmp_path / "runs/job_000001/results"
     results.mkdir()
-    data = {
-        "type": "ShakeScenarioImpactSummary",
-        "schema_version": "1.0.0",
-        "asset_count": 12,
-        "total_units": 100,
-        "damage_scale": {
-            "levels": ["none", "slight", "collapse"],
-            "no_damage_key": "none",
-            "expected_counts_convention": "state",
-        },
+    metrics = {
         "expected_counts": {"none": 75.5, "slight": 20, "collapse": 4.5},
+        "expected_exceedance_counts": {"slight": 24.5, "collapse": 4.5},
+        "expected_fractions": {"none": .755, "slight": .2, "collapse": .045},
+        "expected_exceedance_fractions": {"slight": .245, "collapse": .045},
+    }
+    group = {"asset_count": 12, "total_units": 100, "evaluated_units": 100,
+             "coverage_fraction": 1, **metrics}
+    data = {
+        "type": "ShakeScenarioImpactSummary", "schema_version": "2.0.0",
+        **group, "damage_scale": _impact_payload([])["damage_scale"],
+        "groups": {
+            "aggregated": group,
+            "individual": {"asset_count": 0, "total_units": 0,
+                           "evaluated_units": 0, "coverage_fraction": None,
+                           **{key: {} for key in metrics}},
+        },
     }
     path = results / "impact_summary.json"
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -1476,18 +1525,16 @@ def test_csv_exports_all_assets_and_native_imts(client, tmp_path):
     _make_run(tmp_path, "job_000001", {})
     results = tmp_path / "runs/job_000001/results"
     results.mkdir()
-    assets = [{
-        "id": f"{i:04d}", "name": '=HYPERLINK("bad")',
-        "reference_location": {"longitude": -13, "latitude": 46},
-        "n_units": 10,
-        "damage": {"expected_counts": {"D0": 0, "collapse": 1.25}},
-        "ground_motion": {"SA(0.3)": {
+    assets = [_impact_asset(f"{i:04d}") for i in range(12)]
+    for asset in assets:
+        asset["name"] = '=HYPERLINK("bad")'
+        asset["reference_location"]["longitude"] = -13
+        asset["ground_motion"] = {"SA(0.3)": {
             "median": 0.1, "sigma_ln": 0.5, "provider_id": "gmpe",
-        }},
-    } for i in range(12)]
-    assets[0]["ground_motion"]["PGA"] = 0.0
+        }}
+    assets[0]["ground_motion"]["PGA"] = {"median": 0.0, "sigma_ln": None}
     (results / "impact_assets.json").write_text(
-        json.dumps({"assets": assets}), encoding="utf-8",
+        json.dumps(_impact_payload(assets)), encoding="utf-8",
     )
     response = client.get("/api/v1/runs/job_000001/download/csv")
     assert response.status_code == 200
@@ -1497,8 +1544,11 @@ def test_csv_exports_all_assets_and_native_imts(client, tmp_path):
     assert rows[0]["asset_id"] == "0000"
     assert rows[0]["name"].startswith("'=")
     assert rows[0]["longitude_deg"] == "-13"
-    assert rows[0]["expected_D0"] == "0"
-    assert rows[0]["expected_collapse"] == "1.25"
+    assert rows[0]["expected_state_none"] == "5.0"
+    assert rows[0]["expected_state_collapse"] == "2.0"
+    assert rows[0]["prob_ge_slight"] == "0.5"
+    assert rows[0]["aggregated"] == "true"
+    assert rows[0]["evaluated_units"] == "10"
     assert rows[0]["imt_SA(0.3)_sigma_ln"] == "0.5"
     assert rows[0]["imt_PGA_median"] == "0.0"
     assert rows[1]["imt_PGA_median"] == ""
@@ -1622,11 +1672,11 @@ def test_new_run_geometry_never_uses_replaced_model(
     snapshot_model_geometry(root, "test", revision, snapshot)
     results = run / "results"
     results.mkdir()
-    (results / "impact_assets.json").write_text(json.dumps({"assets": [{
-        "id": "A", "name": "Asset",
-        "reference_location": {"longitude": 14, "latitude": 45},
-        "damage": {"expected_counts": {"D4": 2, "D5": 3}},
-    }]}), encoding="utf-8")
+    asset = _impact_asset(aggregated=False)
+    asset["reference_location"] = {"longitude": 14, "latitude": 45}
+    (results / "impact_assets.json").write_text(
+        json.dumps(_impact_payload([asset])), encoding="utf-8",
+    )
     shutil.rmtree(folder)
     replacement = _make_revision_bundle(root)
     (replacement / "geometry.geojson").write_text(json.dumps({
@@ -1862,3 +1912,41 @@ def test_model_import_header_rejected_before_binary_transfer(
         assert response["error"]["code"] == "MODEL_INVALID"
         assert "already exists" in response["error"]["message"]
     assert sorted(p.name for p in root.iterdir()) == ["existing"]
+
+
+def test_mixed_geometry_preserves_every_asset(client, tmp_path):
+    _make_run(tmp_path, "job_000001", {"model_id": "test"})
+    folder = tmp_path / "runs/job_000001/results"
+    folder.mkdir()
+    assets = [_impact_asset(), _impact_asset("B", aggregated=False),
+              _impact_asset("C", evaluated=False)]
+    data = _impact_payload(assets)
+    (folder / "impact_assets.json").write_text(
+        json.dumps(data), encoding="utf-8",
+    )
+    geometry = tmp_path / "models/test"
+    geometry.mkdir(parents=True, exist_ok=True)
+    polygon = {"type": "Polygon", "coordinates": [
+        [[13, 46], [14, 46], [14, 47], [13, 46]],
+    ]}
+    layer = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"id": "A"}, "geometry": polygon},
+    ]}
+    path = geometry / "geometry.geojson"
+    path.write_text(json.dumps(layer), encoding="utf-8")
+    url = "/api/v1/runs/job_000001"
+    response = client.get(url + "/layer/damage")
+    assert response.status_code == 200
+    result = response.get_json()
+    assert result["damage_scale"] == data["damage_scale"]
+    features = {feature["id"]: feature for feature in result["features"]}
+    assert set(features) == {"A", "B", "C"}
+    assert features["A"]["geometry"] == polygon
+    assert features["B"]["geometry"]["type"] == "Point"
+    assert features["B"]["properties"]["aggregated"] is False
+    assert features["C"]["properties"]["damage"]["expected_counts"] == {}
+    assert client.get(url + "/download/geojson").get_json() == result
+    assert client.get(url + "/impact-assets").get_json()["assets"] == assets
+    layer["features"][0]["geometry"]["coordinates"] = []
+    path.write_text(json.dumps(layer), encoding="utf-8")
+    assert client.get(url + "/layer/damage").status_code == 422

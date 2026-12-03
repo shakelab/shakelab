@@ -104,130 +104,65 @@ function formatPopupNumber(value, decimals = 1) {
     return number.toFixed(decimals);
 }
 
-function getDamageColor(value) {
-    if (value === null || value === undefined || !Number.isFinite(value)) {
-        return "#9ca3af";
-    }
+const COUNT_BREAKS = [5, 20, 50, 100, 200, 500];
+const FRACTION_BREAKS = [0.01, 0.05, 0.10, 0.25, 0.50, 0.75];
+const DAMAGE_COLORS = [
+    "#fff3c9", "#fee8a8", "#fdd17a", "#fdae61",
+    "#f46d43", "#d73027", "#a50026"
+];
 
-    if (value < 5) {
-        return "#ffffff";
-    }
-    if (value < 20) {
-        return "#fee8a8";
-    }
-    if (value < 50) {
-        return "#fdd17a";
-    }
-    if (value < 100) {
-        return "#fdae61";
-    }
-    if (value < 200) {
-        return "#f46d43";
-    }
-    if (value < 500) {
-        return "#d73027";
-    }
-
-    return "#a50026";
+function getDamageColor(value, count = isCountView()) {
+    if (!Number.isFinite(value) || value < 0) return "#9ca3af";
+    if (value === 0) return "#ffffff";
+    const breaks = count ? COUNT_BREAKS : FRACTION_BREAKS;
+    const index = breaks.findIndex(limit => value < limit);
+    return DAMAGE_COLORS[index < 0 ? DAMAGE_COLORS.length - 1 : index];
 }
 
 function styleScenarioFeature(feature, layerName = "damage") {
-    const damage = getFeatureValue(feature, [
-        "damage_d4_d5",
-        "D4_D5",
-        "d4_d5"
-    ]);
-
+    const asset = feature.properties || {};
     return {
-        color: "#374151",
-        weight: 0.7,
+        color: asset.critical ? "#111827" : "#374151",
+        weight: asset.critical ? 2 : 0.7,
         opacity: 0.8,
         fillColor: layerName === "damage" ?
-            getDamageColor(damage === null ? null : Number(damage)) : "#64748b",
+            getDamageColor(damageMetricValue(asset)) : "#64748b",
         fillOpacity: 0.65
     };
 }
 
 function bindScenarioPopup(feature, layer) {
-    const props = feature.properties || {};
-
-    const assetId = getFeatureValue(feature, [
-        "asset_id",
-        "id"
-    ]);
-
-    const name = getFeatureValue(feature, [
-        "name",
-        "asset_name"
-    ]);
-
-    const totalBuildings = getFeatureValue(feature, [
-        "n_units",
-        "total_units",
-        "count"
-    ]);
-
-    const severe = getFeatureValue(feature, [
-        "damage_d4_d5",
-        "d4_d5",
-        "D4_D5"
-    ]);
-
-    const pga = getFeatureValue(feature, [
-        "pga",
-        "PGA"
-    ]);
-
+    const asset = feature.properties || {};
     const html = `
-        <div class="popup-title">${safeValue(name)}</div>
-        <div class="popup-row">
-            <span class="popup-label">Asset ID</span>
-            <span>${safeValue(assetId)}</span>
-        </div>
-        <div class="popup-row">
-            <span class="popup-label">Units</span>
-            <span>${formatPopupNumber(totalBuildings, 1)}</span>
-        </div>
-        <div class="popup-row">
-            <span class="popup-label">Expected D4+D5</span>
-            <span>${formatPopupNumber(severe, 1)}</span>
-        </div>
-        <div class="popup-row">
-            <span class="popup-label">PGA (g)</span>
-            <span>${formatPopupNumber(pga, 3)}</span>
-        </div>
-    `;
-
+        <div class="popup-title">${safeValue(asset.name)}</div>
+        <div class="popup-row"><span class="popup-label">Asset ID</span>
+            <span>${safeValue(asset.id ?? feature.id)}</span></div>
+        <div class="popup-row"><span class="popup-label">Type</span>
+            <span>${asset.aggregated === true ? "Aggregated" :
+                asset.aggregated === false ? "Individual" : "Unavailable"}</span></div>
+        <div class="popup-row"><span class="popup-label">Evaluated / inventory</span>
+            <span>${formatPopupNumber(asset.evaluated_units, 0)} /
+                ${formatPopupNumber(asset.n_units, 0)}</span></div>
+        <div class="popup-row"><span class="popup-label">${safeValue(damageMetricLabel())}</span>
+            <span>${formatDamageMetric(damageMetricValue(asset))}</span></div>
+        <div class="popup-row"><span class="popup-label">Geometry</span>
+            <span>${asset.geometry_source === "reference_location" ?
+                "Reference point" : "Model geometry"}</span></div>`;
     layer.bindPopup(html);
+    layer.on("click", () => renderSelectedAsset(asset.id ?? feature.id));
 }
 
 function pointToLayer(feature, latlng, layerName = "damage") {
-    const damage = getFeatureValue(feature, [
-        "damage_d4_d5",
-        "D4_D5",
-        "d4_d5"
-    ]);
-
-    const units = getFeatureValue(feature, [
-        "n_units",
-        "count",
-        "asset_count"
-    ]);
-
-    let radius = 5;
-
-    if (units !== null && !Number.isNaN(Number(units))) {
-        radius = Math.max(4, Math.min(14, Math.sqrt(Number(units)) * 0.35));
-    }
-
+    const asset = feature.properties || {};
+    const style = styleScenarioFeature(feature, layerName);
+    // Geometry does not determine asset semantics. A dashed aggregate
+    // reference point differs from a solid single-building marker.
     return L.circleMarker(latlng, {
-        radius: radius,
-        color: "#374151",
-        weight: 0.7,
-        opacity: 0.9,
-        fillColor: layerName === "damage" ?
-            getDamageColor(damage === null ? null : Number(damage)) : "#64748b",
-        fillOpacity: 0.75
+        ...style,
+        radius: asset.aggregated === true ? 8 : 5,
+        dashArray: asset.aggregated === true ? "3 2" : null,
+        weight: asset.critical ? 3 : 1.5,
+        fillOpacity: 0.9
     });
 }
 
@@ -240,6 +175,8 @@ function setScenarioLayer(geojson, { layerName = "damage", fit = true } = {}) {
     }
 
     scenarioLayer = L.geoJSON(geojson, {
+        filter: feature => layerName !== "damage" ||
+            assetInDamageGroup(feature.properties || {}),
         style: feature => styleScenarioFeature(feature, layerName),
         pointToLayer: (feature, latlng) => pointToLayer(feature, latlng, layerName),
         onEachFeature: bindScenarioPopup
@@ -304,26 +241,41 @@ function setLegend(items) {
     legend.innerHTML = items.map((item) => {
         return `
             <div class="legend-row">
-                <span class="legend-color"
+                <span class="legend-color${item.marker === "aggregate" ?
+                    " legend-aggregate-point" : item.marker === "individual" ?
+                    " legend-individual-point" : item.marker === "critical" ?
+                    " legend-critical" : ""}"
                       style="background:${item.color};"></span>
-                <span>${item.label}</span>
+                <span>${safeValue(item.label)}</span>
             </div>
         `;
     }).join("");
 }
 
 function setDefaultDamageLegend() {
-    setLegend([
-        {label: "Expected D4+D5 units", color: "transparent"},
-        {label: "0–5", color: "#ffffff"},
-        {label: "5–20", color: "#fee8a8"},
-        {label: "20–50", color: "#fdd17a"},
-        {label: "50–100", color: "#fdae61"},
-        {label: "100–200", color: "#f46d43"},
-        {label: "200–500", color: "#d73027"},
-        {label: "500+", color: "#a50026"},
-        {label: "Unavailable", color: "#9ca3af"}
-    ]);
+    const count = isCountView();
+    const breaks = count ? COUNT_BREAKS : FRACTION_BREAKS;
+    const format = value => count ? String(value) : Math.round(value * 100) + "%";
+    const items = [{label: damageMetricLabel(), color: "transparent"},
+        {label: "0", color: "#ffffff"}];
+    for (let i = 0; i <= breaks.length; i++) {
+        const lower = i === 0 ? ">0" : format(breaks[i - 1]);
+        const label = i === breaks.length ? lower + "+" :
+            lower + " – <" + format(breaks[i]);
+        items.push({label, color: DAMAGE_COLORS[i]});
+    }
+    items.push({label: "Unavailable", color: "#9ca3af"});
+    if (AppState.damageView.group !== "individual") {
+        items.push({label: "Aggregate reference point", color: "#ffffff",
+            marker: "aggregate"});
+    }
+    if (AppState.damageView.group !== "aggregated") {
+        items.push({label: "Individual building", color: "#ffffff",
+            marker: "individual"});
+    }
+    items.push({label: "Critical asset outline", color: "transparent",
+        marker: "critical"});
+    setLegend(items);
 }
 
 function toggleLegend() {

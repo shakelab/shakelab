@@ -101,10 +101,38 @@
                             <p id="asset-selection-feedback" role="status"></p>
                         </div>
                     </div>
+                    <div id="impact-controls" class="impact-controls">
+                        <label>Assets
+                            <select id="damage-group" disabled>
+                                <option value="all">All assets</option>
+                                <option value="aggregated">Aggregated</option>
+                                <option value="individual">Individual</option>
+                            </select>
+                        </label>
+                        <label>Damage convention
+                            <select id="damage-mode" disabled>
+                                <option value="state">State</option>
+                                <option value="exceed">Exceedance</option>
+                            </select>
+                        </label>
+                        <label>Damage level
+                            <select id="damage-level" disabled></select>
+                        </label>
+                        <label>Metric
+                            <select id="damage-metric" disabled>
+                                <option value="fraction">Fraction / probability</option>
+                                <option value="count">Expected units</option>
+                            </select>
+                        </label>
+                        <label class="damage-chart-option">
+                            <input id="damage-damaged-only" type="checkbox" disabled>
+                            Hide no-damage state in chart
+                        </label>
+                    </div>
                     <div id="impact-overview" aria-live="polite">
                         No aggregate summary available.
                     </div>
-                    <h3 class="impact-section-heading">Top 10 assets by D4+D5</h3>
+                    <h3 class="impact-section-heading">Asset rankings</h3>
                     <div id="impact-assets-summary">
                         <div class="empty-state">No impact results available.</div>
                     </div>

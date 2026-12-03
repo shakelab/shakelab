@@ -165,6 +165,9 @@ function clearRunResults(message = "No impact results available.") {
     if (feedback) feedback.textContent = "";
     setAvailableLayers([]);
     setImpactAssets([]);
+    AppState.damageScale = null;
+    AppState.impactSummary = null;
+    AppState.selectedAssetId = null;
     renderLayerSelector();
     clearScenarioLayer();
     clearAssetHighlight();
@@ -363,7 +366,8 @@ async function loadSelectedLayer(jobId, generation = selectionGeneration,
             setDefaultDamageLegend();
         }
         setMapMessage(layerData.features.length
-            ? `Scenario ${jobId} — ${layerName}`
+            ? `Scenario ${jobId} — ${layerName === "damage" ?
+                damageMetricLabel() : layerName}`
             : `Scenario ${jobId} — no mapped features`);
         return true;
     } catch (error) {
@@ -419,7 +423,9 @@ async function loadImpactAssets(jobId, generation) {
         const items = Array.isArray(payload) ? payload : payload?.assets;
         if (!Array.isArray(items)) throw new Error("Invalid asset list.");
         setImpactAssets(items);
+        configureDamageControls(payload?.damage_scale, items);
         renderImpactAssets(AppState.impactAssets);
+        if (AppState.impactSummary) renderImpactSummary(AppState.impactSummary);
         impactResultsReady = true;
         updateResultActions();
         return true;
@@ -436,6 +442,7 @@ async function loadImpactSummary(jobId, generation) {
     try {
         const summary = await getRunImpactSummary(jobId);
         if (!selectionIsCurrent(jobId, generation)) return;
+        AppState.impactSummary = summary;
         renderImpactSummary(summary);
     } catch (error) {
         if (!selectionIsCurrent(jobId, generation)) return;
@@ -457,6 +464,10 @@ async function selectRun(jobId, { refresh = false } = {}) {
     highlightSelectedRun(jobId);
     if (!refresh) {
         setSelectedLayer(CONFIG.defaultLayer || "damage");
+        // A newly selected mixed scenario starts with both inventories.
+        AppState.damageView.group = "all";
+        AppState.damageView.metric = "fraction";
+        AppState.damageView.level = "";
     }
     clearDetails("Loading scenario...");
     clearRunResults("Loading scenario...");
@@ -586,6 +597,13 @@ function bindAppEvents() {
     });
 
     bindMapControls();
+    bindDamageControls(() => {
+        if (AppState.selectedLayer === "damage" && AppState.selectedRunId &&
+                isCompletedRun(AppState.selectedRun || {})) {
+            loadSelectedLayer(AppState.selectedRunId, selectionGeneration,
+                {fit: false});
+        }
+    });
 
     const redrawArchive = () => {
         renderArchive(applyFilters(AppState.runs, AppState.filters));

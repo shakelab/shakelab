@@ -99,31 +99,3 @@ class ResultLayer:
             "path": self.path,
             "title": self.title,
         }
-
-
-@dataclass(frozen=True)
-class AssetImpact:
-    """Asset-level impact summary."""
-
-    name: str | None = None
-    asset_id: str | None = None
-    damaged_buildings: float | int | None = None
-    d4_d5: float | int | None = None
-    pga: float | None = None
-    intensity: str | float | None = None
-    raw: JsonDict = field(default_factory=dict)
-
-    def to_dict(self) -> JsonDict:
-        """Return a JSON-serializable representation."""
-        data = dict(self.raw)
-
-        data.update({
-            "name": self.name,
-            "asset_id": self.asset_id,
-            "damaged_buildings": self.damaged_buildings,
-            "d4_d5": self.d4_d5,
-            "pga": self.pga,
-            "intensity": self.intensity,
-        })
-
-        return data

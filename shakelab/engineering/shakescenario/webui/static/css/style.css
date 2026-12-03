@@ -1249,3 +1249,44 @@ button.primary:disabled, .nav-button.primary:disabled {
         grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
     }
 }
+
+
+/* Damage selection controls are shared by rankings, charts and map. */
+.impact-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--color-border);
+    flex: 0 0 auto;
+}
+.impact-controls select { min-width: 0; width: 100%; }
+.damage-chart-option {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+}
+.damage-chart-option input { min-height: 0; }
+.impact-group-heading { padding: 7px 12px; margin: 0; font-size: 13px; }
+.impact-coverage-note { font-size: 12px; color: var(--color-muted); }
+.asset-damage-distribution { grid-column: 1 / -1; }
+#pane-impact { overflow: auto; }
+#impact-overview { max-height: none; flex: 0 0 auto; overflow: visible; }
+#impact-assets-summary { flex: 0 0 auto; max-height: 300px; }
+
+.legend-aggregate-point {
+    width: 16px;
+    height: 16px;
+    border: 2px dashed #374151;
+    border-radius: 50%;
+}
+.legend-individual-point {
+    width: 10px;
+    height: 10px;
+    border: 1.5px solid #374151;
+    border-radius: 50%;
+    margin: 0 3px;
+}
+.legend-critical {
+    border: 2px solid #111827;
+}

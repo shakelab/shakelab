@@ -197,8 +197,9 @@ result artifacts. Completed runs load layer inventory and asset summary
 independently; request generations prevent stale responses from replacing
 a newer run or layer. JSON and damage GeoJSON downloads are enabled
 only after successful corresponding result reads; Report remains
-disabled. The damage map uses expected D4+D5 counts and a distinct
-unavailable color; other layers are neutral, not styled as damage.
+disabled. The damage map uses selectable state or exceedance metrics
+and a distinct unavailable color; other layers are neutral, not styled
+as damage.
 Clicking a top-ten asset highlights its matching feature when present.
 Numeric missing values are displayed as unavailable rather than zero.
 
@@ -214,9 +215,10 @@ unless it no longer exists; an explicitly accepted scenario is revealed
 if it matches the filters.
 
 GET /api/v1/runs/<job_id>/impact-summary reads the canonical
-impact_summary.json artifact. The result overview shows the asset count,
-total exposure units and expected counts in the declared damage-scale
-order, independently of the map and top-ten asset table. Missing or
+impact_summary.json artifact. The result overview shows group-specific
+asset counts, evaluated and total exposure units, coverage and damage
+metrics in the declared scale order. Map and rankings share the selected
+asset scope, convention and level. Missing or
 invalid summaries do not prevent access to other completed artifacts.
 
 GET /api/v1/runs/<job_id>/download/csv exports one row per asset, including
@@ -225,7 +227,7 @@ and each IMT's median, sigma_ln and provider ID. IMT values retain their
 native units. Missing values are empty, not zero; text formula prefixes
 are neutralized for spreadsheet safety. The complete JSON remains
 authoritative, including typology breakdowns. No calculation is repeated.
-The existing top-ten/map damage metric remains D4+D5-specific.
+Rankings and map share the selected damage convention, level and metric.
 
 
 ## Model inspection and run provenance
@@ -288,3 +290,20 @@ archive filters, pagination and sorting are retained. The next
 scientific/visualization increments are specified in
 [ROADMAP.md](../../../../docs/engineering/shakescenario/ROADMAP.md).
 Browser verification at normal zoom is still required.
+
+
+## Generalized damage presentation (increment 3)
+
+Regenerate experimental runs with impact artifact schema 2.0.0. The
+Impact controls select asset scope, state/exceedance, ordered damage
+level and expected counts (aggregated scope only) or evaluated-unit
+fractions / individual probabilities. The default threshold is the
+highest level of the declared scale, not a hard-coded severity label.
+Mixed inventories are shown together on a common fractional map but
+ranked and summarized separately; overlap is not assessed. Zero is
+distinct from unavailable. A missing geometry falls back to the
+reference point per asset; malformed geometry is rejected. JSON and
+GeoJSON retain complete nested scientific fields; CSV exports both
+probability views and expected-count/fraction views for every asset.
+No scientific probability conversion occurs in JavaScript. The
+existing single layer selector remains until increment 4.

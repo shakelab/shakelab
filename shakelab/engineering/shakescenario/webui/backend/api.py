@@ -486,15 +486,8 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
 
     @api.get("/runs/<job_id>/impact-assets")
     def run_impact_assets(job_id: str):
-        """Return asset-level impact summary for one run."""
-        items = [
-            item.to_dict()
-            for item in repository.read_impact_assets_summary(job_id)
-        ]
-
-        return jsonify({
-            "assets": items,
-        })
+        """Return all impact assets and their declared scale."""
+        return jsonify(repository.read_impact_assets_summary(job_id))
 
     @api.get("/runs/<job_id>/impact-summary")
     def run_impact_summary(job_id: str):
@@ -510,7 +503,7 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
         """Export every impact asset, not only the top-ten table."""
         data = repository.read_impact_assets_object(job_id)
         return Response(
-            impact_assets_csv(data["assets"]),
+            impact_assets_csv(data),
             content_type="text/csv; charset=utf-8",
             headers={
                 "Content-Disposition": (

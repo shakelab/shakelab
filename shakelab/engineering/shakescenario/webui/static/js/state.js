@@ -19,6 +19,11 @@ const AppState = {
     archiveStatus: "unknown",
     submittingScenario: false,
     impactAssets: [],
+    impactSummary: null,
+    damageScale: null,
+    damageView: {group: "all", mode: "exceed", level: "",
+        metric: "fraction", damagedOnly: false},
+    selectedAssetId: null,
     availableLayers: []
 };
 

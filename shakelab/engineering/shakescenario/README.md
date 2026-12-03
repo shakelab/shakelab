@@ -905,12 +905,12 @@ Apache proxy and read-only smoke check. Installation of an existing
 production instance, migration and restart recovery are not automated.
 
 
-### Impact result semantics (schema 1.1.0)
+### Impact result semantics
 
 Impact calculations store normalized mutually exclusive state
-probabilities internally; `ImpactConfig.output` selects the exported
-probability view (state or exceedance). Expected counts always use
-exclusive states. The library exposes both views without repeating the
+probabilities internally; `ImpactConfig.output` selects the library
+probability view (state or exceedance). The canonical artifact archives
+both views. Base expected counts use exclusive states. The library exposes both views without repeating the
 ground-motion or fragility evaluation. `normalize_asset_probabilities`
 must be true; `typology_weighting` can be count or uniform. Only the
 count-weighted normalized mixture equals the expected fraction among
@@ -923,5 +923,19 @@ The new artifact records `aggregated` and `critical` explicitly. The
 summary includes individual and aggregated inventory groups and marks
 the overall sum as an inventory-record sum with overlap not assessed.
 Different declared damage-scale IDs or level orders are rejected rather
-than implicitly combined. Step 3 will generalize the frontend metrics
-using these results; historical experimental runs may be regenerated.
+than implicitly combined. Historical experimental runs must be
+regenerated when their artifact schema is no longer supported.
+
+
+### Impact artifact schema 2.0.0
+
+New runs serialize explicit `state_probabilities` and
+`exceedance_probabilities`, together with `expected_counts`,
+`expected_exceedance_counts`, `expected_fractions` and
+`expected_exceedance_fractions`. All derived views are produced by
+ShakeLab, with fractions relative to evaluated inventory units.
+The configuration output still selects the library's probability
+view; both views are always archived. The summary records the same
+expected-count/fraction metrics by inventory group. Unavailable
+distributions are empty, not zero. Older experimental artifacts
+must be regenerated; no automatic deletion is performed.

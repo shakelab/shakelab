@@ -72,6 +72,7 @@ __all__ = [
     "compute_impact_scenario",
     "damage_probabilities",
     "state_to_exceedance",
+    "expected_exceedance_counts",
     "save_impact_result",
     "save_impact_summary",
     "build_impact_summary",
@@ -706,9 +707,8 @@ def _build_damage_scale(
     associated exceedance probabilities P(DS >= Dk). Expected counts are
     always expressed as mutually exclusive state counts D0..Dn.
 
-    The probability output may be either:
-    - "exceed": D1..Dn
-    - "state": D0..Dn
+    Both probability views are archived. The output configuration
+    records the preferred library view (state or exceedance).
     """
     if not result.assets:
         raise ValueError("Empty ImpactResult: no assets were computed.")
@@ -719,10 +719,6 @@ def _build_damage_scale(
             or config.output != result.probability_output
             or config.typology_weighting != result.typology_weighting):
         raise ValueError("Impact configuration does not match the result.")
-    probability_levels = (
-        state_levels if result.probability_output == "state"
-        else state_levels[1:]
-    )
     for asset in result.assets.values():
         if not asset.evaluated_units:
             continue
@@ -734,11 +730,65 @@ def _build_damage_scale(
         "id": result.damage_scale_id,
         "output": result.probability_output,
         "levels": state_levels,
-        "probability_levels": probability_levels,
+        "state_probability_levels": state_levels,
+        "exceedance_probability_levels": state_levels[1:],
         "no_damage_key": no_damage_key,
         "expected_counts_convention": "state",
         "probability_weighting": result.typology_weighting,
-        "probability_population": "evaluated_units",
+        "probability_population": (
+            "evaluated_units" if result.typology_weighting == "count"
+            else "evaluated_typologies"
+        ),
+        "expected_fraction_denominator": "evaluated_units",
+    }
+
+
+def expected_exceedance_counts(
+    counts: Mapping[str, float],
+    levels: Sequence[str],
+) -> Dict[str, float]:
+    """Sum mutually exclusive expected counts at or above each level.
+
+    The first ordered level is the no-damage state. An empty distribution
+    denotes unavailable results, not zero damage.
+    """
+    if not counts:
+        return {}
+    if (len(levels) < 2 or len(set(levels)) != len(levels)
+            or set(counts) != set(levels)):
+        raise ValueError("Expected counts do not match damage levels.")
+    values = [float(counts[level]) for level in levels]
+    if any(not isfinite(value) or value < 0 for value in values):
+        raise ValueError("Invalid expected counts.")
+    return {
+        level: sum(values[index:])
+        for index, level in enumerate(levels) if index > 0
+    }
+
+
+def _expected_metrics(
+    counts: Mapping[str, float],
+    levels: Sequence[str],
+    evaluated_units: float,
+) -> Dict[str, Any]:
+    """Return both expected-count and evaluated-unit fraction views."""
+    if not evaluated_units:
+        return {
+            key: {} for key in (
+                "expected_counts", "expected_exceedance_counts",
+                "expected_fractions", "expected_exceedance_fractions",
+            )
+        }
+    cumulative = expected_exceedance_counts(counts, levels)
+    return {
+        "expected_counts": dict(counts),
+        "expected_exceedance_counts": cumulative,
+        "expected_fractions": {
+            key: value / evaluated_units for key, value in counts.items()
+        },
+        "expected_exceedance_fractions": {
+            key: value / evaluated_units for key, value in cumulative.items()
+        },
     }
 
 
@@ -777,13 +827,12 @@ def _serialize_impact_assets(
             "critical": asset.critical,
             "ground_motion": gm_out,
             "damage": {
-                "probabilities": {
-                    k: float(v) for k, v in asset.probabilities.items()
-                },
-                "expected_counts": {
-                    k: float(v) for k, v in asset.expected_counts.items()
-                },
-                "expected_fractions": asset.expected_fractions,
+                "state_probabilities": asset.state_probabilities,
+                "exceedance_probabilities": asset.exceedance_probabilities,
+                **_expected_metrics(
+                    asset.expected_counts, result.damage_levels,
+                    asset.evaluated_units,
+                ),
             },
         }
 
@@ -795,14 +844,13 @@ def _serialize_impact_assets(
                         "taxonomy": str(typ.taxonomy),
                         "count": float(typ.count),
                         "damage": {
-                            "probabilities": {
-                                k: float(v)
-                                for k, v in typ.probabilities.items()
-                            },
-                            "expected_counts": {
-                                k: float(v)
-                                for k, v in typ.expected_counts.items()
-                            },
+                            "state_probabilities": typ.state_probabilities,
+                            "exceedance_probabilities":
+                                typ.exceedance_probabilities,
+                            **_expected_metrics(
+                                typ.expected_counts, result.damage_levels,
+                                typ.count,
+                            ),
                         },
                     }
                 )
@@ -847,7 +895,7 @@ def save_impact_result(
 
     payload: Dict[str, Any] = {
         "type": "ShakeScenarioImpactAssets",
-        "schema_version": "1.1.0",
+        "schema_version": "2.0.0",
         "damage_scale": _build_damage_scale(result, config),
         "assets": _serialize_impact_assets(result),
     }
@@ -926,17 +974,13 @@ def build_impact_summary(
         inventory = group["total_units"]
         evaluated = group["evaluated_units"]
         group["coverage_fraction"] = evaluated / inventory if inventory else None
-        if not evaluated:
-            group["expected_counts"] = None
-        group["expected_fractions"] = (
-            {key: value / evaluated
-             for key, value in group["expected_counts"].items()}
-            if evaluated else None
-        )
+        group.update(_expected_metrics(
+            group["expected_counts"], levels, evaluated,
+        ))
 
     return {
         "type": "ShakeScenarioImpactSummary",
-        "schema_version": "1.1.0",
+        "schema_version": "2.0.0",
         "asset_count": len(result.assets),
         "total_units": float(total_units),
         "evaluated_units": float(evaluated_units),
@@ -944,13 +988,7 @@ def build_impact_summary(
         "aggregation_scope": "inventory_records_overlap_not_assessed",
         "groups": groups,
         "damage_scale": damage_scale,
-        "expected_counts": {
-            k: float(v) for k, v in expected_totals.items()
-        },
-        "expected_fractions": {
-            key: value / evaluated_units
-            for key, value in expected_totals.items()
-        },
+        **_expected_metrics(expected_totals, levels, evaluated_units),
         "ground_motion": imt_stats,
     }
 

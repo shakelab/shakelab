@@ -20,12 +20,11 @@ from .errors import (
 from .models import (
     EventInfo,
     JsonDict,
-    AssetImpact,
     ResultLayer,
     ScenarioRun,
     parse_run_id,
 )
-from .layers import build_impact_geojson
+from .layers import asset_properties, build_impact_geojson
 
 LOGGER = logging.getLogger(__name__)
 
@@ -341,40 +340,16 @@ class ScenarioRepository:
 
         raise missing_artifact()
 
-    def read_impact_assets_summary(self, job_id: str) -> list[AssetImpact]:
-        """Read asset-level impact summary for the impact table."""
-        assets = self._read_impact_assets(job_id)
-        items = []
-
-        for asset in assets:
-            if not isinstance(asset, dict):
-                continue
-
-            asset_id = str(asset.get("id", ""))
-            asset_name = asset.get("name")
-    
-            properties = self._damage_properties(asset_id, asset)
-    
-            items.append(AssetImpact(
-                name=(
-                    str(asset_name)
-                    if asset_name is not None
-                    else None
-                ),
-                asset_id=asset_id,
-                damaged_buildings=properties.get("damage"),
-                d4_d5=properties.get("damage_d4_d5"),
-                pga=properties.get("pga"),
-                intensity=None,
-                raw=properties,
-            ))
-
-        items.sort(
-            key=lambda item: self._as_float(item.d4_d5) or 0.0,
-            reverse=True,
-        )
-
-        return items[:10]
+    def read_impact_assets_summary(self, job_id: str) -> JsonDict:
+        """Return every asset and the scale, without typology breakdowns."""
+        impact = self._read_impact_assets_object(job_id)
+        return {
+            "damage_scale": impact["damage_scale"],
+            "assets": [
+                asset_properties(asset, include_typologies=False)
+                for asset in impact["assets"]
+            ],
+        }
 
     def read_error(self, job_id: str) -> str | None:
         """Read an optional error log from a verified run directory."""
@@ -428,46 +403,37 @@ class ScenarioRepository:
     def _impact_summary_path(self, job_id: str) -> Path:
         return self._artifact_path(job_id, "impact_summary")
 
-    def _read_impact_assets(self, job_id: str) -> list[JsonDict]:
-        return self._read_impact_assets_object(job_id)["assets"]
-
     def read_impact_summary(self, job_id: str) -> JsonDict:
-        """Read the canonical aggregate summary, preserving damage levels."""
+        """Read grouped summaries with explicit state and exceedance views."""
         summary = self._read_json(self._impact_summary_path(job_id))
-        if not isinstance(summary, dict):
+        if (not isinstance(summary, dict)
+                or summary.get("type") != "ShakeScenarioImpactSummary"):
             raise invalid_artifact()
-        scale = summary.get("damage_scale")
-        counts = summary.get("expected_counts")
-        assets = summary.get("asset_count")
-        units = summary.get("total_units")
-
-        def nonnegative(value: Any) -> bool:
-            return (
-                isinstance(value, (int, float))
-                and not isinstance(value, bool)
-                and (not isinstance(value, float) or math.isfinite(value))
-                and value >= 0
-            )
-
-        if (
-            not isinstance(scale, dict)
-            or not isinstance(counts, dict)
-            or type(assets) is not int or assets < 0
-            or not nonnegative(units)
-        ):
+        self._require_impact_schema(summary)
+        if (not isinstance(summary.get("groups"), dict)
+                or set(summary["groups"]) != {"aggregated", "individual"}):
             raise invalid_artifact()
-        levels = scale.get("levels")
-        if (
-            not isinstance(levels, list) or not levels
-            or any(not isinstance(level, str) or not level
-                   for level in levels)
-            or len(set(levels)) != len(levels)
-            or set(levels) != set(counts)
-            or any(not nonnegative(value) for value in counts.values())
-            or scale.get("expected_counts_convention") != "state"
-            or scale.get("no_damage_key") not in levels
-        ):
-            raise invalid_artifact()
+        levels = self._impact_levels(summary.get("damage_scale"))
+        for group in (summary, *summary["groups"].values()):
+            if not isinstance(group, dict):
+                raise invalid_artifact()
+            assets = group.get("asset_count")
+            units = group.get("total_units")
+            evaluated = group.get("evaluated_units")
+            if (type(assets) is not int or assets < 0
+                    or not self._impact_number(units)
+                    or not self._impact_number(evaluated)
+                    or not 0 <= evaluated <= units):
+                raise invalid_artifact()
+            coverage = group.get("coverage_fraction")
+            if units:
+                if (not self._impact_number(coverage)
+                        or not math.isclose(coverage, evaluated / units,
+                                            abs_tol=1e-10)):
+                    raise invalid_artifact()
+            elif coverage is not None:
+                raise invalid_artifact()
+            self._validate_expected_metrics(group, levels, evaluated)
         return summary
 
     def read_model_provenance(
@@ -564,140 +530,133 @@ class ScenarioRepository:
         return self._read_impact_assets_object(job_id)
 
     def _read_impact_assets_object(self, job_id: str) -> JsonDict:
-        """Read a canonical or historical impact-assets object."""
+        """Read the current canonical impact artifact, rejecting old schemas."""
         impact = self._read_json(self._impact_assets_path(job_id))
-        if isinstance(impact, list):
-            impact = {"assets": impact}
-        if not isinstance(impact, dict):
+        if (not isinstance(impact, dict)
+                or impact.get("type") != "ShakeScenarioImpactAssets"
+                or not isinstance(impact.get("assets"), list)):
             raise invalid_artifact()
-        assets = impact.get("assets")
-        if not isinstance(assets, list):
-            raise invalid_artifact()
-        for asset in assets:
+        self._require_impact_schema(impact)
+        levels = self._impact_levels(impact.get("damage_scale"))
+        identifiers = set()
+        for asset in impact["assets"]:
             if not isinstance(asset, dict):
                 raise invalid_artifact()
-            for key in ("damage", "ground_motion", "reference_location"):
-                if asset.get(key) is not None and not isinstance(
-                    asset[key], dict,
-                ):
-                    raise invalid_artifact()
-            damage = asset.get("damage") or {}
-            for key in ("expected_counts", "probabilities"):
-                if damage.get(key) is not None and not isinstance(
-                    damage[key], dict,
-                ):
-                    raise invalid_artifact()
-            pga = (asset.get("ground_motion") or {}).get("PGA")
-            if pga is not None and not isinstance(pga, (dict, int, float)):
+            identifier = asset.get("id")
+            if (not isinstance(identifier, str) or not identifier
+                    or identifier in identifiers
+                    or type(asset.get("aggregated")) is not bool):
                 raise invalid_artifact()
+            identifiers.add(identifier)
+            location = asset.get("reference_location")
+            damage = asset.get("damage")
+            gm = asset.get("ground_motion")
+            if not all(isinstance(obj, dict)
+                       for obj in (location, damage, gm)):
+                raise invalid_artifact()
+            n = asset.get("n_units")
+            evaluated = asset.get("evaluated_units")
+            if (not self._impact_number(n) or n <= 0
+                    or not self._impact_number(evaluated)
+                    or not 0 <= evaluated <= n
+                    or not self._impact_number(asset.get("coverage_fraction"))
+                    or not math.isclose(asset["coverage_fraction"],
+                                        evaluated / n, abs_tol=1e-10)
+                    or (not asset["aggregated"] and n != 1)
+                    or not self._impact_number(location.get("longitude"))
+                    or not self._impact_number(location.get("latitude"))
+                    or not -180 <= location["longitude"] <= 180
+                    or not -90 <= location["latitude"] <= 90):
+                raise invalid_artifact()
+            self._validate_expected_metrics(damage, levels, evaluated)
+            for key, level_set in (
+                ("state_probabilities", levels),
+                ("exceedance_probabilities", levels[1:]),
+            ):
+                self._validate_damage_values(
+                    damage.get(key), level_set if evaluated else [],
+                    probability=True,
+                )
+            if evaluated and not math.isclose(
+                sum(damage["state_probabilities"].values()), 1,
+                abs_tol=1e-10,
+            ):
+                raise invalid_artifact()
+            for value in gm.values():
+                if (not isinstance(value, dict)
+                        or not self._impact_number(value.get("median"))
+                        or (value.get("sigma_ln") is not None
+                            and (not self._impact_number(value["sigma_ln"])
+                                 or value["sigma_ln"] < 0))):
+                    raise invalid_artifact()
         return impact
 
+    @staticmethod
+    def _require_impact_schema(data: JsonDict) -> None:
+        if data.get("schema_version") != "2.0.0":
+            raise ArtifactError(
+                "unsupported_impact_schema",
+                "Impact artifact schema is obsolete. Regenerate this run.",
+                422,
+            )
+
+    @staticmethod
+    def _impact_number(value: Any) -> bool:
+        try:
+            return type(value) in (int, float) and math.isfinite(value)
+        except OverflowError:
+            return False
+
+    @staticmethod
+    def _impact_levels(scale: Any) -> list[str]:
+        if not isinstance(scale, dict):
+            raise invalid_artifact()
+        levels = scale.get("levels")
+        if (not isinstance(levels, list) or len(levels) < 2
+                or any(not isinstance(level, str) or not level
+                       for level in levels)
+                or len(set(levels)) != len(levels)
+                or scale.get("no_damage_key") != levels[0]
+                or scale.get("output") not in ("state", "exceed")
+                or scale.get("expected_counts_convention") != "state"):
+            raise invalid_artifact()
+        return levels
+
+    @classmethod
+    def _validate_damage_values(cls, values, levels, *, probability=False):
+        if (not isinstance(values, dict) or set(values) != set(levels)
+                or any(not cls._impact_number(value) or value < 0
+                       or (probability and value > 1 + 1e-10)
+                       for value in values.values())):
+            raise invalid_artifact()
+
+    @classmethod
+    def _validate_expected_metrics(cls, data, levels, evaluated):
+        for key, level_set in (
+            ("expected_counts", levels),
+            ("expected_exceedance_counts", levels[1:]),
+            ("expected_fractions", levels),
+            ("expected_exceedance_fractions", levels[1:]),
+        ):
+            cls._validate_damage_values(
+                data.get(key), level_set if evaluated else [],
+                probability="fractions" in key,
+            )
+        if evaluated and not math.isclose(
+            sum(data["expected_counts"].values()), evaluated,
+            rel_tol=1e-10, abs_tol=1e-10,
+        ):
+            raise invalid_artifact()
+
     def _build_damage_layer(self, job_id: str) -> JsonDict:
-        """Build the damage GeoJSON layer for one run."""
+        """Build one layer containing all explicitly classified assets."""
         impact_assets = self._read_impact_assets_object(job_id)
         geometry = self._read_model_geometry(job_id)
-
         try:
-            return build_impact_geojson(
-                impact_assets,
-                geometry,
-                missing_geometry="skip",
-            )
-
-        except ValueError as error:
-            LOGGER.warning(
-                "Unable to build polygon damage layer for %s: %s. "
-                "Falling back to point damage layer.",
-                job_id,
-                error,
-            )
-
-        return self._build_point_damage_layer(job_id)
-
-    def _build_point_damage_layer(self, job_id: str) -> JsonDict:
-        """Build a point GeoJSON damage layer from asset impacts."""
-        features = []
-
-        for asset in self._read_impact_assets(job_id):
-            asset_id = asset.get("id")
-            location = asset.get("reference_location") or {}
-
-            lon = self._as_float(location.get("longitude"))
-            lat = self._as_float(location.get("latitude"))
-
-            if asset_id is None or lon is None or lat is None:
-                continue
-
-            features.append({
-                "type": "Feature",
-                "geometry": {
-                    "type": "Point",
-                    "coordinates": [lon, lat],
-                },
-                "properties": self._damage_properties(
-                    str(asset_id),
-                    asset,
-                ),
-            })
-
-        return {
-            "type": "FeatureCollection",
-            "features": features,
-        }
-
-    def _damage_properties(
-        self,
-        asset_id: str,
-        impact: JsonDict,
-    ) -> JsonDict:
-        """Return flattened damage properties for one asset."""
-        damage = impact.get("damage") or {}
-        expected = damage.get("expected_counts") or {}
-        probabilities = damage.get("probabilities") or {}
-        ground_motion = impact.get("ground_motion") or {}
-        pga = ground_motion.get("PGA") or {}
-        if isinstance(pga, (int, float)):
-            pga = {"median": pga}
-        location = impact.get("reference_location") or {}
-
-        d0 = self._as_number(expected.get("D0")) or 0
-        d1 = self._as_number(expected.get("D1")) or 0
-        d2 = self._as_number(expected.get("D2")) or 0
-        d3 = self._as_number(expected.get("D3")) or 0
-        d4 = self._as_number(expected.get("D4")) or 0
-        d5 = self._as_number(expected.get("D5")) or 0
-        pga_median = self._as_float(pga.get("median"))
-        pga_provider = pga.get("provider_id")
-        severe = d4 + d5
-        damage_total = severe
-
-        return {
-            "id": asset_id,
-            "asset_id": asset_id,
-            "name": impact.get("name"),
-            "n_units": self._as_number(impact.get("n_units")),
-            "longitude": self._as_float(location.get("longitude")),
-            "latitude": self._as_float(location.get("latitude")),
-            "pga": pga_median,
-            "PGA": pga_median,
-            "damage": damage_total,
-            "damage_d4_d5": severe,
-            "D0": d0,
-            "D1": d1,
-            "D2": d2,
-            "D3": d3,
-            "D4": d4,
-            "D5": d5,
-            "prob_D0": self._as_float(probabilities.get("D0")),
-            "prob_D1": self._as_float(probabilities.get("D1")),
-            "prob_D2": self._as_float(probabilities.get("D2")),
-            "prob_D3": self._as_float(probabilities.get("D3")),
-            "prob_D4": self._as_float(probabilities.get("D4")),
-            "prob_D5": self._as_float(probabilities.get("D5")),
-            "ground_motion_provider": (
-                str(pga_provider) if pga_provider is not None else None
-            ),
-        }
+            return build_impact_geojson(impact_assets, geometry)
+        except (ValueError, KeyError, TypeError) as error:
+            LOGGER.warning("Invalid impact geometry for %s: %s", job_id, error)
+            raise invalid_artifact() from error
 
     @staticmethod
     def _extract_event_data(

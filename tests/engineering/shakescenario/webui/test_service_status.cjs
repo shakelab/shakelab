@@ -59,7 +59,9 @@ function makeContext(responses) {
         setActionButtonsEnabled: () => {},
         setDefaultDamageLegend: () => {},
         setScenarioLayer: () => {},
-        renderImpactAssets: () => {}
+        renderImpactAssets: () => {},
+        configureDamageControls: () => {},
+        damageMetricLabel: () => "Damage"
     });
     for (const name of ["api.js", "state.js", "app.js", "scenario.js"]) {
         vm.runInContext(fs.readFileSync(path.join(scripts, name), "utf8"),

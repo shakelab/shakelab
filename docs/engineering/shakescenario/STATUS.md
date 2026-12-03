@@ -159,3 +159,16 @@ selected probability view and existing main result keys are retained
 for the current frontend, not as historical-run compatibility adapters.
 Step 3 must consume the new metadata and remove hard-coded D4+D5.
 New regression evidence and real-model checks remain pending.
+
+
+## Generalized impact visualization — 2026-12-03
+
+Increment 2 local full regression reported ALL CHECKS PASSED; remote
+CI completed successfully. Increment 3 introduces schema 2.0.0 with
+explicit scientific state and exceedance views, generalized damage
+controls, grouped rankings and summaries, mixed-asset mapping and
+per-asset reference geometry fallback. Removed fixed D4+D5 metrics
+from active UI and result transformations; exports include both
+conventions. No historical run adapters or automatic data deletion.
+New regression evidence and normal-zoom browser checks are pending.
+Multilayer/source geometry and site-IMT visualization remain steps 4–5.

@@ -70,14 +70,54 @@ test("model and inclusive UTC origin-date filters compose", () => {
 
 test("aggregate display uses model levels, zero and escaped labels", () => {
     const f = fixture();
-    f.run(`renderImpactSummary({
-        asset_count: 12, total_units: 100,
-        damage_scale: {levels: ["none", "<collapse>"]},
-        expected_counts: {none: 100, "<collapse>": 0}
-    })`);
+    f.run(`AppState.damageView = {group: "aggregated", mode: "state",
+        metric: "count", damagedOnly: false, level: "<collapse>"};
+        renderImpactSummary({
+            damage_scale: {levels: ["none", "<collapse>"]},
+            groups: {aggregated: {asset_count: 12, total_units: 100,
+                evaluated_units: 100, coverage_fraction: 1,
+                expected_counts: {none: 100, "<collapse>": 0}}}
+        })`);
     assert.match(f.panel.innerHTML, /12/);
     assert.match(f.panel.innerHTML, /&lt;collapse&gt;/);
     assert.match(f.panel.innerHTML, /0\.0/);
     assert.doesNotMatch(f.panel.innerHTML, /NaN/);
     assert.doesNotMatch(f.panel.innerHTML, /<collapse>/);
+});
+
+test("mixed inventory ranks fractions and individual probabilities separately", () => {
+    const f = fixture();
+    f.run(`
+        const view = {group: "all", mode: "exceed", level: "collapse",
+            metric: "fraction"};
+        const assets = [
+            {id: "A", aggregated: true, damage: {
+                expected_exceedance_fractions: {collapse: 0.02}}},
+            {id: "B", aggregated: false, damage: {
+                exceedance_probabilities: {collapse: 0.8}}},
+            {id: "C", aggregated: true, damage: {
+                expected_exceedance_fractions: {collapse: 0}}},
+            {id: "D", aggregated: true, damage: {
+                expected_exceedance_fractions: {}}}
+        ];
+        AppState.damageView = view;
+    `);
+    assert.equal(f.run("rankedDamageAssets(assets, 'aggregated').map(x => x.asset.id).join(',')"), "A,C");
+    assert.equal(f.run("rankedDamageAssets(assets, 'individual')[0].value"), 0.8);
+    assert.equal(f.run("damageMetricValue(assets[3])"), null);
+    assert.equal(f.run("damageMetricValue(assets[2])"), 0);
+});
+
+test("metric selection reads precomputed state and exceedance independently", () => {
+    const f = fixture();
+    f.run(`
+        const asset = {aggregated:true, damage:{
+            expected_counts:{D2:20}, expected_exceedance_counts:{D2:30},
+            expected_fractions:{D2:0.2}, expected_exceedance_fractions:{D2:0.3}
+        }};
+        const v = {group:"aggregated", level:"D2", mode:"state", metric:"count"};
+    `);
+    assert.equal(f.run("damageMetricValue(asset,v)"), 20);
+    assert.equal(f.run("v.mode='exceed'; damageMetricValue(asset,v)"), 30);
+    assert.equal(f.run("v.metric='fraction'; damageMetricValue(asset,v)"), 0.3);
 });

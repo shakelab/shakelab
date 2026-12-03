@@ -216,7 +216,22 @@ def test_mixed_inventory_and_partial_coverage(tmp_path):
     assert assets["single"]["aggregated"] is False
     assert assets["single"]["critical"] is True
     assert assets["asset_1"]["evaluated_units"] == 100
-    assert assets["uncovered"]["damage"]["probabilities"] == {}
+    assert assets["uncovered"]["damage"]["state_probabilities"] == {}
+    assert assets["uncovered"]["damage"]["exceedance_probabilities"] == {}
+    damage = assets["asset_1"]["damage"]
+    assert damage["state_probabilities"] == pytest.approx(agg.state_probabilities)
+    assert damage["exceedance_probabilities"] == pytest.approx(
+        agg.exceedance_probabilities,
+    )
+    assert damage["expected_exceedance_counts"]["D2"] == pytest.approx(
+        agg.expected_counts["D2"] + agg.expected_counts["D3"],
+    )
+    assert damage["expected_exceedance_fractions"]["D2"] == pytest.approx(
+        damage["expected_exceedance_counts"]["D2"] / agg.evaluated_units,
+    )
+    assert summary["expected_exceedance_counts"]["D2"] == pytest.approx(
+        summary["expected_counts"]["D2"] + summary["expected_counts"]["D3"],
+    )
 
 
 def test_single_building_cannot_have_multiple_units():
