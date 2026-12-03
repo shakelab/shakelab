@@ -305,7 +305,7 @@ distinct from unavailable. A missing geometry falls back to the
 reference point per asset; malformed geometry is rejected. JSON and
 GeoJSON retain complete nested scientific fields; CSV exports both
 probability views and expected-count/fraction views for every asset.
-No scientific probability conversion occurs in JavaScript. 
+No scientific probability conversion occurs in JavaScript.
 
 
 ## Multilayer map and reference-site ground motion (increments 4–5)
