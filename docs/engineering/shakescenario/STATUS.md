@@ -3,9 +3,36 @@
 [ShakeLab documentation](../../README.md) ›
 [Status](../../STATUS.md) › ShakeScenario
 
-Updated: 2026-12-02.
+Updated: 2026-12-03.
 
-## Integration candidate
+## Current checkpoint — end of increment 6
+
+- Branch: `feature/shakescenario-completion`.
+- Validated implementation: [d662041e](https://github.com/shakelab/shakelab/commit/d662041eebe4cd4cdefeda1f6d78f473063e9a36).
+- Develop baseline: `7a89d0c5`; separate signals branch: `f36f9f7b`;
+  master: `2d77cde2`. No further branch integration authorized.
+- Increments 1–6 implemented; maintainer reports ALL CHECKS PASSED
+  for the agreed fail-fast local regression after each increment.
+  Exact final test counts were not supplied.
+- [CI for increment 6](https://github.com/shakelab/shakelab/actions/runs/47078546674):
+  whitespace gate and dedicated ShakeScenario job passed; nine of ten
+  general Python matrix jobs passed at inspection, macOS 3.12 pending.
+- Current impact artifact schema: 3.0.0. Regenerate obsolete experimental
+  runs explicitly; no legacy adapters or automatic deletion.
+- Browser checks for increments 3–6, external-client live monitoring,
+  mixed/real model checks and Linux operational validation remain open.
+  Revisit compact archive navigation and cartographic palettes/scales.
+- Next: increment 7, standalone ShakeLab ground-motion field API.
+  Start with scientific/architecture review of existing grid, site,
+  source, provider and assignment contracts before changing code.
+  Increment 8 integrates optional field products into ShakeScenario;
+  increment 9 covers operational validation and consolidation.
+
+The preceding implementation cycle is closed at this checkpoint.
+The following sections retain historical evidence and limitations;
+current status above takes precedence over earlier pending checks.
+
+## Historical integration candidate — 2026-12-02
 
 - Development branch: `feature/shakescenario-completion`.
 - Locally validated code:
@@ -201,4 +228,5 @@ verified snapshot baseline, reconnect deduplication, opt-in follow of
 new jobs, editing guards and explicit navigation, and a CI whitespace
 gate. Browser and actual external-client submission acceptance remain
 open. No scientific calculation or result schema changes in this step.
+The maintainer subsequently confirmed ALL CHECKS PASSED at d662041e.
 Next: standalone ground-motion field API (increment 7).

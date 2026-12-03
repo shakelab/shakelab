@@ -40,11 +40,13 @@ were not inspected for this integration.
 
 ## Active work
 
-- [ShakeScenario](engineering/shakescenario/STATUS.md): application
-  completion candidate reviewed for develop integration on 2026-12-02
-  (locally validated code 9e22a75e; maintainer reports ALL CHECKS PASSED).
-  Browser, real-model and Linux deployment verification remain pending.
-  Master is not promoted; the separate signals branch is retained.
+- [ShakeScenario](engineering/shakescenario/STATUS.md): operational UI
+  increments 1–6 implemented on feature/shakescenario-completion;
+  locally validated code d662041e (maintainer reports ALL CHECKS PASSED,
+  2026-12-03). Next: standalone scientific ground-motion field API,
+  increment 7. Browser, real-model and Linux deployment verification
+  remain pending. No new develop/master integration; the separate
+  signals branch is retained.
 - [Location](location/STATUS.md): recover and review the separate
   branch against current scientific and API contracts.
 - Documentation infrastructure: the reconciled integration f09a1bfb

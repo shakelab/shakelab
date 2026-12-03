@@ -1,6 +1,8 @@
 # ShakeScenario operational UI and scientific integration roadmap
 
-Updated: 2026-12-03. Status: planned, not implemented.
+Updated: 2026-12-03. Status: increments 1–6 implemented and locally
+regression-tested (maintainer report); browser/operational acceptance
+remains pending. Increments 7–9 remain planned. See [STATUS.md](STATUS.md).
 Baseline: [7a89d0c5](https://github.com/shakelab/shakelab/commit/7a89d0c5f1435e7310f4e2b78d0c5ed258a58e1f).
 Working branch: `feature/shakescenario-completion`.
 
@@ -47,7 +49,7 @@ See also the [ShakeLab roadmap](../../ROADMAP.md),
 - Keep comparison, duplication, report generation, dark theme and broader
   infrastructure exposure extensions outside this cycle.
 
-## 0. Review and baseline (current)
+## 0. Review and original baseline
 
 Observed at baseline: develop and the completion branch share HEAD.
 The dedicated ShakeScenario CI job passed in two runs; the general
@@ -295,6 +297,8 @@ equate static inspection, unit tests, browser validation, production
 deployment and independent scientific validation. No automatic data
 deletion, branch merging or release as part of this roadmap.
 
-Next bounded action: increment 1. Before editing, verify affected HTML,
-CSS, JavaScript and tests at the current revision; confirm the target
-layout and implement without changing scientific result semantics.
+Next bounded action: increment 7. Review the existing scientific grid,
+site, rupture, provider and assignment contracts at the validated
+revision before proposing the standalone ground-motion field API.
+Do not begin application integration (increment 8) until the scientific
+contract and focused validation are agreed.
