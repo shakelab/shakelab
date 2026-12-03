@@ -294,7 +294,7 @@ Browser verification at normal zoom is still required.
 
 ## Generalized damage presentation (increment 3)
 
-Regenerate experimental runs with impact artifact schema 2.0.0. The
+Regenerate experimental runs with the current impact artifact schema (3.0.0). The
 Impact controls select asset scope, state/exceedance, ordered damage
 level and expected counts (aggregated scope only) or evaluated-unit
 fractions / individual probabilities. The default threshold is the
@@ -305,5 +305,33 @@ distinct from unavailable. A missing geometry falls back to the
 reference point per asset; malformed geometry is rejected. JSON and
 GeoJSON retain complete nested scientific fields; CSV exports both
 probability views and expected-count/fraction views for every asset.
-No scientific probability conversion occurs in JavaScript. The
-existing single layer selector remains until increment 4.
+No scientific probability conversion occurs in JavaScript. 
+
+
+## Multilayer map and reference-site ground motion (increments 4–5)
+
+The Layers disclosure controls source, aggregated and individual impact,
+exposure and ground motion independently. The Impact tab scope controls
+rankings and summaries; map visibility is independent. Count-mode
+aggregate damage and individual probability use distinct palettes and
+legends when both are visible. Supplementary archived overlays do not
+replace canonical damage. The model-geometry snapshot is not a result
+layer. Impact and ground-motion opacity are adjustable; layer changes do
+not refit the current map.
+
+The source uses archived ordered WGS84 rupture corners, not a rupture
+reconstructed by JavaScript. Identical projected geometries share provider
+labels; different geometries remain separate. Vertical rupture is shown
+as a projected upper line. The upper edge reaching the local reference
+surface is not a computed intersection with real topography. Missing
+resolved geometry is explicitly indicated; a valid epicenter remains.
+
+Ground motion is displayed only at asset reference locations, including
+values assigned from precomputed products; it does not imply a continuous
+field or that a measurement was recorded there. IMT and native unit are
+selected together. Known identical units share a display scale; unknown
+units are separated by provider. Median and archived natural-log sigma
+are selectable, with unavailable values distinct from zero. The legend
+uses a relative linear scale for the selected run and quantity; it is
+not an intensity or hazard classification. The Asset tab exposes all
+available IMTs with native units, sigma and provider provenance.

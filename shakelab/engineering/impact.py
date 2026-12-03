@@ -144,12 +144,15 @@ class GroundMotionValue:
     provider_id
         Identifier of the configured ground-motion provider that produced
         this value.
+    unit
+        Native median unit declared by the provider, if available.
     """
 
     imt: str
     median: float
     sigma_ln: float
     provider_id: str
+    unit: Optional[str] = None
 
 
 @dataclass
@@ -456,6 +459,9 @@ def compute_impact_scenario(
                             **dict(gm_resolution.parameters),
                         )
                     )
+                provider = getattr(gm_resolution.context, "provider", None)
+                output_unit = getattr(provider, "output_unit", None)
+                unit = output_unit(imt) if callable(output_unit) else None
                 gm_val = GroundMotionValue(
                     imt=imt,
                     median=float(im_med),
@@ -464,6 +470,7 @@ def compute_impact_scenario(
                         if sigma_ln is None else float(sigma_ln)
                     ),
                     provider_id=str(gm_resolution.provider_id),
+                    unit=unit,
                 )
                 gm_by_imt[imt] = gm_val
 
@@ -808,6 +815,7 @@ def _serialize_impact_assets(
                 "sigma_ln": (float(gm_val.sigma_ln)
                              if isfinite(gm_val.sigma_ln) else None),
                 "provider_id": str(gm_val.provider_id),
+                "unit": gm_val.unit,
             }
 
         asset_obj: Dict[str, Any] = {
@@ -895,7 +903,7 @@ def save_impact_result(
 
     payload: Dict[str, Any] = {
         "type": "ShakeScenarioImpactAssets",
-        "schema_version": "2.0.0",
+        "schema_version": "3.0.0",
         "damage_scale": _build_damage_scale(result, config),
         "assets": _serialize_impact_assets(result),
     }
@@ -935,7 +943,7 @@ def build_impact_summary(
         }
         for key in ("aggregated", "individual")
     }
-    imt_stats: Dict[str, Dict[str, float]] = {}
+    imt_stats: Dict[str, Dict[Tuple[Optional[str], str], Any]] = {}
 
     for asset in result.assets.values():
         total_units += float(asset.n_units)
@@ -954,21 +962,18 @@ def build_impact_summary(
         for imt, gm_val in asset.ground_motion_by_imt.items():
             key = str(imt)
             median = float(gm_val.median)
-
-            if key not in imt_stats:
-                imt_stats[key] = {
-                    "min_median": median,
-                    "max_median": median,
-                }
-            else:
-                imt_stats[key]["min_median"] = min(
-                    imt_stats[key]["min_median"],
-                    median,
-                )
-                imt_stats[key]["max_median"] = max(
-                    imt_stats[key]["max_median"],
-                    median,
-                )
+            groups_by_imt = imt_stats.setdefault(key, {})
+            group_key = (gm_val.unit, gm_val.provider_id)
+            stats = groups_by_imt.setdefault(group_key, {
+                "unit": gm_val.unit,
+                "provider_id": gm_val.provider_id,
+                "min_median": median,
+                "max_median": median,
+                "asset_count": 0,
+            })
+            stats["min_median"] = min(stats["min_median"], median)
+            stats["max_median"] = max(stats["max_median"], median)
+            stats["asset_count"] += 1
 
     for group in groups.values():
         inventory = group["total_units"]
@@ -980,7 +985,7 @@ def build_impact_summary(
 
     return {
         "type": "ShakeScenarioImpactSummary",
-        "schema_version": "2.0.0",
+        "schema_version": "3.0.0",
         "asset_count": len(result.assets),
         "total_units": float(total_units),
         "evaluated_units": float(evaluated_units),
@@ -989,7 +994,10 @@ def build_impact_summary(
         "groups": groups,
         "damage_scale": damage_scale,
         **_expected_metrics(expected_totals, levels, evaluated_units),
-        "ground_motion": imt_stats,
+        "ground_motion": {
+            imt: list(by_provider.values())
+            for imt, by_provider in imt_stats.items()
+        },
     }
 
 

@@ -20,7 +20,7 @@ from shakelab.engineering.impact import (
     save_impact_result,
     save_impact_summary,
 )
-from shakelab.groundmotion.providers import ScenarioEvent
+from shakelab.groundmotion.providers import GroundMotionProvider, ScenarioEvent
 from tests.engineering.test_impact_integration import _inputs
 
 
@@ -94,6 +94,7 @@ def test_trace_does_not_change_ground_motion_or_damage():
 
     assert second_gm.median == pytest.approx(first_gm.median)
     assert second_gm.sigma_ln == pytest.approx(first_gm.sigma_ln)
+    assert first_gm.unit == second_gm.unit == "g"
     assert second.probabilities == pytest.approx(first.probabilities)
     assert second.expected_counts == pytest.approx(first.expected_counts)
     assert without.source_trace()["providers"] == {}
@@ -144,6 +145,11 @@ def test_trace_and_impact_artifacts_are_independently_serializable(tmp_path):
     trace = json.loads(trace_path.read_text(encoding="utf-8"))
 
     assert assets["type"] == "ShakeScenarioImpactAssets"
+    assert assets["assets"][0]["ground_motion"]["PGA"]["unit"] == "g"
+    stats, = summary["ground_motion"]["PGA"]
+    assert stats["unit"] == "g"
+    assert stats["provider_id"] == "scaled_gmpe"
+    assert stats["asset_count"] == 1
     assert "source_trace" not in assets
     assert "source_trace" not in summary
     assert trace["type"] == "ShakeScenarioSourceTrace"
@@ -162,3 +168,24 @@ def test_trace_is_separate_per_runtime():
     assert len(second.source_trace()["providers"][
         "scaled_gmpe"
     ]["evaluations"]) == 1
+
+
+def test_provider_declared_output_units(tmp_path):
+    gmpe = _runtime(False).provider("scaled_gmpe")
+    assert gmpe.output_unit("PGA") == "g"
+    assert gmpe.output_unit("SA(0.3)") == "g"
+    assert gmpe.output_unit("PGV") == "m/s"
+    shakemap = GroundMotionProvider.from_id("shakemap", config={
+        "root_path": str(tmp_path), "acceleration_unit": "percent_g",
+        "velocity_unit": "cm/s",
+    })
+    assert shakemap.output_unit("PGA") == "percent_g"
+    assert shakemap.output_unit("SA(0.3)") == "percent_g"
+    assert shakemap.output_unit("PGV") == "cm/s"
+    assert shakemap.output_unit("MMI") == "dimensionless"
+    imt = GroundMotionProvider.from_id("imt", config={
+        "root_path": str(tmp_path), "acceleration_unit": "m/s2",
+        "velocity_unit": "m/s",
+    })
+    assert imt.output_unit("SA(0.7)") == "m/s2"
+    assert imt.output_unit("PGV") == "m/s"

@@ -57,7 +57,11 @@ function makeContext(responses) {
         setEpicenter: () => {},
         setLegend: () => {},
         setActionButtonsEnabled: () => {},
-        setDefaultDamageLegend: () => {},
+        clearAdditionalLayer: () => {},
+        updateMapLegend: () => {},
+        updateGroundMotionLayers: () => {},
+        restoreAssetHighlight: () => {},
+        renderSelectedAsset: () => {},
         setScenarioLayer: () => {},
         renderImpactAssets: () => {},
         configureDamageControls: () => {},
@@ -364,22 +368,42 @@ test("late detail response cannot replace a newer selection", async () => {
     assert.equal(ctx.requests.length, 0);
 });
 
-test("late layer response cannot overwrite a newer layer", async () => {
+test("late additional layer response cannot overwrite a newer layer", async () => {
     const ctx = makeContext({});
     ctx.run(`
         setSelectedRun({job_id: "${runA}", status: "completed"});
-        setAvailableLayers([{name: "damage"}, {name: "other"}]);
+        setAvailableLayers([{name: "damage"}, {name: "other"}, {name: "third"}]);
+        setSelectedLayer("other");
         let resolveOld, rendered = [];
-        getRunLayer = (id, name) => name === "damage"
+        getRunLayer = (id, name) => name === "other"
             ? new Promise(resolve => {resolveOld = resolve;})
             : Promise.resolve({type: "FeatureCollection", features: []});
         setScenarioLayer = (data, options) => rendered.push(options.layerName);
     `);
-    const old = ctx.run(`loadSelectedLayer("${runA}")`);
-    await ctx.run('handleLayerChange({target:{value:"other"}})');
+    const old = ctx.run(`loadAdditionalLayer("${runA}")`);
+    await ctx.run('handleLayerChange({target:{value:"third"}})');
     ctx.run('resolveOld({type:"FeatureCollection",features:[]})');
     await old;
-    assert.equal(ctx.run("rendered.join(',')"), "other");
+    assert.equal(ctx.run("rendered.join(',')"), "third");
+});
+
+test("damage and supplementary overlays load independently", async () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        setSelectedRun({job_id: "${runA}", status: "completed"});
+        setAvailableLayers([{name: "damage"}, {name: "other"}]);
+        let resolveDamage, rendered = [];
+        getRunLayer = (id, name) => name === "damage"
+            ? new Promise(resolve => {resolveDamage = resolve;})
+            : Promise.resolve({type: "FeatureCollection", features: []});
+        setScenarioLayer = (data, options) => rendered.push(options.layerName);
+    `);
+    const pending = ctx.run(`loadDamageLayer("${runA}")`);
+    await ctx.run('handleLayerChange({target:{value:"other"}})');
+    ctx.run('resolveDamage({type:"FeatureCollection",features:[]})');
+    await pending;
+    assert.equal(ctx.run("rendered.join(',')"), "other,damage");
+    assert.equal(ctx.run("damageExportReady"), true);
 });
 
 test("polling selects active cadence and skips hidden tabs", async () => {
@@ -475,7 +499,7 @@ test("damage export survives switching the visible thematic layer", async () => 
         setActionButtonsEnabled = (...args) => {actions = args;};
         impactResultsReady = true;
     `);
-    await ctx.run('loadSelectedLayer("job_000001")');
+    await ctx.run('loadDamageLayer("job_000001")');
     assert.equal(ctx.run("actions.join(',')"), "true,true");
     await ctx.run('handleLayerChange({target:{value:"other"}})');
     assert.equal(ctx.run("actions.join(',')"), "true,true");

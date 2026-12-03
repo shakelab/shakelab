@@ -264,7 +264,7 @@ class ScenarioRepository:
                         key: rupture.get(key) for key in (
                             "strike", "dip", "length_km", "width_km",
                             "area_km2", "ztor_km", "along_fraction",
-                            "down_fraction",
+                            "down_fraction", "vertices",
                         )
                     },
                     "scaling": scaling,
@@ -305,22 +305,20 @@ class ScenarioRepository:
         if layers:
             for layer in layers:
                 confined_path(run_dir, layer.path)
-            return layers
+        else:
+            layers = self._guess_layers(run_dir)
 
-        layers = self._guess_layers(run_dir)
-
-        if layers:
-            return layers
-
+        # The canonical impact layer coexists with supplementary results.
+        # A model-geometry snapshot is input provenance, not a result layer.
         if self._impact_assets_path(job_id).exists():
-            return [ResultLayer(
+            layers = [layer for layer in layers if layer.name != "damage"]
+            layers.insert(0, ResultLayer(
                 name="damage",
                 layer_type="geojson",
                 path=None,
                 title="Damage",
-            )]
-
-        return []
+            ))
+        return layers
 
     def read_layer(self, job_id: str, layer_name: str) -> JsonDict:
         """Read or build one GeoJSON result layer."""
@@ -585,6 +583,9 @@ class ScenarioRepository:
             for value in gm.values():
                 if (not isinstance(value, dict)
                         or not self._impact_number(value.get("median"))
+                        or (value.get("unit") is not None
+                            and (not isinstance(value["unit"], str)
+                                 or not value["unit"].strip()))
                         or (value.get("sigma_ln") is not None
                             and (not self._impact_number(value["sigma_ln"])
                                  or value["sigma_ln"] < 0))):
@@ -593,7 +594,7 @@ class ScenarioRepository:
 
     @staticmethod
     def _require_impact_schema(data: JsonDict) -> None:
-        if data.get("schema_version") != "2.0.0":
+        if data.get("schema_version") != "3.0.0":
             raise ArtifactError(
                 "unsupported_impact_schema",
                 "Impact artifact schema is obsolete. Regenerate this run.",
@@ -753,6 +754,8 @@ class ScenarioRepository:
                 raise invalid_artifact()
 
             for path in sorted(directory.glob("*.geojson")):
+                if path == run_dir / "model_geometry.geojson":
+                    continue
                 confined_path(run_dir, str(path.relative_to(run_dir)))
                 if not path.is_file():
                     raise invalid_artifact()

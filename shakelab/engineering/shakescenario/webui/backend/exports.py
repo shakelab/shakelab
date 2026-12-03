@@ -76,6 +76,7 @@ def impact_assets_csv(data: dict[str, Any]) -> str:
             row[f"imt_{imt}_median"] = _csv_number(value.get("median"))
             row[f"imt_{imt}_sigma_ln"] = _csv_number(value.get("sigma_ln"))
             row[f"imt_{imt}_provider_id"] = _csv_text(value.get("provider_id"))
+            row[f"imt_{imt}_unit"] = _csv_text(value.get("unit"))
         rows.append(row)
 
     fields = base + [
@@ -83,7 +84,7 @@ def impact_assets_csv(data: dict[str, Any]) -> str:
     ]
     fields += [
         f"imt_{imt}_{suffix}" for imt in sorted(imts)
-        for suffix in ("median", "sigma_ln", "provider_id")
+        for suffix in ("median", "sigma_ln", "provider_id", "unit")
     ]
     buffer = io.StringIO(newline="")
     writer = csv.DictWriter(buffer, fieldnames=fields)

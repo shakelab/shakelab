@@ -487,6 +487,10 @@ class GroundMotionProvider:
 class _BaseProvider:
     """Internal provider interface."""
 
+    def output_unit(self, imt: str) -> Optional[str]:
+        """Return the native median unit, or None if not declared."""
+        return None
+
     def evaluate(
         self,
         imt: str,
@@ -590,6 +594,15 @@ class _GmpeProvider(_BaseProvider):
 
         approx = str(distance_approx).strip().lower()
         self._distance_approx = approx or "ellipsoid"
+
+    def output_unit(self, imt: str) -> Optional[str]:
+        """Use the declared ShakeLab GMPE output convention."""
+        key = str(imt).strip().upper().replace(" ", "")
+        if key == "PGA" or key.startswith("SA("):
+            return "g"
+        if key == "PGV":
+            return "m/s"
+        return None
 
     def evaluate(
         self,
@@ -1480,6 +1493,17 @@ class _ShakeMapProvider(_BaseProvider):
 
         self._cache: Dict[str, Any] = {}
 
+    def output_unit(self, imt: str) -> Optional[str]:
+        """Return the configured ShakeMap output unit."""
+        _, _, quantity = self._field_mapping(_normalize_imt(imt))
+        if quantity == "acceleration":
+            return self.acceleration_unit
+        if quantity == "velocity":
+            return self.velocity_unit
+        if quantity == "intensity":
+            return "dimensionless"
+        return None
+
     def evaluate(
         self,
         imt: str,
@@ -1777,6 +1801,11 @@ class _IMTProvider(_BaseProvider):
             )
 
         self._cache: Dict[str, Dict[str, Any]] = {}
+
+    def output_unit(self, imt: str) -> Optional[str]:
+        """Return the configured precomputed IMT output unit."""
+        kind, _ = _parse_precomputed_imt(imt)
+        return self.velocity_unit if kind == "PGV" else self.acceleration_unit
 
     def evaluate(
         self,

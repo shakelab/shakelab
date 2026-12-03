@@ -172,3 +172,21 @@ from active UI and result transformations; exports include both
 conventions. No historical run adapters or automatic data deletion.
 New regression evidence and normal-zoom browser checks are pending.
 Multilayer/source geometry and site-IMT visualization remain steps 4–5.
+
+
+## Multilayer cartography and site IMTs — 2026-12-03
+
+Increment 3 local fail-fast regression reported ALL CHECKS PASSED.
+Its browser acceptance remains pending until the experimental runs
+are regenerated. Increments 4–5 combine independent map overlays,
+archived finite-rupture projection, source/reference geometry,
+native-unit-aware median and sigma display at asset reference sites,
+and corresponding Asset detail/CSV metadata. Unit declarations are
+supplied by the scientific provider; unknown is not assumed to be g.
+Ground-motion summary statistics are grouped by IMT, provider and unit.
+The changed artifact contract is identified as schema 3.0.0; obsolete
+experimental results require regeneration.
+Canonical damage coexists with supplementary archived layers.
+No continuous ground-motion grid, interpolation or terrain intersection
+is introduced. Regression evidence and browser acceptance remain
+pending. Next bounded increment: live monitoring and notifications.

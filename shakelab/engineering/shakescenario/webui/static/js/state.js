@@ -5,6 +5,14 @@ const AppState = {
     selectedRunId: null,
     selectedRun: null,
     selectedLayer: "damage",
+    mapVisibility: {
+        source: true, aggregated: true, individual: true,
+        exposure: false, groundMotion: false
+    },
+    mapImpactOpacity: 0.65,
+    mapGroundMotionOpacity: 0.9,
+    groundMotionChoice: "",
+    groundMotionQuantity: "median",
     filters: {
         jobId: "",
         magnitudeMin: null,

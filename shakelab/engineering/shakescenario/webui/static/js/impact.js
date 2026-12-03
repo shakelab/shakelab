@@ -323,7 +323,16 @@ function renderSelectedAsset(assetId) {
         detailRow("Exposure units", formatNumber(item.n_units, 0)),
         detailRow("Evaluated units", formatNumber(item.evaluated_units, 0)),
         detailRow("Coverage", formatDamageMetric(item.coverage_fraction, false)),
-        detailRow("PGA (g)", formatNumber(item.ground_motion?.PGA?.median, 3)),
+        `<div class="ground-motion-details">
+            <h3 class="impact-state-caption">Ground motion used in impact</h3>
+            ${Object.entries(item.ground_motion || {}).map(([imt, value]) =>
+                detailRow(safeValue(imt), [
+                    formatGroundMotionValue(value.median) + " " +
+                        (value.unit || "unit unspecified"),
+                    "σ ln(IM): " + formatGroundMotionValue(value.sigma_ln),
+                    "Provider: " + (value.provider_id || "unspecified")
+                ].join(" · "))).join("") || "Unavailable"}
+        </div>`,
         `<div class="asset-damage-distribution">
             <h3 class="impact-state-caption">${title} · ${view.mode === "exceed" ?
                 "Exceedance" : "State"}</h3>

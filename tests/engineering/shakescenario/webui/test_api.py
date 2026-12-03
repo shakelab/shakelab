@@ -565,7 +565,7 @@ def test_symlink_artifact_rejected(client, tmp_path, kind):
 
 def _impact_payload(assets):
     return {
-        "type": "ShakeScenarioImpactAssets", "schema_version": "2.0.0",
+        "type": "ShakeScenarioImpactAssets", "schema_version": "3.0.0",
         "damage_scale": {
             "id": "test", "levels": ["none", "slight", "collapse"],
             "no_damage_key": "none", "output": "exceed",
@@ -1037,10 +1037,17 @@ def test_resolved_source_summary(client, tmp_path):
     _make_run(tmp_path, "job_000001", {"status": "completed"})
     folder = tmp_path / "runs" / "job_000001" / "results"
     folder.mkdir()
+    vertices = [
+        {"longitude": 13, "latitude": 46, "elevation_m": -2000},
+        {"longitude": 13.2, "latitude": 46, "elevation_m": -2000},
+        {"longitude": 13.2, "latitude": 45.9, "elevation_m": -7000},
+        {"longitude": 13, "latitude": 45.9, "elevation_m": -7000},
+    ]
     record = {
         "source_geometry": "finite",
         "rupture": {"length_km": 20, "width_km": 10, "area_km2": 200,
-                    "ztor_km": 2},
+                    "ztor_km": 2, "strike": 90, "dip": 35,
+                    "vertices": vertices},
         "scaling": {"used_model": "WellsCoppersmith1994",
                     "used_style": "reverse"},
         "builder_origins": {"area": "scaling"},
@@ -1050,6 +1057,10 @@ def test_resolved_source_summary(client, tmp_path):
             "gmpe": {"evaluations": [
                 dict(record, imt="PGA"), dict(record, imt="SA(1.0)"),
                 dict(record, rupture=dict(record["rupture"], length_km=21)),
+                dict(record, rupture=dict(record["rupture"], vertices=[
+                    dict(point, longitude=point["longitude"] + 0.1)
+                    for point in vertices
+                ])),
             ]},
         },
     }
@@ -1057,8 +1068,10 @@ def test_resolved_source_summary(client, tmp_path):
     path.write_text(json.dumps(trace), encoding="utf-8")
     detail = client.get("/api/v1/runs/job_000001").get_json()
     resolved = detail["resolved_sources"]
-    assert len(resolved) == 2
+    assert len(resolved) == 3
     assert resolved[0]["evaluation_count"] == 2
+    assert resolved[0]["rupture"]["vertices"] == vertices
+    assert resolved[2]["rupture"]["vertices"] != vertices
     assert resolved[0]["rupture"]["length_km"] == 20
     assert resolved[0]["scaling"]["used_model"] == "WellsCoppersmith1994"
     assert "resolved_sources" not in client.get(
@@ -1500,7 +1513,7 @@ def test_aggregate_summary_preserves_model_damage_scale(client, tmp_path):
     group = {"asset_count": 12, "total_units": 100, "evaluated_units": 100,
              "coverage_fraction": 1, **metrics}
     data = {
-        "type": "ShakeScenarioImpactSummary", "schema_version": "2.0.0",
+        "type": "ShakeScenarioImpactSummary", "schema_version": "3.0.0",
         **group, "damage_scale": _impact_payload([])["damage_scale"],
         "groups": {
             "aggregated": group,
@@ -1550,6 +1563,7 @@ def test_csv_exports_all_assets_and_native_imts(client, tmp_path):
     assert rows[0]["aggregated"] == "true"
     assert rows[0]["evaluated_units"] == "10"
     assert rows[0]["imt_SA(0.3)_sigma_ln"] == "0.5"
+    assert rows[0]["imt_SA(0.3)_unit"] == ""
     assert rows[0]["imt_PGA_median"] == "0.0"
     assert rows[1]["imt_PGA_median"] == ""
 
@@ -1950,3 +1964,29 @@ def test_mixed_geometry_preserves_every_asset(client, tmp_path):
     layer["features"][0]["geometry"]["coordinates"] = []
     path.write_text(json.dumps(layer), encoding="utf-8")
     assert client.get(url + "/layer/damage").status_code == 422
+
+
+def test_canonical_damage_and_additional_layers_coexist(client, tmp_path):
+    _make_run(tmp_path, "job_000001", {"model_id": "test"})
+    folder = tmp_path / "runs/job_000001"
+    results = folder / "results"
+    results.mkdir()
+    data = _impact_payload([_impact_asset()])
+    (results / "impact_assets.json").write_text(
+        json.dumps(data), encoding="utf-8",
+    )
+    empty = {"type": "FeatureCollection", "features": []}
+    (folder / "model_geometry.geojson").write_text(
+        json.dumps(empty), encoding="utf-8",
+    )
+    (folder / "additional.geojson").write_text(
+        json.dumps(empty), encoding="utf-8",
+    )
+    url = "/api/v1/runs/job_000001"
+    response = client.get(url + "/layers")
+    assert response.status_code == 200
+    layers = response.get_json()["layers"]
+    assert {layer["name"] for layer in layers} == {"damage", "additional"}
+    assert client.get(url + "/layer/additional").get_json() == empty
+    damage = client.get(url + "/layer/damage").get_json()
+    assert damage["features"][0]["properties"]["id"] == "A"

@@ -1290,3 +1290,61 @@ button.primary:disabled, .nav-button.primary:disabled {
 .legend-critical {
     border: 2px solid #111827;
 }
+
+
+/* Map controls are a disclosure rather than a permanent toolbar. */
+.map-layer-control {
+    position: relative;
+    z-index: 500;
+}
+.map-layer-control summary {
+    cursor: pointer;
+    padding: 6px 12px;
+    background: var(--color-panel);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    font-weight: 600;
+    list-style-position: inside;
+}
+.map-layer-options {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    width: min(300px, 72vw);
+    max-height: min(60vh, 470px);
+    overflow: auto;
+    background: var(--color-panel);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    box-shadow: 0 4px 16px #0f172a26;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+.map-layer-options label { gap: 5px; font-size: 12px; }
+.map-layer-options label:has(input[type="checkbox"]) {
+    display: flex; flex-direction: row; align-items: center;
+}
+.map-layer-options input[type="checkbox"] { min-height: 0; }
+.map-layer-options input[type="range"] { width: 100%; }
+.map-layer-options select { min-width: 0; width: 100%; }
+.map-layer-options p { margin: 0; font-size: 11px; color: var(--color-muted); }
+.map-layer-options hr { width: 100%; border: 0; border-top: 1px solid var(--color-border); }
+.source-dip-marker {
+    font-size: 20px;
+    font-weight: 700;
+    color: #155e75;
+    text-align: center;
+    line-height: 24px;
+    text-shadow: 0 0 3px white, 0 0 3px white;
+    pointer-events: none;
+}
+.ground-motion-details { grid-column: 1 / -1; }
+.map-panel .panel-header { position: relative; z-index: 510; overflow: visible; }
+
+.map-panel { overflow: visible; }
+.map-panel .panel-header { border-radius: var(--radius-panel) var(--radius-panel) 0 0; }
+#map { border-radius: 0 0 var(--radius-panel) var(--radius-panel); }
+.legend-heading { margin: 8px 0 6px; font-size: 11px; font-weight: 650; }
+.legend-heading:first-child { margin-top: 0; }

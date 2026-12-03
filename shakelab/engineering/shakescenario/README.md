@@ -927,7 +927,7 @@ than implicitly combined. Historical experimental runs must be
 regenerated when their artifact schema is no longer supported.
 
 
-### Impact artifact schema 2.0.0
+### Impact artifact schema 3.0.0
 
 New runs serialize explicit `state_probabilities` and
 `exceedance_probabilities`, together with `expected_counts`,
@@ -939,3 +939,15 @@ view; both views are always archived. The summary records the same
 expected-count/fraction metrics by inventory group. Unavailable
 distributions are empty, not zero. Older experimental artifacts
 must be regenerated; no automatic deletion is performed.
+
+
+### Ground-motion provenance in impact artifacts (schema 3.0.0)
+
+Each archived ground-motion value includes its provider-declared native
+median unit (or null if unknown), alongside the median, sigma_ln and
+provider ID. GMPE conventions are g for acceleration and m/s for PGV;
+ShakeMap and IMT product providers report their configured output unit.
+Summary ground-motion statistics are lists per IMT, separated by
+provider and unit, so incompatible values are not pooled. CSV includes
+the native unit for each IMT. The point map represents values used at
+exposure reference locations, not a reconstructed continuous field.

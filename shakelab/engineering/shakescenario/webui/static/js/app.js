@@ -316,17 +316,14 @@ async function loadLayers(jobId, generation) {
 
 function renderLayerSelector() {
     const selector = document.getElementById("layer-selector");
+    const control = document.getElementById("additional-layer-control");
     if (!selector) return;
-    const layers = AppState.availableLayers;
+    const layers = AppState.availableLayers.filter(layer => layer.name !== "damage");
     selector.replaceChildren();
-    selector.disabled = layers.length === 0;
-    if (!layers.length) {
-        const option = document.createElement("option");
-        option.textContent = "No result layers";
-        option.value = "";
-        selector.appendChild(option);
-        return;
-    }
+    const none = document.createElement("option");
+    none.value = "damage";
+    none.textContent = "None";
+    selector.appendChild(none);
     for (const layer of layers) {
         const option = document.createElement("option");
         option.value = layer.name;
@@ -334,47 +331,60 @@ function renderLayerSelector() {
         selector.appendChild(option);
     }
     if (!layers.some(layer => layer.name === AppState.selectedLayer)) {
-        setSelectedLayer(layers[0].name);
+        setSelectedLayer("damage");
     }
     selector.value = AppState.selectedLayer;
+    selector.disabled = layers.length === 0;
+    if (control) control.hidden = layers.length === 0;
 }
 
-async function loadSelectedLayer(jobId, generation = selectionGeneration,
-    { fit = true } = {}) {
-    const request = ++layerGeneration;
-    const layerName = AppState.selectedLayer || CONFIG.defaultLayer;
-    const current = () => selectionIsCurrent(jobId, generation) &&
-        request === layerGeneration && AppState.selectedLayer === layerName;
-    if (!current() || !AppState.availableLayers.some(
-        layer => layer.name === layerName)) return false;
-    clearScenarioLayer();
-    clearAssetHighlight();
-    setLegend([]);
-    const feedback = document.getElementById("asset-selection-feedback");
-    if (feedback) feedback.textContent = "";
+async function loadDamageLayer(jobId, generation = selectionGeneration,
+    {fit = true} = {}) {
+    if (!selectionIsCurrent(jobId, generation) ||
+            !AppState.availableLayers.some(layer => layer.name === "damage")) {
+        return false;
+    }
     try {
-        const layerData = await (layerName === "damage"
-            ? getVerifiedDamageLayer(jobId, generation)
-            : getRunLayer(jobId, layerName));
+        const data = await getVerifiedDamageLayer(jobId, generation);
+        if (!selectionIsCurrent(jobId, generation)) return false;
+        setScenarioLayer(data, {layerName: "damage", fit});
+        setMapMessage(`Scenario ${jobId} — impact and reference sites`);
+        return true;
+    } catch (error) {
+        if (!selectionIsCurrent(jobId, generation)) return false;
+        console.warn("Unable to load damage layer:", error);
+        setMapMessage("Impact geometry unavailable: " + error.message);
+        return false;
+    }
+}
+
+// Supplementary archived overlays never replace the source, damage,
+// exposure or ground-motion groups. Late responses cannot re-enable them.
+async function loadAdditionalLayer(jobId, generation = selectionGeneration) {
+    const request = ++layerGeneration;
+    const name = AppState.selectedLayer;
+    const current = () => selectionIsCurrent(jobId, generation) &&
+        request === layerGeneration && AppState.selectedLayer === name;
+    if (!current()) return false;
+    clearAdditionalLayer();
+    if (name === "damage" || !AppState.availableLayers.some(
+            layer => layer.name === name)) {
+        updateMapLegend();
+        return false;
+    }
+    try {
+        const data = await getRunLayer(jobId, name);
         if (!current()) return false;
-        if (layerData?.type !== "FeatureCollection" ||
-                !Array.isArray(layerData.features)) {
+        if (data?.type !== "FeatureCollection" || !Array.isArray(data.features))
             throw new Error("Invalid GeoJSON result layer.");
-        }
-        setScenarioLayer(layerData, { layerName, fit });
-        if (layerName === "damage" && layerData.features.length) {
-            setDefaultDamageLegend();
-        }
-        setMapMessage(layerData.features.length
-            ? `Scenario ${jobId} — ${layerName === "damage" ?
-                damageMetricLabel() : layerName}`
-            : `Scenario ${jobId} — no mapped features`);
+        setScenarioLayer(data, {layerName: name, fit: false});
+        updateMapLegend();
         return true;
     } catch (error) {
         if (!current()) return false;
-        console.warn("Unable to load selected layer:", error);
-        clearScenarioLayer();
-        setMapMessage("Result layer unavailable: " + error.message);
+        console.warn("Unable to load additional layer:", error);
+        setMapMessage("Additional layer unavailable: " + error.message);
+        updateMapLegend();
         return false;
     }
 }
@@ -425,6 +435,7 @@ async function loadImpactAssets(jobId, generation) {
         setImpactAssets(items);
         configureDamageControls(payload?.damage_scale, items);
         renderImpactAssets(AppState.impactAssets);
+        updateGroundMotionLayers();
         if (AppState.impactSummary) renderImpactSummary(AppState.impactSummary);
         impactResultsReady = true;
         updateResultActions();
@@ -434,6 +445,7 @@ async function loadImpactAssets(jobId, generation) {
         console.warn("Unable to load impact assets:", error);
         setImpactAssets([]);
         clearImpact("Impact results unavailable: " + error.message);
+        updateGroundMotionLayers();
         return false;
     }
 }
@@ -460,6 +472,9 @@ async function selectRun(jobId, { refresh = false } = {}) {
     const previous = AppState.selectedRun;
     const wasCompleted = refresh && previous?.job_id === jobId &&
         isCompletedRun(previous);
+    const previousAsset = refresh && previous?.job_id === jobId
+        ? AppState.selectedAssetId : null;
+    const previousLayer = AppState.selectedLayer;
     setSelectedRun({ job_id: jobId });
     highlightSelectedRun(jobId);
     if (!refresh) {
@@ -471,6 +486,7 @@ async function selectRun(jobId, { refresh = false } = {}) {
     }
     clearDetails("Loading scenario...");
     clearRunResults("Loading scenario...");
+    if (refresh) setSelectedLayer(previousLayer);
     clearEpicenter();
     setMapMessage(`Scenario ${jobId} — loading`);
     updateFooter();
@@ -481,7 +497,7 @@ async function selectRun(jobId, { refresh = false } = {}) {
         if (run?.job_id !== jobId) throw new Error("Unexpected scenario ID.");
         setSelectedRun(run);
         renderDetails(run);
-        setEpicenter(run.event);
+        setEpicenter(run.event, run.resolved_sources);
         setMapMessage(`Scenario ${jobId} — ${run.status || "unknown"}`);
         if (!isCompletedRun(run)) {
             clearRunResults(["queued", "running"].includes(run.status)
@@ -498,17 +514,17 @@ async function selectRun(jobId, { refresh = false } = {}) {
         if (!selectionIsCurrent(jobId, generation)) return;
         renderLayerSelector();
         if (layersOK && AppState.availableLayers.length) {
-            const exportCheck = AppState.availableLayers.some(
-                layer => layer.name === "damage")
-                ? getVerifiedDamageLayer(jobId, generation).catch(error => {
-                    console.warn("Damage export unavailable:", error);
-                }) : Promise.resolve();
             await Promise.all([
-                exportCheck,
-                loadSelectedLayer(jobId, generation, { fit: !wasCompleted })
+                loadDamageLayer(jobId, generation, {fit: !wasCompleted}),
+                loadAdditionalLayer(jobId, generation)
             ]);
         } else if (layersOK) {
-            setMapMessage(`Scenario ${jobId} — no result layers`);
+            setMapMessage(`Scenario ${jobId} — no archived geometry layers`);
+        }
+        if (previousAsset != null && selectionIsCurrent(jobId, generation) &&
+                AppState.impactAssets.some(asset => asset.id === previousAsset)) {
+            renderSelectedAsset(previousAsset);
+            restoreAssetHighlight();
         }
     } catch (error) {
         if (!selectionIsCurrent(jobId, generation)) return;
@@ -537,7 +553,7 @@ async function handleLayerChange(event) {
     setSelectedLayer(event.target.value);
     const jobId = AppState.selectedRunId;
     if (jobId && isCompletedRun(AppState.selectedRun || {})) {
-        await loadSelectedLayer(jobId, selectionGeneration, { fit: false });
+        await loadAdditionalLayer(jobId, selectionGeneration);
     }
 }
 
@@ -593,16 +609,14 @@ function bindAppEvents() {
         const found = highlightImpactAsset(assetId);
         const info = document.getElementById("asset-selection-feedback");
         if (info) info.textContent = found
-            ? "" : "Asset not present in the selected map layer.";
+            ? "" : "Asset not present in the visible map layers.";
     });
 
     bindMapControls();
     bindDamageControls(() => {
-        if (AppState.selectedLayer === "damage" && AppState.selectedRunId &&
-                isCompletedRun(AppState.selectedRun || {})) {
-            loadSelectedLayer(AppState.selectedRunId, selectionGeneration,
-                {fit: false});
-        }
+        // The impact-panel group is a summary/ranking scope. Map layer
+        // visibility is independent; the selected metric is shared.
+        rebuildDamageOverlays({fit: false});
     });
 
     const redrawArchive = () => {

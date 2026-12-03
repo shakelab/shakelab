@@ -67,9 +67,47 @@
                     </div>
 
                     <div class="map-tools">
-                        <select id="layer-selector" disabled>
-                            <option value="">No result layers</option>
-                        </select>
+                        <details class="map-layer-control">
+                            <summary>Layers</summary>
+                            <div class="map-layer-options">
+                                <label><input id="map-source" type="checkbox" checked>
+                                    Earthquake source</label>
+                                <label><input id="map-aggregated" type="checkbox" checked disabled>
+                                    Aggregated impact</label>
+                                <label><input id="map-individual" type="checkbox" checked disabled>
+                                    Individual impact</label>
+                                <label><input id="map-exposure" type="checkbox" disabled>
+                                    Exposure geometry</label>
+                                <label>Impact opacity
+                                    <input id="map-impact-opacity" type="range"
+                                           min="0.15" max="1" step="0.05" value="0.65">
+                                </label>
+                                <hr>
+                                <label><input id="map-ground-motion" type="checkbox" disabled>
+                                    Ground motion at reference sites</label>
+                                <label>IMT and unit
+                                    <select id="map-imt" disabled></select>
+                                </label>
+                                <label>Quantity
+                                    <select id="map-gm-quantity" disabled>
+                                        <option value="median">Median</option>
+                                        <option value="sigma_ln">Logarithmic sigma</option>
+                                    </select>
+                                </label>
+                                <label>Ground-motion opacity
+                                    <input id="map-gm-opacity" type="range"
+                                           min="0.15" max="1" step="0.05" value="0.9">
+                                </label>
+                                <p id="map-gm-note" role="status"></p>
+                                <label id="additional-layer-control" hidden>
+                                    Additional archived layer
+                                    <select id="layer-selector" disabled>
+                                        <option value="damage">None</option>
+                                    </select>
+                                </label>
+                                <p id="map-source-note" role="status"></p>
+                            </div>
+                        </details>
                     </div>
                 </div>
 
