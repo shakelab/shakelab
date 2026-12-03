@@ -96,6 +96,7 @@ class Client:
         source_parameters: dict[str, float] | None = None,
         shakemap: Path | None = None,
         imt_file: Path | None = None,
+        ground_motion: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Submit a scenario; depth is in km, positive downward."""
         optional = {
@@ -104,6 +105,7 @@ class Client:
             "source_parameters": source_parameters,
             "shakemap": shakemap,
             "imt_file": imt_file,
+            "ground_motion": ground_motion,
         }
         return self._client.submit_scenario(
             tag=tag,

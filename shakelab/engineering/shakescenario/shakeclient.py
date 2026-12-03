@@ -133,6 +133,7 @@ class ShakeScenarioClient:
         tag: str | None = None,
         shakemap: str | Path | None = None,
         imt_file: str | Path | None = None,
+        ground_motion: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Submit a scenario from keyword arguments.
 
@@ -155,6 +156,10 @@ class ShakeScenarioClient:
             model_id=model_id,
             tag=tag,
         )
+        if ground_motion is not None:
+            if not isinstance(ground_motion, list):
+                raise ValueError("ground_motion must be a list.")
+            payload["output"] = {"ground_motion": ground_motion}
         return self.submit(
             payload, shakemap=shakemap, imt_file=imt_file,
         )
@@ -309,6 +314,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_submit.add_argument("--tag", default=None)
     p_submit.add_argument("--request-json", dest="request_json", default=None)
     p_submit.add_argument("--model-id", dest="model_id", default=None)
+    p_submit.add_argument(
+        "--ground-motion-json",
+        help="JSON list of optional ground-motion product requests.",
+    )
     p_submit.add_argument("--mag", type=float, default=None)
     p_submit.add_argument("--lon", type=float, default=None)
     p_submit.add_argument("--lat", type=float, default=None)
@@ -611,6 +620,15 @@ def _merge_submit_payload(
     payload = _json_load_file(args.request_json) if args.request_json else {}
     if not isinstance(payload, dict):
         raise ValueError("--request-json must contain a JSON object.")
+    product_file = getattr(args, "ground_motion_json", None)
+    if product_file is not None:
+        products = _json_load_file(product_file)
+        if not isinstance(products, list):
+            raise ValueError("--ground-motion-json must contain a list.")
+        output = payload.get("output", {})
+        if not isinstance(output, dict):
+            raise ValueError("output must be an object.")
+        payload["output"] = {**output, "ground_motion": products}
     return _build_submit_payload(
         payload,
         tag=args.tag,

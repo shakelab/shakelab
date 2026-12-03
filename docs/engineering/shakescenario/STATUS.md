@@ -5,7 +5,16 @@
 
 Updated: 2026-12-03.
 
-## Current checkpoint — increment 8A implementation pending validation
+## Current checkpoint — increment 8B implementation pending validation
+
+- Maintainer confirms ALL CHECKS PASSED for 8A at 5615c038.
+- 8B exposes archive-only catalog, metadata, one IMT/quantity as JSON,
+  native NPZ downloads and point GeoJSON. Checks confined paths and
+  archive SHA-256. Adds Python/CLI and HTTP submission options and
+  configured GMPE IMT discovery. WebUI controls remain for 8C.
+- Local regression and CI not yet verified for 8B.
+
+## Previous checkpoint — increment 8A
 
 - Optional TCP output.ground_motion product requests: GMPE regular
   grids with constant site properties, native ShakeMap and IMT imports.
@@ -13,9 +22,10 @@ Updated: 2026-12-03.
   Impact remains direct at asset sites; source traces remain separate.
 - Deferred: GeoTIFF site characterization, REST/client conveniences,
   WebUI and end-to-end operational validation. See ROADMAP.md.
-- Local regression and CI not yet verified for 8A. At inspection the
-  previous implementation 841ff9f6 passed CI; the document checkpoint
-  542a415b had one canceled macOS 3.10 job, all others successful.
+- Maintainer confirms ALL CHECKS PASSED at 5615c038. CI for that
+  revision was still queued at the 8B inspection. The previous
+  implementation 841ff9f6 passed CI; the document checkpoint 542a415b
+  had one canceled macOS 3.10 job, all others successful.
 
 ## Previous checkpoint — increment 7 locally validated
 

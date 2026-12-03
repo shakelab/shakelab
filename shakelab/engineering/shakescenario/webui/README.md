@@ -360,3 +360,10 @@ storage is introduced. Existing adaptive 5/30 s polling remains.
 The CI whitespace gate checks changed lines before the Python/Node jobs.
 Pushes to the ShakeScenario completion branch also check the cumulative
 diff against develop.
+
+### Spatial ground-motion products API
+
+See the [ShakeScenario README](../README.md) for the 8B catalog,
+metadata, data and download contract. Browser controls and overlays
+are introduced separately in 8C. Existing asset ground-motion and
+impact endpoints remain unchanged.

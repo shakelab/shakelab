@@ -989,6 +989,8 @@ def test_model_capabilities_through_tcp(client, tcp_server, tmp_path,
     data = response.get_json()
     assert data["model_ids"] == ["test", "broken"]
     p = data["capabilities"]["test"]["providers"][0]
+    assert p["spatial_product"] == "field"
+    assert "PGA" in p["field_imts"]
     assert p["source_geometry"] == "finite"
     assert p["source_scaling"]["model"] == "WellsCoppersmith1994"
     assert p["source_scaling"]["style"] == "auto"
@@ -1990,3 +1992,114 @@ def test_canonical_damage_and_additional_layers_coexist(client, tmp_path):
     assert client.get(url + "/layer/additional").get_json() == empty
     damage = client.get(url + "/layer/damage").get_json()
     assert damage["features"][0]["properties"]["id"] == "A"
+
+
+def test_ground_motion_archive_api(client, tmp_path):
+    import numpy as np
+
+    from shakelab.groundmotion.field import GroundMotionField
+    from shakelab.groundmotion.fieldio import save_field, save_observations
+    from shakelab.groundmotion.observations import (
+        GroundMotionObservations, ObservationLayer,
+    )
+    from shakelab.groundmotion.providers import ScenarioEvent
+    from shakelab.groundmotion.results import GroundMotionLayer
+    from shakelab.libutils.geodeticN import WgsMesh
+    from shakelab.site import SiteCollection
+    from shakelab.engineering.shakescenario.model_revision import file_sha256
+
+    job = "job_000901"
+    catalog = "results/ground_motion/catalog.json"
+    _make_run(tmp_path, job, {
+        "status": "completed", "artifacts": {"ground_motion_catalog": catalog},
+    })
+    folder = (tmp_path / "runs" / job / catalog).parent
+    folder.mkdir(parents=True)
+    event = ScenarioEvent.from_lonlat_depth(5., 13., 46., 8.)
+    mesh = WgsMesh.from_arrays(
+        [[13., 14.], [13., 14.]], [[46., 46.], [47., 47.]],
+    )
+    field = GroundMotionField(
+        event, SiteCollection(mesh),
+        {"PGA": GroundMotionLayer("PGA", "g", [[.1, np.nan], [.3, .4]],
+                                  [[.5, .5], [.5, .5]])},
+        {"uncertainty_kind": "gmpe_aleatory_ln"},
+    )
+    save_field(field, folder / "field.npz")
+    observations = GroundMotionObservations(
+        event, WgsMesh.from_lonlat([(13., 46.), (14., 47.)]),
+        ["A", "B"], {"PGA": ObservationLayer("PGA", "g", [0., np.nan])},
+        {"uncertainty_kind": "not_provided"},
+    )
+    save_observations(observations, folder / "stations.npz")
+    entries = []
+    for key, kind, origin, shape, quantities, uncertainty in (
+        ("field", "field", "gmpe", [2, 2], ["median", "sigma_ln"],
+         "gmpe_aleatory_ln"),
+        ("stations", "observations", "imt", [2], ["values"],
+         "not_provided"),
+    ):
+        entries.append({
+            "id": key, "kind": kind, "origin": origin, "provider_id": key,
+            "shape": shape, "file": key + ".npz",
+            "sha256": file_sha256(folder / (key + ".npz")),
+            "imts": {"PGA": {"unit": "g", "quantities": quantities}},
+            "uncertainty_kind": uncertainty,
+        })
+    (folder / "catalog.json").write_text(json.dumps({
+        "type": "ShakeScenarioGroundMotionCatalog",
+        "schema_version": "1.0.0", "products": entries,
+    }))
+    base = f"/api/v1/runs/{job}/ground_motion"
+    assert client.get(base).get_json()["products"] == entries
+    assert client.get(base + "/field").get_json() == entries[0]
+    response = client.get(base + "/field/data?imt=PGA&quantity=median")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["type"] == "regular_grid"
+    assert data["longitude"] == [13., 14.]
+    assert data["latitude"] == [46., 47.]
+    assert data["values"] == [.1, None, .3, .4]
+    sigma = client.get(base + "/field/data?imt=PGA&quantity=sigma_ln")
+    assert sigma.get_json()["unit"] == "ln(IM)"
+    points = client.get(base + "/stations/geojson?imt=PGA&quantity=values")
+    assert points.status_code == 200
+    features = points.get_json()["features"]
+    assert features[0]["properties"]["station_code"] == "A"
+    assert features[0]["properties"]["value"] == 0.
+    assert features[1]["properties"]["value"] is None
+    assert client.get(base + "/stations/data?imt=PGA&quantity=median"
+                      ).status_code == 404
+    response = client.get(base + "/field/download")
+    assert response.status_code == 200
+    assert response.data == (folder / "field.npz").read_bytes()
+    response.close()
+    (folder / "field.npz").write_bytes(b"damaged")
+    assert client.get(base + "/field/download").status_code == 422
+    entries[0]["file"] = "../impact_assets.json"
+    (folder / "catalog.json").write_text(json.dumps({
+        "type": "ShakeScenarioGroundMotionCatalog",
+        "schema_version": "1.0.0", "products": entries,
+    }))
+    assert client.get(base).status_code == 422
+
+
+def test_ground_motion_empty_catalog(client, tmp_path):
+    _make_run(tmp_path, "job_000902", {"status": "completed"})
+    response = client.get("/api/v1/runs/job_000902/ground_motion")
+    assert response.status_code == 200
+    assert response.get_json()["products"] == []
+
+
+def test_ground_motion_submission_parser():
+    from shakelab.engineering.shakescenario.webui.backend.submission import (
+        parse_scenario, SubmissionError,
+    )
+
+    payload = {"model_id": "model", "magnitude": 5., "longitude": 13.,
+               "latitude": 46., "depth": 8.}
+    products = [{"id": "a", "provider_id": "b", "imts": ["PGA"]}]
+    assert parse_scenario({**payload, "ground_motion": products})[
+        "ground_motion"] == products
+    with pytest.raises(SubmissionError):
+        parse_scenario({**payload, "ground_motion": "invalid"})

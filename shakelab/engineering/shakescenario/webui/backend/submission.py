@@ -90,7 +90,7 @@ def parse_scenario(data: Any) -> dict[str, Any]:
     required = ("model_id", "magnitude", "longitude", "latitude", "depth")
     allowed = set(required) | {
         "tag", "origin_time", "event_id", "source_geometry",
-        "source_parameters",
+        "source_parameters", "ground_motion",
     }
     missing = [key for key in required if _blank(data.get(key))]
     errors = {key: "Required field." for key in missing}
@@ -159,6 +159,15 @@ def parse_scenario(data: Any) -> dict[str, Any]:
                     errors[field] = str(exc)
             if parameters:
                 values["source_parameters"] = parameters
+
+    if "ground_motion" in data:
+        products = data["ground_motion"]
+        if not isinstance(products, list) or any(
+            not isinstance(item, dict) for item in products
+        ):
+            errors["ground_motion"] = "Expected a list of product objects."
+        else:
+            values["ground_motion"] = products
 
     if errors:
         raise SubmissionError(errors, missing)

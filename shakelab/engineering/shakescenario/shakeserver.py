@@ -692,10 +692,15 @@ class ShakeScenarioServer:
         _validate_model_source(model, scenario_event)
         if "output" in resolved:
             output = resolved["output"]
-            products = normalize_products(
-                output, model,
-                product_limits(getattr(self._config, "server", {})),
-            )
+            try:
+                products = normalize_products(
+                    output, model,
+                    product_limits(getattr(self._config, "server", {})),
+                )
+            except (ValueError, TypeError, KeyError) as exc:
+                raise _JobOperationError(
+                    "INVALID_GROUND_MOTION", str(exc),
+                ) from exc
             if "ground_motion" in output:
                 resolved["output"] = {**output, "ground_motion": products}
 

@@ -623,6 +623,10 @@ class _GmpeProvider(_BaseProvider):
             return "m/s"
         return None
 
+    def list_imts(self) -> list[str]:
+        """Return the configured GMPE's native available IMT keys."""
+        return list(self._gmpe.list_imts())
+
     def resolve_imt(self, imt: str) -> str:
         """Resolve exact model keys or equivalent SA(period) notation.
 

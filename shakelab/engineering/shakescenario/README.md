@@ -987,3 +987,30 @@ bounded before allocation; native product sizes are checked after
 reading, not a limit on XML/JSON parser allocation. No implicit
 resampling. Requested product failure fails the job. REST and WebUI
 support follow in later increments; GeoTIFF site sampling is deferred.
+
+### Client and REST access (8B)
+
+Python submit_scenario accepts ground_motion as a list of product
+requests. CLI --ground-motion-json accepts a JSON file containing the
+same list, replacing only output.ground_motion in --request-json.
+HTTP scenario submission accepts ground_motion at the top level and
+forwards it to the TCP submit contract. Model capabilities expose
+spatial_product and GMPE field_imts (native model keys; imported product
+IMTs remain event-dependent). No provider configuration is changed.
+
+Under /api/v1/runs/<job_id>/ground_motion, GET returns the completed
+run catalog (empty for runs without published products). Append
+/<product_id> for metadata, /data?imt=PGA&quantity=median for one
+quantity, /download for the original NPZ, or /geojson with the same
+query parameters for station or scattered field points. Station values
+use quantity=values. JSON uses C-order flattened values, null for
+missing values, separate axis arrays for ascending rectilinear grids
+(type=regular_grid), otherwise per-node coordinates. A station product
+has type=station_points and station_codes; a scattered field has
+type=field_points. Log uncertainty uses unit ln(IM). No resampling or
+unit conversion takes place. GMPE data include resolved source geometry
+and rupture vertices when available (longitude, latitude, elevation m).
+Files are confined and checksum verified;
+NPZ decoding currently loads the archive in full server-side, although
+only the selected quantity is sent to the browser. No tile server or
+raster export is introduced.

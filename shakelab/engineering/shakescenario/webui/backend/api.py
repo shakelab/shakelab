@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from flask import Blueprint, current_app, jsonify, request, Response
+from flask import send_file
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from shakelab.engineering.shakescenario.protocol import RemoteError
@@ -19,7 +20,8 @@ from shakelab.engineering.shakescenario.product_upload import (
 
 from .client import Client
 from .config import WebUIConfig
-from .errors import ArtifactError
+from .errors import ArtifactError, missing_artifact
+from . import ground_motion
 from .exports import impact_assets_csv
 from .models import parse_run_id
 from .repository import ScenarioRepository
@@ -283,7 +285,7 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
             current_app.logger.warning("Scenario rejected: %s", exc)
             if exc.code in {
                 "INVALID_SCENARIO", "MODEL_INVALID",
-                "SOURCE_VALIDATION_FAILED",
+                "SOURCE_VALIDATION_FAILED", "INVALID_GROUND_MOTION",
             }:
                 return jsonify({
                     "error": exc.code.lower(),
@@ -493,6 +495,54 @@ def create_api_blueprint(config: WebUIConfig) -> Blueprint:
     def run_impact_summary(job_id: str):
         """Return the canonical aggregate impact summary."""
         return jsonify(repository.read_impact_summary(job_id))
+
+    # ------------------------------------------------------------------
+    # Scientific ground-motion products (archive-only, no recalculation)
+    # ------------------------------------------------------------------
+
+    @api.get("/runs/<job_id>/ground_motion")
+    def run_ground_motion(job_id: str):
+        return jsonify(ground_motion.read_catalog(repository, job_id))
+
+    @api.get("/runs/<job_id>/ground_motion/<product_id>")
+    def run_ground_motion_product(job_id: str, product_id: str):
+        return jsonify(ground_motion.product_entry(
+            repository, job_id, product_id,
+        ))
+
+    @api.get("/runs/<job_id>/ground_motion/<product_id>/data")
+    def run_ground_motion_data(job_id: str, product_id: str):
+        return jsonify(ground_motion.read_data(
+            repository, job_id, product_id,
+            request.args.get("imt"), request.args.get("quantity"),
+        ))
+
+    @api.get("/runs/<job_id>/ground_motion/<product_id>/geojson")
+    def run_ground_motion_geojson(job_id: str, product_id: str):
+        data = ground_motion.read_data(
+            repository, job_id, product_id,
+            request.args.get("imt"), request.args.get("quantity"),
+        )
+        return Response(
+            json.dumps(ground_motion.point_geojson(data), allow_nan=False),
+            mimetype="application/geo+json",
+            headers={"Content-Disposition": (
+                f"attachment; filename={job_id}_{product_id}.geojson"
+            )},
+        )
+
+    @api.get("/runs/<job_id>/ground_motion/<product_id>/download")
+    def download_ground_motion(job_id: str, product_id: str):
+        entry = ground_motion.product_entry(repository, job_id, product_id)
+        path = ground_motion.product_path(repository, job_id, entry)
+        try:
+            return send_file(
+                path, mimetype="application/octet-stream",
+                as_attachment=True,
+                download_name=f"{job_id}_{product_id}.npz",
+            )
+        except FileNotFoundError as exc:
+            raise missing_artifact() from exc
 
     # ------------------------------------------------------------------
     # Downloads

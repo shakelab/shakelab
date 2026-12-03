@@ -127,3 +127,26 @@ def test_geometry_cli_overrides_json(tmp_path):
     ])
     result = shakeclient._merge_submit_payload(args)
     assert result["scenario"]["event"]["source_geometry"] == "point"
+
+
+def test_product_requests_python_and_cli(tmp_path, monkeypatch):
+    products = [{"id": "map", "provider_id": "gmpe", "imts": ["PGA"]}]
+    sent = []
+
+    def request(self, op, payload, req_id):
+        sent.append(payload)
+        return {"job_id": 1}
+
+    monkeypatch.setattr(shakeclient.ProtocolClient, "request", request)
+    client = shakeclient.ShakeScenarioClient("localhost", 6000)
+    client.submit_scenario(
+        magnitude=5., longitude=13., latitude=46., ground_motion=products,
+    )
+    path = tmp_path / "products.json"
+    path.write_text(json.dumps(products))
+    args = shakeclient._build_parser().parse_args([
+        "submit", "--mag", "5", "--lon", "13", "--lat", "46",
+        "--ground-motion-json", str(path),
+    ])
+    assert sent[0] == shakeclient._merge_submit_payload(args)
+    assert sent[0]["output"]["ground_motion"] == products

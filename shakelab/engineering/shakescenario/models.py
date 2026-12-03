@@ -539,6 +539,9 @@ def describe_model(model_root: Path, model_id: str) -> dict[str, Any]:
             "id": provider.id,
             "backend": provider.provider,
             "default": provider.default,
+            "spatial_product": {
+                "gmpe": "field", "shakemap": "field", "imt": "observations",
+            }.get(provider.provider),
             "potentially_used": provider.default or bool(
                 provider.assignments
             ),
@@ -573,6 +576,7 @@ def describe_model(model_root: Path, model_id: str) -> dict[str, Any]:
                     )
             item.update({
                 "gmpe_name": gmpe_name,
+                "field_imts": adapter.list_imts(),
                 "source_geometry": geometry,
                 "source_scaling": scaling,
                 "source_parameters": defaults,
