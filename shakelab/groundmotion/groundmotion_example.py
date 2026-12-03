@@ -34,7 +34,9 @@ from shakelab.groundmotion.providers import (
     GroundMotionProvider,
     ScenarioEvent,
 )
-from shakelab.libutils.geodeticN.primitives import WgsPoint
+from shakelab.groundmotion.field import compute_field
+from shakelab.libutils.geodeticN.primitives import WgsMesh, WgsPoint
+from shakelab.site.collection import SiteCollection
 from shakelab.libutils.geodeticN.transform import (
     MetricFrame,
     MetricPoint,
@@ -103,9 +105,9 @@ def native_repi_example(ax, offsets_km, sites) -> None:
         "BragatoSlejko2005",
         config={"source_geometry": "native"},
     )
-    median, sigma_ln = provider.evaluate("PGA", sites, event)
+    layer = compute_field(event, WgsMesh(sites), provider, "PGA")["PGA"]
     draw_curve(
-        ax, offsets_km, median, sigma_ln,
+        ax, offsets_km, layer.median, layer.sigma_ln,
         "Bragato–Slejko 2005 (native Repi)",
     )
     ax.set_title("Native: derived Repi")
@@ -125,13 +127,12 @@ def native_explicit_example(ax, offsets_km, sites) -> None:
     # An illustrative supplied Rjb vector; it is not inferred from the
     # hypocentre and should not be treated as a real rupture distance.
     rjb_km = offsets_km
-    median, sigma_ln = provider.evaluate(
-        "PGA", sites, event,
-        site_parameters={"vs30": 600.0},
-        distances={"rjb": rjb_km},
-    )
+    collection = SiteCollection(sites, {"vs30": 600.0})
+    layer = compute_field(
+        event, collection, provider, "PGA", distances={"rjb": rjb_km},
+    )["PGA"]
     draw_curve(
-        ax, rjb_km, median, sigma_ln,
+        ax, rjb_km, layer.median, layer.sigma_ln,
         "Bindi et al. 2011 (explicit Rjb)",
     )
     ax.set_title("Native: supplied Rjb")
@@ -202,10 +203,9 @@ def source_geometry_comparison(ax, offsets_km, sites) -> dict:
         ("explicit", explicit, "Finite explicit"),
         ("scaled", scaled, "Finite with scaling"),
     ]:
-        median, sigma_ln = provider.evaluate(
-            "PGA", sites, event, site_parameters=site_parameters,
-        )
-        draw_curve(ax, offsets_km, median, sigma_ln, label)
+        collection = SiteCollection(sites, site_parameters)
+        layer = compute_field(event, collection, provider, "PGA")["PGA"]
+        draw_curve(ax, offsets_km, layer.median, layer.sigma_ln, label)
         cases[key] = {
             "label": label,
             "source": provider.resolve_source(event),

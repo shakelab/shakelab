@@ -74,6 +74,7 @@ from threading import RLock
 
 import numpy as np
 
+from copy import deepcopy
 from dataclasses import dataclass
 from math import exp, isfinite
 from numbers import Real
@@ -91,6 +92,7 @@ from typing import (
     Union,
 )
 
+from shakelab.groundmotion.results import GroundMotionLayer
 from shakelab.libutils.constants import GRAVITY
 from shakelab.libutils.geodeticN.primitives import WgsPoint
 from shakelab.libutils.geodeticN.utilities import forward_azimuth
@@ -484,8 +486,18 @@ class GroundMotionProvider:
         return cls.from_id("plugin", config=cfg)
 
 
+@dataclass(frozen=True)
+class GroundMotionEvaluation:
+    """A batch of flat IMT layers and its effective evaluation inputs."""
+
+    layers: Mapping[str, GroundMotionLayer]
+    provenance: Mapping[str, Any]
+
+
 class _BaseProvider:
     """Internal provider interface."""
+
+    supports_field = False
 
     def output_unit(self, imt: str) -> Optional[str]:
         """Return the native median unit, or None if not declared."""
@@ -540,6 +552,8 @@ class _GmpeProvider(_BaseProvider):
         that the provider can derive directly.
     """
 
+    supports_field = True
+
     _POINT_SOURCE_DISTANCES = frozenset({
         "repi",
         "rhypo",
@@ -587,6 +601,8 @@ class _GmpeProvider(_BaseProvider):
             site_parameters,
         )
 
+        self._gmpe_name = gmpe_name
+        self._gmpe_kwargs = dict(gmpe_kwargs)
         self._gmpe = create_gmpe(
             gmpe_name,
             **gmpe_kwargs,
@@ -611,14 +627,42 @@ class _GmpeProvider(_BaseProvider):
         event: ScenarioEvent,
         **kwargs: Any,
     ) -> Tuple[List[float], List[float]]:
-        """
-        Evaluate a GMPE for one event at all requested sites.
-
-        The GMPE itself is evaluated once using vectorized site arrays.
-        """
-        from shakelab.groundmotion.gmpe.base import (
-            GroundMotionResult,
+        """Evaluate one IMT, retaining the existing list-pair contract."""
+        batch = self._evaluate_many(
+            (imt,), sites, event, capture_provenance=False, **kwargs,
         )
+        layer = batch.layers[imt]
+        return layer.median.tolist(), layer.sigma_ln.tolist()
+
+    def evaluate_many(
+        self,
+        imts: Sequence[str],
+        sites: Sequence[WgsPoint],
+        event: ScenarioEvent,
+        **kwargs: Any,
+    ) -> GroundMotionEvaluation:
+        """
+        Evaluate multiple IMTs with a shared rupture and sites context.
+
+        Runtime arguments are the same as for evaluate. IMT identifiers
+        must match the registered model's supported keys. Results use
+        linear medians and log-space uncertainties in flat site order.
+        """
+        return self._evaluate_many(
+            imts, sites, event, capture_provenance=True, **kwargs,
+        )
+
+    def _evaluate_many(
+        self, imts, sites, event, *, capture_provenance, **kwargs,
+    ) -> GroundMotionEvaluation:
+        from shakelab.groundmotion.gmpe.base import GroundMotionResult
+
+        keys = (imts,) if isinstance(imts, str) else tuple(imts)
+        if not keys or any(not isinstance(key, str) or not key
+                           for key in keys):
+            raise ValueError("At least one nonempty IMT is required.")
+        if len(set(keys)) != len(keys):
+            raise ValueError("Duplicate IMTs are not allowed.")
 
         site_list = self._validate_sites(sites)
         # Magnitude labels are provisionally treated as equivalent.
@@ -661,61 +705,84 @@ class _GmpeProvider(_BaseProvider):
             site_context,
         )
 
-        result = self._gmpe.ground_motion(
-            imt,
-            rupture,
-            site_context,
-        )
+        layers = {}
+        for imt in keys:
+            result = self._gmpe.ground_motion(imt, rupture, site_context)
+            if not isinstance(result, GroundMotionResult):
+                raise TypeError(
+                    f"{self._gmpe.__class__.__name__}.ground_motion() "
+                    "must return GroundMotionResult."
+                )
+            size = len(site_list)
+            mean = self._result_array(result.mean, size, "mean")
+            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+                values = np.exp(mean)
+            values[~np.isfinite(mean)] = np.nan
 
-        if not isinstance(result, GroundMotionResult):
-            raise TypeError(
-                f"{self._gmpe.__class__.__name__}.ground_motion() "
-                "must return GroundMotionResult."
+            def component(value, name):
+                if value is None:
+                    return None
+                return self._result_array(value, size, name)
+
+            sigma = component(result.sigma, "sigma")
+            if sigma is None:
+                sigma = np.full(size, np.nan)
+            layers[imt] = GroundMotionLayer(
+                imt, self.output_unit(imt), values, sigma,
+                component(result.tau, "tau"),
+                component(result.phi, "phi"),
             )
 
-        mean_ln = self._result_array(
-            result.mean,
-            len(site_list),
-            "mean",
-        )
+            if self._record_source_trace_enabled:
+                self._record_source_trace(
+                    event, imt, site_list, rupture_parameters,
+                    distances, source, site_context,
+                )
 
-        if result.sigma is None:
-            sigma_ln = np.full(
-                len(site_list),
-                np.nan,
-                dtype=float,
+        provenance = {}
+        if capture_provenance:
+            requested = (
+                self._gmpe.required_site_parameters
+                | self._gmpe.optional_site_parameters
             )
-        else:
-            sigma_ln = self._result_array(
-                result.sigma,
-                len(site_list),
-                "sigma",
+            metrics = (
+                self._gmpe.required_distances | self._gmpe.optional_distances
             )
-
-            invalid_sigma = (
-                ~np.isfinite(sigma_ln)
-                | (sigma_ln < 0.0)
-            )
-            sigma_ln = sigma_ln.copy()
-            sigma_ln[invalid_sigma] = np.nan
-
-        with np.errstate(over="ignore", invalid="ignore"):
-            values = np.exp(mean_ln)
-
-        invalid_mean = ~np.isfinite(mean_ln)
-
-        if np.any(invalid_mean):
-            values = values.copy()
-            values[invalid_mean] = np.nan
-
-        if self._record_source_trace_enabled:
-            self._record_source_trace(
-                event, imt, site_list, rupture_parameters,
-                distances, source, site_context,
-            )
-        return (
-            values.astype(float).tolist(),
-            sigma_ln.astype(float).tolist(),
+            build = source.build_result
+            provenance = {
+                "provider": "gmpe",
+                "gmpe_name": self._gmpe_name,
+                "gmpe_class": self._gmpe.__class__.__name__,
+                "gmpe_options": deepcopy(self._gmpe_kwargs),
+                "coefficient_set": self._gmpe._COEFF_SET,
+                "model_magnitude_type": self._gmpe.MAGNITUDE_TYPE,
+                "event_magnitude_type": event.magnitude_type,
+                "magnitude_conversion_applied": False,
+                "source_geometry": source.geometry,
+                "source_parameters": dict(source.parameters),
+                "rupture_context": rupture.to_dict(),
+                "source_scaling": deepcopy(self._source_scaling),
+                "scaling_model": (
+                    None if build is None else build.scaling_model
+                ),
+                "scaling_style": (
+                    None if build is None else build.scaling_style
+                ),
+                "distance_approx": self._distance_approx,
+                "distance_overrides": tuple(sorted(
+                    key for key in metrics if distances.get(key) is not None
+                )),
+                "site_parameters": {
+                    key: np.array(site_context[key], copy=True)
+                    for key in sorted(requested) if key in site_context
+                },
+                "distances_km": {
+                    key: np.array(site_context[key], copy=True)
+                    for key in sorted(metrics) if key in site_context
+                },
+            }
+        return GroundMotionEvaluation(
+            MappingProxyType(layers), MappingProxyType(provenance),
         )
 
     @staticmethod
