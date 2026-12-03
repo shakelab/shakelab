@@ -1014,3 +1014,13 @@ Files are confined and checksum verified;
 NPZ decoding currently loads the archive in full server-side, although
 only the selected quantity is sent to the browser. No tile server or
 raster export is introduced.
+
+### CY14 reference basin and NEI configuration (8C.1)
+
+For CY14, omit z1pt0 from provider site_parameters to use the original
+regional reference relation independently at each Vs30. Legacy CY14
+provider configurations with z1pt0=-999 remain readable. Other site
+validators continue to require physical nonnegative depths. Set a model
+reference_vs30 for constant fields; asset-specific Vs30 still takes
+precedence for impact. Rejected model submissions report the validation
+stage, with the original traceback in the calculation service log.

@@ -51,6 +51,10 @@ class ChiouYoungs2014(GMPE):
     site response, basin-depth effects, regional attenuation adjustments
     and the nonlinear aleatory variability model.
 
+    Z1.0 is optional. When omitted, the basin depth is evaluated from
+    the regional Vs30-dependent reference relation. An explicitly supplied
+    Z1.0 is in metres; the historical CY14 -999 sentinel is also supported.
+
     Regional subclasses provide the Japan, Italy and Wenchuan variants.
     The near-fault subclass explicitly requires ``rcdpp`` and activates
     the CY14 directivity term.
@@ -77,8 +81,9 @@ class ChiouYoungs2014(GMPE):
     REQUIRES_SITE_PARAMETERS = {
         "vs30",
         "vs30measured",
-        "z1pt0",
     }
+
+    OPTIONAL_SITE_PARAMETERS = {"z1pt0"}
 
     REQUIRES_DISTANCES = {
         "rrup",
@@ -186,9 +191,12 @@ class ChiouYoungs2014(GMPE):
             sites.vs30,
             "vs30",
         )
-        z1pt0 = self._finite_site_array(
-            sites.z1pt0,
-            "z1pt0",
+        # An absent basin depth selects the original regional reference
+        # relation at each site. Retain the legacy CY14 sentinel internally
+        # so that the same basin-term path handles both cases.
+        z1pt0 = (
+            self._finite_site_array(sites.z1pt0, "z1pt0")
+            if "z1pt0" in sites else _np.full_like(vs30, -999.0)
         )
         vs30measured = self._boolean_site_array(
             sites.vs30measured,

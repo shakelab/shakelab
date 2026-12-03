@@ -73,7 +73,7 @@ names of a single coefficient set.
 | Boore et al. (2014), BSSA14 | `BooreEtAl2014` | `rjb` | `rake` | `vs30` |
 | Bragato & Slejko (2005) | `BragatoSlejko2005` | `repi` | None | None |
 | Campbell & Bozorgnia (2014), CB14 | `CampbellBozorgnia2014`, `CampbellBozorgnia2014HighQ`, `CampbellBozorgnia2014LowQ`, `CampbellBozorgnia2014JapanSite`, `CampbellBozorgnia2014HighQJapanSite`, `CampbellBozorgnia2014LowQJapanSite` | `rrup`, `rjb`, `rx` | `rake`, `dip`, `ztor`, `width`, `hypo_depth` | `vs30`, `z2pt5` |
-| Chiou & Youngs (2014), CY14 | `ChiouYoungs2014`, `ChiouYoungs2014Italy`, `ChiouYoungs2014Japan`, `ChiouYoungs2014Wenchuan`, `ChiouYoungs2014NearFaultEffect` | `rrup`, `rjb`, `rx`; near-fault variant also `rcdpp` | `rake`, `dip`, `ztor` | `vs30`, `vs30measured`, `z1pt0` |
+| Chiou & Youngs (2014), CY14 | `ChiouYoungs2014`, `ChiouYoungs2014Italy`, `ChiouYoungs2014Japan`, `ChiouYoungs2014Wenchuan`, `ChiouYoungs2014NearFaultEffect` | `rrup`, `rjb`, `rx`; near-fault variant also `rcdpp` | `rake`, `dip`, `ztor` | `vs30`, `vs30measured`; optional `z1pt0` |
 | Kotha et al. (2020), ESHM20 adaptation | `KothaEtAl2020ESHM20` | `rjb` | `hypo_depth` | `vs30`, `vs30measured`, `eshm20_region` |
 | Lanzano et al. (2019) | `LanzanoEtAl2019Rjb`, `LanzanoEtAl2019Rrup` | Respectively `rjb`, `rrup` | `rake` | `vs30` |
 | Massa et al. (2008) | `MassaEtAl2008Ml`, `MassaEtAl2008Mw` | `repi` | None | `ec8_class` |
@@ -504,3 +504,9 @@ Before submitting a new GMPE:
 The guidance above describes the current API; it intentionally does
 not prescribe how any particular application must save results,
 choose a rupture surface, or assemble hazard/impact workflows.
+
+CY14 (all regional variants) accepts an omitted Z1.0 and uses its original
+Vs30-dependent regional reference depth at each site. The legacy -999
+sentinel remains supported by CY14, but is not a generic site property.
+Explicit nonnegative depths retain their physical meaning. No implicit
+basin defaults are introduced for other GMPEs.

@@ -5,7 +5,17 @@
 
 Updated: 2026-12-03.
 
-## Current checkpoint — increment 8C implementation pending validation
+## Current checkpoint — increment 8C.1 implementation pending validation
+
+- Maintainer confirms regression tests passed for 8C at 8b3b5113.
+- NEI smoke test exposed CY14 legacy Z1.0 sentinel rejected by provider
+  validation. CY14 now treats omitted Z1.0 as its own regional reference
+  relation, with backwards compatibility limited to CY14 provider config.
+- Add asset/field and regional CY14 equivalence tests; log original model
+  loading errors server-side and report safe validation stages.
+- Maintainer validation and NEI browser smoke test remain pending.
+
+## Previous checkpoint — increment 8C
 
 - Maintainer confirms regression tests passed for 8B at 0ff46f8e.
 - 8C adds optional multi-product scenario form and independent archived

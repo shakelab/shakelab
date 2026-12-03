@@ -53,6 +53,7 @@ import os
 import tempfile
 import argparse
 import json
+import logging
 import socket
 import threading
 import signal
@@ -98,6 +99,8 @@ from shakelab.engineering.shakescenario.protocol import (
     send_message,
 )
 
+
+LOGGER = logging.getLogger(__name__)
 
 SERVER_DEFAULT_HOST = "127.0.0.1"
 SERVER_DEFAULT_PORT = 6000
@@ -617,17 +620,23 @@ class ShakeScenarioServer:
         self, model_id: str,
     ) -> tuple[ScenarioModel, dict[str, Any]]:
         """Capture a model revision before loading its scientific data."""
+        stage = "availability"
         try:
             root = self._config.paths.model_root
             if model_admin.is_archived(root, model_id):
                 raise ValueError("Model is archived.")
+            stage = "bundle integrity"
             revision = read_model_revision(root, model_id)
+            stage = "scientific components"
             return load_model(root, model_id), revision
         except (ValueError, TypeError, KeyError, OSError,
                 ImportError, OverflowError) as exc:
+            LOGGER.exception("Model %r failed validation (%s).", model_id,
+                             stage)
             raise _JobOperationError(
                 "MODEL_INVALID",
-                f"Model {model_id!r} is unavailable or invalid.",
+                f"Model {model_id!r} is unavailable or invalid "
+                f"({stage}). See the calculation service log.",
             ) from exc
 
     def _op_submit(

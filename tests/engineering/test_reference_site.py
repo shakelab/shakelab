@@ -200,3 +200,71 @@ def test_additional_geology_metadata_is_preserved(monkeypatch):
     assert "geological_unit" not in observed
     assert "description" not in observed
     assert asset.reference_geology["geological_unit"] == "alluvium"
+
+
+@pytest.mark.parametrize("depth", [None, -999., 300.])
+def test_cy14_configuration_reference_basin(depth):
+    model = _model({"vs30": 760., "is_measured": False})
+    model.providers[0].config.update({
+        "gmpe_name": "ChiouYoungs2014Italy",
+        "site_parameters": {"z1pt0": depth},
+    })
+    model.validate()
+
+
+@pytest.mark.parametrize("gmpe,depth", [
+    ("ChiouYoungs2014Italy", -1.),
+    ("AkkarEtAlRepi2014", -999.),
+])
+def test_legacy_cy14_sentinel_not_generalized(gmpe, depth):
+    model = _model({"vs30": 760.})
+    model.providers[0].config.update({
+        "gmpe_name": gmpe, "site_parameters": {"z1pt0": depth},
+    })
+    with pytest.raises(ValueError, match="z1pt0"):
+        model.validate()
+
+
+def test_cy14_asset_and_field_reference_basin():
+    import numpy as np
+    from shakelab.groundmotion.field import compute_field
+    from shakelab.groundmotion.providers import ScenarioEvent
+    from shakelab.libutils.geodeticN import WgsMesh
+    from shakelab.site import SiteCollection
+
+    event = ScenarioEvent.from_lonlat_depth(
+        6., 13., 46., 8., magnitude_type="Mw",
+        source_parameters={"rake": 90., "dip": 35., "strike": 120.,
+                           "ztor": 2.},
+    )
+    exposure, _, _ = _asset(350.)
+    asset = exposure.assets[0]
+    loc = asset.reference_location
+    mesh = WgsMesh.from_lonlat([(loc["longitude"], loc["latitude"])])
+    results = []
+    for legacy in (False, True):
+        model = _model({"vs30": 760., "is_measured": False})
+        model.providers[0].config.update({
+            "gmpe_name": "ChiouYoungs2014Italy",
+            "source_geometry": "point",
+            "site_parameters": {"z1pt0": -999.} if legacy else {},
+        })
+        model.validate(exposure_model=exposure)
+        runtime = model.runtime(event)
+        asset_values = runtime.evaluate_at_asset(asset, "PGA")
+        field = compute_field(
+            event, SiteCollection(mesh, runtime.field_site_parameters(
+                "gmpe", {},
+            )), runtime.provider("gmpe"), ["PGA", "PGV"],
+        )
+        results.append((asset_values, field))
+    np.testing.assert_allclose(results[0][0], results[1][0])
+    for imt in ("PGA", "PGV"):
+        np.testing.assert_allclose(results[0][1][imt].median,
+                                   results[1][1][imt].median)
+        np.testing.assert_allclose(results[0][1][imt].sigma_ln,
+                                   results[1][1][imt].sigma_ln)
+    assert "z1pt0" not in results[0][1].provenance["site_parameters"]
+    np.testing.assert_allclose(
+        results[0][1].provenance["site_parameters"]["vs30"], 760.,
+    )

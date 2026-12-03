@@ -358,6 +358,15 @@ class GroundMotionProviderConfig:
                 for name, value in site.items()
                 if name in {"vs30", "vs30measured", "z1pt0", "z2pt5"}
             }
+            # Historical CY14 configurations explicitly request the
+            # GMPE-specific reference-basin convention with -999. The
+            # general reference-site and exposure schemas remain physical.
+            if self.config.get("gmpe_name") in (
+                "ChiouYoungs2014", "ChiouYoungs2014Italy",
+                "ChiouYoungs2014Japan", "ChiouYoungs2014Wenchuan",
+                "ChiouYoungs2014NearFaultEffect",
+            ) and known.get("z1pt0") == -999.0:
+                known.pop("z1pt0")
             _validate_reference_site(known)
 
         if self.provider == "imt":
