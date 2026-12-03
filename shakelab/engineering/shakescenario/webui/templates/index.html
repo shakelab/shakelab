@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,7 +24,9 @@
             </div>
         </div>
     
-        <nav class="app-nav">
+        <nav class="app-nav" aria-label="Application actions">
+            <span id="header-server-status" class="service-indicator"
+                  data-status="unknown" role="status">Server: unknown</span>
             <button id="btn-refresh" class="nav-button">
                 Refresh
             </button>
@@ -38,6 +40,22 @@
     </header>
 
     <main class="app-main">
+
+        <section class="run-toolbar panel" aria-label="Selected scenario">
+            <div class="run-heading">
+                <strong id="run-heading">No scenario selected</strong>
+                <span id="run-overview"></span>
+                <span id="run-error" role="alert"></span>
+            </div>
+            <div class="run-exports" aria-label="Export results">
+                <span class="export-label">Export</span>
+                <button id="btn-download-json" disabled>JSON</button>
+                <button id="btn-download-csv" disabled>CSV</button>
+                <button id="btn-download-geojson" disabled>GeoJSON</button>
+                <button id="btn-report" title="Report generation is planned"
+                        disabled>Report</button>
+            </div>
+        </section>
 
         <section class="top-panel">
 
@@ -63,46 +81,59 @@
                 </div>
             </section>
 
-            <aside class="side-panel">
-
-                <section class="event-panel panel">
-                    <div class="panel-header">
-                        <h2>Event details</h2>
-                    </div>
-
-                    <div id="event-details" class="details-grid">
-                        <div class="empty-state">
-                            No scenario selected.
-                        </div>
-                    </div>
-
-                    <div class="action-row">
-                        <button id="btn-download-json" disabled>JSON</button>
-                        <button id="btn-download-csv" disabled>CSV</button>
-                        <button id="btn-download-geojson" disabled>GeoJSON</button>
-                        <button id="btn-report" disabled>Report</button>
-                    </div>
-                </section>
-
-                <section class="impact-panel panel">
+            <aside class="side-panel panel" aria-label="Scenario information">
+                <div class="workspace-tabs" role="tablist"
+                     aria-label="Scenario information">
+                    <button id="tab-impact" role="tab" aria-selected="true"
+                            aria-controls="pane-impact">Impact</button>
+                    <button id="tab-source" role="tab" aria-selected="false"
+                            aria-controls="pane-source" tabindex="-1">Source</button>
+                    <button id="tab-model" role="tab" aria-selected="false"
+                            aria-controls="pane-model" tabindex="-1">Model</button>
+                    <button id="tab-asset" role="tab" aria-selected="false"
+                            aria-controls="pane-asset" tabindex="-1">Asset</button>
+                </div>
+                <section id="pane-impact" class="workspace-pane impact-panel"
+                         role="tabpanel" aria-labelledby="tab-impact">
                     <div class="panel-header">
                         <div>
                             <h2>Impact results</h2>
                             <p id="asset-selection-feedback" role="status"></p>
                         </div>
                     </div>
-
                     <div id="impact-overview" aria-live="polite">
                         No aggregate summary available.
                     </div>
                     <h3 class="impact-section-heading">Top 10 assets by D4+D5</h3>
                     <div id="impact-assets-summary">
-                        <div class="empty-state">
-                            No impact results available.
-                        </div>
+                        <div class="empty-state">No impact results available.</div>
                     </div>
                 </section>
-
+                <section id="pane-source" class="workspace-pane"
+                         role="tabpanel" aria-labelledby="tab-source" hidden>
+                    <div class="panel-header"><h2>Event details</h2></div>
+                    <div id="event-details" class="details-grid">
+                        <div class="empty-state">No scenario selected.</div>
+                    </div>
+                    <details class="advanced-details" id="advanced-source">
+                        <summary>Advanced source details</summary>
+                        <div id="source-details" class="details-grid"></div>
+                    </details>
+                </section>
+                <section id="pane-model" class="workspace-pane"
+                         role="tabpanel" aria-labelledby="tab-model" hidden>
+                    <div class="panel-header"><h2>Model and provenance</h2></div>
+                    <div id="model-details" class="details-grid">
+                        <div class="empty-state">No scenario selected.</div>
+                    </div>
+                </section>
+                <section id="pane-asset" class="workspace-pane"
+                         role="tabpanel" aria-labelledby="tab-asset" hidden>
+                    <div class="panel-header"><h2>Selected asset</h2></div>
+                    <div id="asset-details" class="details-grid">
+                        <div class="empty-state">Select an asset in Impact.</div>
+                    </div>
+                </section>
             </aside>
 
         </section>
@@ -164,7 +195,7 @@
             </form>
         </section>
 
-        <section class="archive-panel panel">
+        <section id="archive-panel" class="archive-panel panel">
             <div class="panel-header">
                 <div>
                     <h2>Calculated scenarios</h2>
@@ -172,8 +203,18 @@
                     <p id="submission-feedback" role="status"
                        aria-live="polite"></p>
                 </div>
+                <div class="archive-controls">
+                    <label class="archive-size-control">Archive height
+                        <input id="archive-height" type="range" min="18"
+                               max="40" value="25" step="1">
+                    </label>
+                    <button id="btn-toggle-archive" type="button"
+                            aria-expanded="true"
+                            aria-controls="archive-content">Collapse</button>
+                </div>
             </div>
 
+            <div id="archive-content" class="archive-content">
             <div class="table-wrapper">
                 <table id="scenario-table">
                     <thead>
@@ -209,6 +250,7 @@
                 <span id="archive-page" aria-live="polite">Page 1 of 1</span>
                 <button id="archive-prev" disabled>Previous</button>
                 <button id="archive-next" disabled>Next</button>
+            </div>
             </div>
         </section>
 

@@ -18,6 +18,31 @@ function updateFooter() {
         serverStatus.textContent = `Calculation server: ${status}`;
     }
 
+    const headerStatus = document.getElementById("header-server-status");
+    if (headerStatus) {
+        const status = AppState.backendStatus === "online"
+            ? AppState.serverStatus?.status : "unknown";
+        const value = ["online", "offline"].includes(status)
+            ? status : "unknown";
+        headerStatus.dataset.status = value;
+        headerStatus.textContent = `Server: ${value}`;
+    }
+    const heading = document.getElementById("run-heading");
+    const overview = document.getElementById("run-overview");
+    const error = document.getElementById("run-error");
+    if (heading) heading.textContent = AppState.selectedRunId ||
+        "No scenario selected";
+    const run = AppState.selectedRun;
+    const event = run?.event;
+    if (overview) overview.textContent = [
+        event?.magnitude == null ? null : "M " + event.magnitude,
+        event?.depth_km == null ? null : event.depth_km + " km depth",
+        event?.origin_time, run?.model_id, run?.status
+    ].filter(value => value != null && value !== "").join(" · ");
+    if (error) error.textContent = run?.status === "failed"
+        ? (run.error?.message || "Calculation failed. See Source details.")
+        : "";
+
     if (archiveStatus) {
         const label = {
             registry: "registry verified",
@@ -134,6 +159,8 @@ function setMapMessage(message) {
 function clearRunResults(message = "No impact results available.") {
     ++layerGeneration;
     impactResultsReady = false;
+    damageExportReady = false;
+    damageLayerPromise = null;
     const feedback = document.getElementById("asset-selection-feedback");
     if (feedback) feedback.textContent = "";
     setAvailableLayers([]);
@@ -322,9 +349,10 @@ async function loadSelectedLayer(jobId, generation = selectionGeneration,
     setLegend([]);
     const feedback = document.getElementById("asset-selection-feedback");
     if (feedback) feedback.textContent = "";
-    setActionButtonsEnabled(impactResultsReady, false);
     try {
-        const layerData = await getRunLayer(jobId, layerName);
+        const layerData = await (layerName === "damage"
+            ? getVerifiedDamageLayer(jobId, generation)
+            : getRunLayer(jobId, layerName));
         if (!current()) return false;
         if (layerData?.type !== "FeatureCollection" ||
                 !Array.isArray(layerData.features)) {
@@ -337,7 +365,6 @@ async function loadSelectedLayer(jobId, generation = selectionGeneration,
         setMapMessage(layerData.features.length
             ? `Scenario ${jobId} — ${layerName}`
             : `Scenario ${jobId} — no mapped features`);
-        setActionButtonsEnabled(impactResultsReady, layerName === "damage");
         return true;
     } catch (error) {
         if (!current()) return false;
@@ -349,6 +376,42 @@ async function loadSelectedLayer(jobId, generation = selectionGeneration,
 }
 
 let impactResultsReady = false;
+let damageExportReady = false;
+let damageLayerPromise = null;
+
+function updateResultActions() {
+    setActionButtonsEnabled(impactResultsReady, damageExportReady);
+}
+
+// Share the current run's damage request between export verification
+// and rendering, independently of the active layer request generation.
+function getVerifiedDamageLayer(jobId, generation) {
+    if (!selectionIsCurrent(jobId, generation)) {
+        return Promise.reject(new Error("Scenario selection changed."));
+    }
+    if (!damageLayerPromise) {
+        damageLayerPromise = getRunLayer(jobId, "damage").then(data => {
+            if (data?.type !== "FeatureCollection" ||
+                    !Array.isArray(data.features)) {
+                throw new Error("Invalid GeoJSON result layer.");
+            }
+            if (selectionIsCurrent(jobId, generation)) {
+                damageExportReady = true;
+                updateResultActions();
+            }
+            return data;
+        }).catch(error => {
+            if (selectionIsCurrent(jobId, generation)) {
+                damageLayerPromise = null;
+                damageExportReady = false;
+                updateResultActions();
+            }
+            throw error;
+        });
+    }
+    return damageLayerPromise;
+}
+
 async function loadImpactAssets(jobId, generation) {
     try {
         const payload = await getRunImpactAssets(jobId);
@@ -358,7 +421,7 @@ async function loadImpactAssets(jobId, generation) {
         setImpactAssets(items);
         renderImpactAssets(AppState.impactAssets);
         impactResultsReady = true;
-        setActionButtonsEnabled(true, false);
+        updateResultActions();
         return true;
     } catch (error) {
         if (!selectionIsCurrent(jobId, generation)) return false;
@@ -424,7 +487,15 @@ async function selectRun(jobId, { refresh = false } = {}) {
         if (!selectionIsCurrent(jobId, generation)) return;
         renderLayerSelector();
         if (layersOK && AppState.availableLayers.length) {
-            await loadSelectedLayer(jobId, generation, { fit: !wasCompleted });
+            const exportCheck = AppState.availableLayers.some(
+                layer => layer.name === "damage")
+                ? getVerifiedDamageLayer(jobId, generation).catch(error => {
+                    console.warn("Damage export unavailable:", error);
+                }) : Promise.resolve();
+            await Promise.all([
+                exportCheck,
+                loadSelectedLayer(jobId, generation, { fit: !wasCompleted })
+            ]);
         } else if (layersOK) {
             setMapMessage(`Scenario ${jobId} — no result layers`);
         }
@@ -507,6 +578,7 @@ function bindAppEvents() {
     bindFilterEvents(handleFilters);
 
     bindImpactAssetSelection((assetId) => {
+        renderSelectedAsset(assetId);
         const found = highlightImpactAsset(assetId);
         const info = document.getElementById("asset-selection-feedback");
         if (info) info.textContent = found
@@ -523,6 +595,7 @@ function bindAppEvents() {
     bindArchivePagination(redrawArchive);
 
     bindDownloadButtons();
+    bindWorkspaceControls();
     bindNewScenarioDialog();
 }
 

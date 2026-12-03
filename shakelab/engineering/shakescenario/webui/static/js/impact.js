@@ -4,6 +4,7 @@
  * Clear the impact panel.
  */
 function clearImpact(message = "No impact results available.") {
+    renderSelectedAsset(null);
     const panel = document.getElementById("impact-assets-summary");
 
     if (!panel) {
@@ -88,7 +89,7 @@ function renderImpactAssets(items) {
         ]);
 
         return `
-            <tr data-asset-id="${safeValue(assetId)}">
+            <tr tabindex="0" data-asset-id="${safeValue(assetId)}">
                 <td>${safeValue(assetId)}</td>
                 <td>${safeValue(name)}</td>
                 <td>${formatNumber(totalBuildings, 1)}</td>
@@ -128,7 +129,7 @@ function bindImpactAssetSelection(callback) {
         return;
     }
 
-    panel.addEventListener("click", (event) => {
+    const select = (event) => {
         const row = event.target.closest("tr[data-asset-id]");
 
         if (!row) {
@@ -140,6 +141,13 @@ function bindImpactAssetSelection(callback) {
         if (callback) {
             callback(assetId);
         }
+    };
+    panel.addEventListener("click", select);
+    panel.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        if (!event.target.closest("tr[data-asset-id]")) return;
+        event.preventDefault();
+        select(event);
     });
 }
 
@@ -183,4 +191,24 @@ function renderImpactSummary(summary) {
         <div class="impact-state-caption">Expected units by damage state</div>
         ${rows}
     `;
+}
+
+
+// Display only fields available from the current asset-summary endpoint.
+function renderSelectedAsset(assetId) {
+    const panel = document.getElementById("asset-details");
+    if (!panel) return;
+    const item = assetId == null ? null : AppState.impactAssets.find(
+        asset => String(asset.asset_id ?? asset.id) === String(assetId));
+    if (!item) {
+        panel.textContent = "Select an asset in Impact.";
+        return;
+    }
+    panel.innerHTML = [
+        detailRow("Asset ID", item.asset_id ?? item.id),
+        detailRow("Name", item.name),
+        detailRow("Exposure units", formatNumber(item.n_units, 1)),
+        detailRow("Expected D4+D5", formatNumber(item.damage_d4_d5, 1)),
+        detailRow("PGA (g)", formatNumber(item.pga, 3))
+    ].join("");
 }

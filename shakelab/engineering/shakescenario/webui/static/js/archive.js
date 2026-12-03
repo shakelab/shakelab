@@ -9,6 +9,7 @@ const ArchiveSortState = {
 };
 
 const ArchivePageState = { page: 0, size: 20 };
+let lastArchiveMarkup = null;
 
 function archivePage(runs, revealJobId = null) {
     const sorted = sortRuns(runs);
@@ -159,13 +160,12 @@ function renderArchive(runs, revealJobId = null) {
     const page = archivePage(Array.isArray(runs) ? runs : [], revealJobId);
     updateArchivePagination(page);
     if (!page.total) {
-        body.innerHTML = `
-            <tr>
-                <td colspan="9" class="empty-state">
-                    No scenarios found.
-                </td>
-            </tr>
-        `;
+        const empty = '<tr><td colspan="9" class="empty-state">' +
+            'No scenarios found.</td></tr>';
+        if (lastArchiveMarkup !== empty) {
+            body.innerHTML = empty;
+            lastArchiveMarkup = empty;
+        }
 
         if (counter) {
             counter.textContent = "0 scenarios";
@@ -189,7 +189,7 @@ function renderArchive(runs, revealJobId = null) {
             : "Only registered terminal jobs can be deleted";
 
         return `
-            <tr data-job="${safeValue(run.job_id)}">
+            <tr tabindex="0" data-job="${safeValue(run.job_id)}">
                 <td>${safeValue(run.job_id)}</td>
                 <td>${safeValue(event.origin_time)}</td>
                 <td>${safeValue(event.magnitude)}</td>
@@ -212,7 +212,22 @@ function renderArchive(runs, revealJobId = null) {
         `;
     }).join("");
 
-    body.innerHTML = rows;
+    if (lastArchiveMarkup !== rows) {
+        const focused = document.activeElement;
+        const job = focused && body.contains(focused)
+            ? focused.closest("tr[data-job]")?.dataset.job : null;
+        const deletion = focused?.hasAttribute("data-delete-job");
+        body.innerHTML = rows;
+        lastArchiveMarkup = rows;
+        if (job) {
+            const row = Array.from(body.querySelectorAll("tr[data-job]"))
+                .find(item => item.dataset.job === job);
+            const target = deletion
+                ? row?.querySelector("[data-delete-job]:not(:disabled)")
+                : row;
+            (target || row)?.focus({preventScroll: true});
+        }
+    }
     highlightSelectedRun(AppState.selectedRunId);
     updateArchiveSortHeader();
 }
@@ -280,7 +295,7 @@ function bindRunSelection(callback) {
         return;
     }
 
-    body.addEventListener("click", (event) => {
+    const select = (event) => {
 
         if (event.target.closest("[data-delete-job]")) {
             return;
@@ -300,6 +315,14 @@ function bindRunSelection(callback) {
             callback(jobId);
         }
 
+    };
+    body.addEventListener("click", select);
+    body.addEventListener("keydown", event => {
+        if (event.target.closest("[data-delete-job]")) return;
+        if (event.key !== "Enter" && event.key !== " ") return;
+        if (!event.target.closest("tr[data-job]")) return;
+        event.preventDefault();
+        select(event);
     });
 
 }
@@ -329,6 +352,12 @@ function bindArchiveSorting(callback) {
     document
         .querySelectorAll("#scenario-table th[data-sort-key]")
         .forEach((header) => {
+            header.tabIndex = 0;
+            header.addEventListener("keydown", event => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                header.click();
+            });
             header.addEventListener("click", () => {
                 const key = header.dataset.sortKey;
 

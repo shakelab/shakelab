@@ -55,11 +55,15 @@ function clearDetails(message = "No scenario selected.") {
 
     const panel = document.getElementById("event-details");
 
-    panel.innerHTML = `
+    if (panel) panel.innerHTML = `
         <div class="empty-state">
             ${safeValue(message)}
         </div>
     `;
+    for (const id of ["source-details", "model-details"]) {
+        const element = document.getElementById(id);
+        if (element) element.textContent = message;
+    }
 
     setActionButtonsEnabled(false);
 }
@@ -111,7 +115,30 @@ function renderDetails(run) {
             `${size}; ${law}`;
     });
 
-    const html = [
+    const renderRows = (id, rows) => {
+        const element = document.getElementById(id);
+        if (element) element.innerHTML = rows.join("");
+    };
+    renderRows("event-details", [
+        detailRow("Event ID", event.event_id),
+        detailRow("Date and Time", event.origin_time),
+        detailRow("Magnitude", event.magnitude),
+        detailRow("Longitude", formatCoordinate(event.longitude)),
+        detailRow("Latitude", formatCoordinate(event.latitude)),
+        detailRow("Depth", formatDepth(event.depth_km)),
+        detailRow("Source geometry", event.source_geometry || "Model default"),
+        detailRow("Status", run.status)
+    ]);
+    renderRows("source-details", [
+        detailRow("Source overrides", Object.entries(
+            event.source_parameters || {}
+        ).map(([name, value]) => `${name} = ${value}`).join("; ")),
+        ...resolved.map(value => detailRow("Resolved source", value)),
+        ...(run.source_trace_error ? [
+            detailRow("Source trace", run.source_trace_error)
+        ] : [])
+    ]);
+    renderRows("model-details", [
         detailRow("Scenario ID", run.job_id),
         detailRow("Model", run.model_id),
         detailRow("Model fingerprint", run.model_provenance?.revision
@@ -121,22 +148,6 @@ function renderDetails(run) {
             asset_points: "Asset reference coordinates",
             legacy_model: "Current model (unverified revision)"
         }[run.model_provenance?.geometry_source] || "Not recorded"),
-        detailRow("Event ID", event.event_id),
-        detailRow("Date and Time", event.origin_time),
-        detailRow("Magnitude", event.magnitude),
-        detailRow("Longitude", formatCoordinate(event.longitude)),
-        detailRow("Latitude", formatCoordinate(event.latitude)),
-        detailRow("Depth", formatDepth(event.depth_km)),
-        detailRow("Source geometry", event.source_geometry ||
-            "Model default"),
-        detailRow("Source overrides", Object.entries(
-            event.source_parameters || {}
-        ).map(([name, value]) => `${name} = ${value}`).join("; ")),
-        ...resolved.map(value => detailRow("Resolved source", value)),
-        ...(run.source_trace_error ? [
-            detailRow("Source trace", run.source_trace_error)
-        ] : []),
-        detailRow("Status", run.status),
         detailRow("Status source", {
             server: "Calculation server",
             manifest: "Archived manifest",
@@ -147,10 +158,8 @@ function renderDetails(run) {
             (run.registered === false ? "No" : "Not verified")),
         detailRow("Run directory", run.has_run_directory ?
             "Available" : "Missing")
-    ].join("");
-
+    ]);
     const panel = document.getElementById("event-details");
-    panel.innerHTML = html;
 
     if (String(run.status || "").toLowerCase() === "failed") {
         const error = run.error;
@@ -248,5 +257,63 @@ function bindDownloadButtons() {
 
     if (reportButton) {
         reportButton.disabled = true;
+    }
+}
+
+const WORKSPACE_TABS = ["impact", "source", "model", "asset"];
+
+function selectWorkspaceTab(name, focus = false) {
+    if (!WORKSPACE_TABS.includes(name)) return;
+    for (const key of WORKSPACE_TABS) {
+        const tab = document.getElementById("tab-" + key);
+        const pane = document.getElementById("pane-" + key);
+        if (!tab || !pane) continue;
+        const active = name === key;
+        tab.setAttribute("aria-selected", String(active));
+        tab.tabIndex = active ? 0 : -1;
+        pane.hidden = !active;
+        if (active && focus) tab.focus();
+    }
+}
+
+function bindWorkspaceControls() {
+    for (const [index, name] of WORKSPACE_TABS.entries()) {
+        const tab = document.getElementById("tab-" + name);
+        if (!tab) continue;
+        tab.addEventListener("click", () => selectWorkspaceTab(name));
+        tab.addEventListener("keydown", event => {
+            const last = WORKSPACE_TABS.length - 1;
+            const target = {
+                ArrowLeft: (index + last) % WORKSPACE_TABS.length,
+                ArrowRight: (index + 1) % WORKSPACE_TABS.length,
+                Home: 0, End: last
+            }[event.key];
+            if (target === undefined) return;
+            event.preventDefault();
+            selectWorkspaceTab(WORKSPACE_TABS[target], true);
+        });
+    }
+    const toggle = document.getElementById("btn-toggle-archive");
+    const archive = document.getElementById("archive-panel");
+    const content = document.getElementById("archive-content");
+    const main = document.querySelector(".app-main");
+    const size = document.getElementById("archive-height");
+    if (toggle && archive && content && main) {
+        toggle.addEventListener("click", () => {
+            const collapsed = !content.hidden;
+            content.hidden = collapsed;
+            archive.classList.toggle("collapsed", collapsed);
+            main.classList.toggle("archive-collapsed", collapsed);
+            toggle.setAttribute("aria-expanded", String(!collapsed));
+            toggle.textContent = collapsed ? "Expand" : "Collapse";
+            if (size) size.disabled = collapsed;
+            refreshMapSize();
+        });
+    }
+    if (size && main) {
+        size.addEventListener("input", () => {
+            main.style.setProperty("--archive-height", size.value + "vh");
+            refreshMapSize();
+        });
     }
 }

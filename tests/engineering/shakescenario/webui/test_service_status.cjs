@@ -15,8 +15,9 @@ function makeContext(responses) {
     const elements = new Map([
         "backend-status", "server-status", "archive-status",
         "selected-scenario", "btn-new-run", "btn-submit-scenario",
-        "new-scenario-message", "submission-feedback"
-    ].map((id) => [id, { textContent: "", disabled: false }]));
+        "new-scenario-message", "submission-feedback", "header-server-status",
+        "run-heading", "run-overview", "run-error"
+    ].map((id) => [id, { textContent: "", disabled: false, dataset: {} }]));
     const requests = [];
     const context = vm.createContext({
         document: {
@@ -441,4 +442,54 @@ test("late aggregate response cannot replace newer scenario", async () => {
     ctx.run("resolveOld({asset_count: 2})");
     await old;
     assert.equal(ctx.run("rendered"), false);
+});
+
+
+test("header service indicator distinguishes online, offline and unknown",
+    async () => {
+        const responses = {
+            "/api/v1/status": online, "/api/v1/server": online
+        };
+        const ctx = makeContext(responses);
+        await ctx.run("loadStatus()");
+        const indicator = ctx.elements.get("header-server-status");
+        assert.equal(indicator.dataset.status, "online");
+        responses["/api/v1/server"] = offline;
+        await ctx.run("loadStatus()");
+        assert.equal(indicator.dataset.status, "offline");
+        responses["/api/v1/status"] = new Error("offline");
+        await ctx.run("loadStatus()");
+        assert.equal(indicator.dataset.status, "unknown");
+    }
+);
+
+test("damage export survives switching the visible thematic layer", async () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        setSelectedRun({job_id: "job_000001", status: "completed"});
+        setAvailableLayers([{name: "damage"}, {name: "other"}]);
+        getRunLayer = async () => ({type:"FeatureCollection",features:[]});
+        let actions;
+        setActionButtonsEnabled = (...args) => {actions = args;};
+        impactResultsReady = true;
+    `);
+    await ctx.run('loadSelectedLayer("job_000001")');
+    assert.equal(ctx.run("actions.join(',')"), "true,true");
+    await ctx.run('handleLayerChange({target:{value:"other"}})');
+    assert.equal(ctx.run("actions.join(',')"), "true,true");
+});
+
+test("stale damage export check cannot enable another run", async () => {
+    const ctx = makeContext({});
+    ctx.run(`
+        setSelectedRun({job_id: "job_000001", status: "completed"});
+        let resolveDamage;
+        getRunLayer = () => new Promise(resolve => {resolveDamage = resolve;});
+        getRun = id => Promise.resolve({job_id:id,status:"running"});
+    `);
+    const old = ctx.run('getVerifiedDamageLayer("job_000001", selectionGeneration)');
+    await ctx.run('selectRun("job_000002")');
+    ctx.run('resolveDamage({type:"FeatureCollection",features:[]})');
+    await old;
+    assert.equal(ctx.run("damageExportReady"), false);
 });

@@ -124,3 +124,17 @@ on 2026-12-03, with a follow-up list of findings. Prioritize:
 Next: review the maintainer's browser/real-model findings, fix confirmed
 regressions in a focused follow-up, and verify deployment before a
 production promotion. Avoid speculative new features during validation.
+
+
+## Workspace refinement — 2026-12-03
+
+The [operational UI roadmap](ROADMAP.md) defines the next nine increments.
+Increment 1 introduces the persistent run toolbar and service indicator,
+information tabs, advanced source disclosure, adjustable/collapsible
+archive, sticky headings and independent export readiness. Existing
+scientific result semantics remain unchanged; generalized impact and
+cartographic metrics follow in increments 2–5.
+
+Added targeted Node regression cases for workspace and download state.
+Local full regression, CI results and visual browser acceptance are
+pending for this increment. No release or integration into master.

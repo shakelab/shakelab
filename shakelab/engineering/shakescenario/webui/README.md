@@ -266,3 +266,25 @@ without deleting files. Import is GMPE-only in this increment and
 requires a new ID. Archive and restore are reversible. The default
 model cannot be archived. A connection error is an unconfirmed
 operation; refresh the catalog before retrying. No automatic retry.
+
+
+## Operational workspace (increment 1)
+
+The selected-run toolbar exposes JSON, CSV and GeoJSON independently of
+the active information tab. GeoJSON readiness is checked against the
+damage layer even when another map layer is selected. Report remains
+disabled. The header distinguishes verified TCP reachability from
+offline and unknown states; the footer retains separate diagnostics.
+
+Impact, Source, Model and Asset tabs keep detailed source overrides
+and resolved rupture information out of the default view. The Asset
+tab currently displays only the existing ranked asset summary. The
+scientific damage metrics and result schemas are unchanged.
+
+Desktop layouts use a viewport workspace with a collapsible and
+adjustable archive, sticky table headings and independent scroll
+areas. Narrow or short windows retain document scrolling. All existing
+archive filters, pagination and sorting are retained. The next
+scientific/visualization increments are specified in
+[ROADMAP.md](../../../../docs/engineering/shakescenario/ROADMAP.md).
+Browser verification at normal zoom is still required.

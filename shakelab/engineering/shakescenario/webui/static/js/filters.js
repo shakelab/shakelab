@@ -137,8 +137,11 @@ function updateModelFilter(runs) {
     // Preserve both pending and applied selections across archive refreshes.
     if (selected) models.add(selected);
     if (AppState.filters.modelId) models.add(AppState.filters.modelId);
+    const ids = ["", ...Array.from(models).sort()];
+    if (JSON.stringify(Array.from(selector.options, option => option.value))
+            === JSON.stringify(ids)) return;
     selector.replaceChildren();
-    for (const id of ["", ...Array.from(models).sort()]) {
+    for (const id of ids) {
         const option = document.createElement("option");
         option.value = id;
         option.textContent = id || "Any model";

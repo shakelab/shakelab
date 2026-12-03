@@ -18,6 +18,10 @@ function initMap() {
         attribution: "&copy; OpenStreetMap contributors"
     }).addTo(map);
 
+    if (typeof ResizeObserver !== "undefined") {
+        const observer = new ResizeObserver(() => refreshMapSize());
+        observer.observe(document.getElementById("map"));
+    }
     setTimeout(refreshMapSize, 100);
     setTimeout(refreshMapSize, 500);
 
@@ -340,6 +344,6 @@ function bindMapControls() {
 
 function refreshMapSize() {
     if (map) {
-        map.invalidateSize();
+        map.invalidateSize({pan: false});
     }
 }
