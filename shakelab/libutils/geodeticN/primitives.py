@@ -19,7 +19,7 @@
 Geometric primitives on the WGS84 ellipsoid.
 
 This module defines light-weight containers for points, polygons and
-unstructured point meshes in geographic coordinates, with basic
+structured and unstructured point meshes in geographic coordinates, with basic
 operations (distances, bounding box, centroid, area, point-in-polygon
 and clipping).
 
@@ -462,24 +462,43 @@ class WgsPolygon:
 # Mesh
 # ----------------------------------------------------------------------------
 
-@dataclass
 class WgsMesh:
     """
-    Unstructured collection of geographic points.
+    Geographic nodes with optional multidimensional array structure.
+
+    Coordinates are stored as independent, read-only float64 arrays.
+    One-dimensional arrays describe an unordered or ordered point set;
+    multidimensional arrays preserve the supplied logical grid shape.
+    Shape does not imply regular spacing, connectivity or cell geometry.
 
     Parameters
     ----------
-    points : list of WgsPoint, optional
-        List of :class:`WgsPoint` nodes.
+    points : sequence of WgsPoint, optional
+        Nodes of an unstructured mesh, in iteration order.
+
+    Notes
+    -----
+    Length and integer indexing refer to the total number of nodes and
+    C-order (row-major) traversal, respectively. Tuple indexing selects
+    an individual node by its multidimensional index. Coordinate arrays
+    returned by to_arrays are independent copies.
     """
 
-    points: list[WgsPoint] = field(default_factory=list)
+    __slots__ = ("_lon", "_lat", "_elev")
+
+    def __init__(
+        self, points: Optional[Sequence[WgsPoint]] = None,
+    ) -> None:
+        nodes = [] if points is None else list(points)
+        if not all(isinstance(point, WgsPoint) for point in nodes):
+            raise TypeError("Mesh points must be WgsPoint objects.")
+        lon, lat = _lonlat_arrays(nodes)
+        elev = np.array([point.elevation for point in nodes], dtype=float)
+        self._set_arrays(lon, lat, elev)
 
     @classmethod
     def from_lonlat(cls, coords: Sequence[Sequence[float]]) -> WgsMesh:
-        """
-        Build a mesh from ``(lon, lat[, elevation])`` tuples.
-        """
+        """Build a mesh from (lon, lat[, elevation]) tuples."""
         return cls(points=_points_from_coords(coords))
 
     @classmethod
@@ -490,105 +509,143 @@ class WgsMesh:
         elevations: Optional[Sequence[float]] = None,
     ) -> WgsMesh:
         """
-        Build a mesh from coordinate arrays.
+        Build a mesh from coordinate arrays of identical shape.
 
-        Parameters
-        ----------
-        longitudes, latitudes : sequence of float
-            Coordinates in degrees.
-        elevations : sequence of float, optional
-            Elevations in meters; zero if omitted.
-
-        Returns
-        -------
-        WgsMesh
-            Mesh of the points.
-
-        Raises
-        ------
-        ValueError
-            If the arrays have different lengths.
+        Longitude and latitude are in degrees. Elevation is in metres,
+        positive upward, and defaults to zero. A scalar elevation is
+        broadcast to every node. Scalar longitude and latitude describe
+        a one-node mesh. Multidimensional inputs retain their shape.
         """
-        lon = np.asarray(longitudes, dtype=float).ravel()
-        lat = np.asarray(latitudes, dtype=float).ravel()
-
+        lon = cls._coordinate_array(longitudes, "longitude")
+        lat = cls._coordinate_array(latitudes, "latitude")
         if elevations is None:
             elev = np.zeros_like(lon)
         else:
-            elev = np.asarray(elevations, dtype=float).ravel()
+            elev = cls._coordinate_array(elevations, "elevation")
+            if elev.ndim == 0:
+                elev = np.full(lon.shape, elev.item(), dtype=float)
 
-        if not lon.size == lat.size == elev.size:
-            raise ValueError("Coordinate arrays must have the same length.")
+        if lon.shape != lat.shape or lon.shape != elev.shape:
+            raise ValueError(
+                "Coordinate arrays must have the same length and shape."
+            )
 
-        return cls(points=[
-            WgsPoint(longitude=x, latitude=y, elevation=z)
-            for x, y, z in zip(lon, lat, elev)
-        ])
+        mesh = cls.__new__(cls)
+        mesh._set_arrays(
+            np.atleast_1d(lon), np.atleast_1d(lat), np.atleast_1d(elev),
+        )
+        return mesh
+
+    @staticmethod
+    def _coordinate_array(values, name: str) -> np.ndarray:
+        """Convert real numeric coordinates without silent complex casts."""
+        array = np.asarray(values)
+        if array.dtype.kind in "iuf":
+            return np.asarray(array, dtype=float)
+        if array.dtype.kind == "O":
+            flat = [_finite_float(value, name) for value in array.flat]
+            return np.asarray(flat, dtype=float).reshape(array.shape)
+        raise TypeError(f"The {name} must contain real numbers.")
+
+    def _set_arrays(self, lon, lat, elev) -> None:
+        """Validate and own the coordinate storage."""
+        if not all(np.isfinite(a).all() for a in (lon, lat, elev)):
+            raise ValueError("Mesh coordinates must be finite.")
+        if np.any((lat < -90.0) | (lat > 90.0)):
+            raise ValueError("The latitude must be in [-90, 90].")
+        self._lon, self._lat, self._elev = (
+            np.array(a, dtype=float, order="C", copy=True)
+            for a in (lon, lat, elev)
+        )
+        for array in (self._lon, self._lat, self._elev):
+            array.setflags(write=False)
+
+    @property
+    def shape(self) -> tuple[int, ...]:
+        """Logical shape of the coordinate arrays."""
+        return self._lon.shape
+
+    @property
+    def size(self) -> int:
+        """Total number of nodes."""
+        return self._lon.size
+
+    @property
+    def ndim(self) -> int:
+        """Number of logical grid dimensions."""
+        return self._lon.ndim
+
+    @property
+    def is_structured(self) -> bool:
+        """Whether the mesh has multidimensional logical structure."""
+        return self.ndim > 1
+
+    @property
+    def points(self) -> tuple[WgsPoint, ...]:
+        """Materialize an immutable sequence of nodes in C order."""
+        return tuple(self)
 
     def __len__(self) -> int:
-        """
-        Return the number of points.
-        """
-        return len(self.points)
+        """Return the total number of nodes."""
+        return self.size
 
     def __iter__(self) -> Iterator[WgsPoint]:
-        """
-        Iterate over the points.
-        """
-        return iter(self.points)
+        """Iterate over nodes in C order."""
+        for lon, lat, elev in zip(
+            self._lon.flat, self._lat.flat, self._elev.flat,
+        ):
+            yield WgsPoint(lon, lat, elev)
 
-    def __getitem__(self, index: int) -> WgsPoint:
-        """
-        Return the point at ``index``.
-        """
-        return self.points[index]
+    def __getitem__(self, index):
+        """Return a node by flat integer or full multidimensional index."""
+        if isinstance(index, tuple):
+            if (len(index) != self.ndim
+                    or not all(isinstance(i, (int, np.integer))
+                               for i in index)):
+                raise TypeError("A full integer grid index is required.")
+            return WgsPoint(
+                self._lon[index], self._lat[index], self._elev[index],
+            )
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(self.size))]
+        if not isinstance(index, (int, np.integer)):
+            raise TypeError("A mesh index must be an integer or slice.")
+        return WgsPoint(
+            self._lon.flat[index],
+            self._lat.flat[index],
+            self._elev.flat[index],
+        )
 
-    def to_arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """
-        Return ``(longitudes, latitudes, elevations)`` as arrays.
-        """
-        lon, lat = _lonlat_arrays(self.points)
-        elev = np.array([p.elevation for p in self.points], dtype=float)
-
-        return lon, lat, elev
+    def to_arrays(
+        self, *, flat: bool = False,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return coordinate copies, shaped or flattened in C order."""
+        arrays = (self._lon, self._lat, self._elev)
+        if flat:
+            return tuple(a.ravel().copy() for a in arrays)
+        return tuple(a.copy() for a in arrays)
 
     def bounding_box(self) -> tuple[float, float, float, float]:
-        """
-        Return ``(lon_min, lon_max, lat_min, lat_max)`` in degrees.
-
-        Raises
-        ------
-        ValueError
-            If the mesh is empty.
-        """
-        if not self.points:
+        """Return (lon_min, lon_max, lat_min, lat_max) in degrees."""
+        if not self.size:
             raise ValueError("Cannot compute bbox of empty mesh.")
-
-        return _bounding_box(self.points)
+        return (
+            float(self._lon.min()), float(self._lon.max()),
+            float(self._lat.min()), float(self._lat.max()),
+        )
 
     def clip(self, polygon: WgsPolygon) -> WgsMesh:
         """
-        Return a new mesh with the points inside ``polygon``.
+        Return nodes inside a polygon, in their original C order.
 
-        Parameters
-        ----------
-        polygon : WgsPolygon
-            Clipping polygon or multipolygon.
-
-        Returns
-        -------
-        WgsMesh
-            Points of this mesh inside the polygon, in the same order.
+        Clipping removes nodes and returns a one-dimensional point set.
+        Use polygon.contains_points for a shape-preserving domain mask.
         """
-        if not self.points:
+        if not self.size:
             return WgsMesh()
-
-        lon, lat, _ = self.to_arrays()
+        lon, lat, elev = self.to_arrays(flat=True)
         inside = polygon.contains_points(lon, lat)
-
-        return WgsMesh(points=[
-            point for point, keep in zip(self.points, inside) if keep
-        ])
+        return WgsMesh.from_arrays(lon[inside], lat[inside], elev[inside])
 
 
 # ----------------------------------------------------------------------------

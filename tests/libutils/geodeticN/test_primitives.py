@@ -345,3 +345,60 @@ def test_mesh_clip_across_antimeridian():
     mesh = WgsMesh.from_lonlat([(175.0, 0.0), (185.0, 0.0), (0.0, 0.0)])
     clipped = mesh.clip(polygon)
     assert [p.longitude for p in clipped] == [175.0, 185.0]
+
+def test_structured_mesh_shape_and_order():
+    lon, lat = np.meshgrid([10., 11., 12.], [45., 46.])
+    mesh = WgsMesh.from_arrays(lon, lat, 50.)
+    assert mesh.shape == (2, 3)
+    assert mesh.size == len(mesh) == 6
+    assert mesh.ndim == 2
+    assert mesh.is_structured
+    assert mesh[1, 2] == mesh[5] == mesh[-1]
+    assert mesh[1, 2].elevation == 50.
+    assert list(mesh) == list(mesh.points)
+    for actual, expected in zip(mesh.to_arrays(), (lon, lat)):
+        np.testing.assert_array_equal(actual, expected)
+    flat_lon, flat_lat, flat_elev = mesh.to_arrays(flat=True)
+    np.testing.assert_array_equal(flat_lon, lon.ravel())
+    np.testing.assert_array_equal(flat_lat, lat.ravel())
+    np.testing.assert_array_equal(flat_elev, np.full(6, 50.))
+
+
+def test_mesh_owns_coordinates():
+    lon = np.array([10., 11.])
+    mesh = WgsMesh.from_arrays(lon, [45., 46.])
+    lon[:] = 0.
+    copied, _, _ = mesh.to_arrays()
+    copied[:] = 0.
+    assert mesh[0].longitude == 10.
+    assert isinstance(mesh.points, tuple)
+
+
+def test_mesh_rejects_shape_mismatch_and_invalid_coordinates():
+    with pytest.raises(ValueError, match="shape"):
+        WgsMesh.from_arrays([[0., 1.]], [0., 1.])
+    with pytest.raises(ValueError, match="finite"):
+        WgsMesh.from_arrays([np.nan], [0.])
+    with pytest.raises(ValueError, match="latitude"):
+        WgsMesh.from_arrays([0.], [91.])
+    with pytest.raises(TypeError, match="real numbers"):
+        WgsMesh.from_arrays([1j], [0.])
+
+
+def test_mesh_curvilinear_and_higher_dimensional_shapes():
+    lon = np.arange(8.).reshape(2, 2, 2)
+    lat = np.full_like(lon, 45.)
+    mesh = WgsMesh.from_arrays(lon, lat)
+    assert mesh.shape == (2, 2, 2)
+    assert mesh[1, 0, 1] == mesh[5]
+    assert WgsMesh.from_arrays(13., 46., 10.).shape == (1,)
+
+
+def test_structured_mesh_clipping_returns_point_set():
+    lon, lat = np.meshgrid([-0.5, 0.5, 5.], [-0.5, 0.5])
+    mesh = WgsMesh.from_arrays(lon, lat)
+    clipped = mesh.clip(WgsPolygon.from_lonlat(SQUARE))
+    assert mesh.shape == (2, 3)
+    assert clipped.shape == (4,)
+    assert not clipped.is_structured
+    assert [p.longitude for p in clipped] == [-0.5, 0.5, -0.5, 0.5]

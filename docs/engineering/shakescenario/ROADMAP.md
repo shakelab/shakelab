@@ -220,27 +220,34 @@ and notification behavior verified with actual automatic submission.
 
 ## 7. Standalone ground-motion field API (ShakeLab)
 
-Independent scientific work; may run in parallel after contracts are
-agreed. This is not a WebUI calculation.
+Approved scientific design (2026-12-03). No dependency on ShakeScenario,
+exposure or the USGS product format. A field represents one provider;
+different providers produce independent fields, not a spatial mosaic.
+Impact continues to evaluate directly at asset reference sites.
 
-- Review geodeticN mesh, ShakeMapGrid/ShakeMapGridSpec, provider and site
-  structures before choosing a reusable grid/field contract. No
-  duplicate mesh engine or forced dependency on a USGS product format.
-- Define grid/site input coordinates, CRS, elevations, aligned site
-  parameters, source event/geometry, provider assignment and IMTs.
-  Reuse vectorized provider evaluation and canonical rupture/scaling.
-- Return explicit IMT medians, sigma_ln, units, masks and provenance.
-  Define regular/scattered grids, interpolation semantics, and
-  serialization independently; distinguish missing uncertainty from
-  zero. Measure memory/runtime and chunk where justified.
-- Decide separately whether impact uses direct asset evaluation or
-  extraction from a field. Do not assume spatial provider assignments
-  defined for assets extend to arbitrary grid locations.
+- 7A: consolidate WgsMesh as an array-backed geographic mesh retaining
+  arbitrary logical shape, with C-order point access, clipping and
+  unchanged point-format interoperability. Shape is not regularity.
+- 7B: introduce a minimal reusable SiteCollection for structured and
+  unstructured sites, with scalar or aligned physical parameters.
+  Implement compute_field(event, sites, provider, imts, ...) with
+  shape-preserving results, units, independent validity masks and
+  provenance. Share the existing provider/GMPE evaluation path with
+  attenuation curves and direct site evaluation, including source
+  resolution, scaling, distances and multi-IMT context preparation.
+  Update the existing groundmotion_example.py to demonstrate the same
+  contract. Preserve optional tau/phi where available. No implicit
+  site defaults, spatial provider assignment or stochastic fields.
+- 7C: import ShakeMap native grids separately from resampling; treat
+  station IMT products as point values, not spatial predictions.
+  Review uncertainty, coverage, units and interpolation semantics.
+- 7D: independent field serialization, standalone examples, benchmark
+  and scientific/reference validation. Raster sampling and broader
+  site/velocity-profile restructuring remain separate work.
 
-Exit: standalone Python examples and tests against direct provider
-evaluation, point and finite sources, multiple IMTs, varying site
-parameters, missing data and coordinate/shape alignment; documented
-export/interpolation and performance evidence.
+Exit: direct-evaluation equivalence, point and finite sources, multiple
+IMTs, variable site properties, missing-data and shape tests, documented
+interpolation/serialization, and measured performance.
 
 ## 8. Spatial ground-motion integration (ShakeScenario)
 
@@ -297,8 +304,8 @@ equate static inspection, unit tests, browser validation, production
 deployment and independent scientific validation. No automatic data
 deletion, branch merging or release as part of this roadmap.
 
-Next bounded action: increment 7. Review the existing scientific grid,
-site, rupture, provider and assignment contracts at the validated
-revision before proposing the standalone ground-motion field API.
+Next bounded action: validate increment 7A, then implement 7B on the
+same branch. Do not start 7C before the shared evaluation contract is
+verified.
 Do not begin application integration (increment 8) until the scientific
 contract and focused validation are agreed.

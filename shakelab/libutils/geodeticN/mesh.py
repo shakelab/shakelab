@@ -300,7 +300,7 @@ def mesh_cartesian(
     Returns
     -------
     WgsMesh
-        Grid nodes, row by row from south to north.
+        Grid nodes with shape (nlat, nlon), from south to north.
 
     Raises
     ------
@@ -321,7 +321,7 @@ def mesh_cartesian(
 
     grid_lon, grid_lat = np.meshgrid(lons, lats)
 
-    return WgsMesh.from_arrays(grid_lon.ravel(), grid_lat.ravel())
+    return WgsMesh.from_arrays(grid_lon, grid_lat)
 
 
 def mesh_sinusoidal(

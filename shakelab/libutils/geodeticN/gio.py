@@ -224,6 +224,7 @@ def write_csv(
     Write a point mesh to a CSV file.
 
     The columns are ``longitude``, ``latitude`` and ``elevation``.
+    Structured meshes are exported as points in C order; shape is not stored.
 
     Parameters
     ----------

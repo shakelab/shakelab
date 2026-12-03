@@ -48,7 +48,7 @@ from shakelab.libutils.geodeticN.utilities import (
 
 def _node_set(mesh, wrap=False):
     """Return the nodes of a mesh as a set of rounded (lon, lat)."""
-    lon, lat, _ = mesh.to_arrays()
+    lon, lat, _ = mesh.to_arrays(flat=True)
 
     if wrap:
         lon = normalize_longitude(lon)
@@ -143,6 +143,8 @@ def test_cartesian_grid_count_and_bounds():
     """A 2° x 2° box with 1° steps has 9 nodes."""
     mesh = mesh_cartesian(-1.0, 1.0, -1.0, 1.0, 1.0, 1.0)
     assert len(mesh) == 9
+    assert mesh.shape == (3, 3)
+    assert mesh.is_structured
     assert mesh.bounding_box() == (-1.0, 1.0, -1.0, 1.0)
 
 
@@ -158,7 +160,7 @@ def test_cartesian_grid_across_antimeridian():
     """Ranges crossing the antimeridian are continuous."""
     mesh = mesh_cartesian(170.0, -170.0, 0.0, 0.0, 5.0, 1.0)
     lon, _, _ = mesh.to_arrays()
-    np.testing.assert_allclose(lon, [170.0, 175.0, 180.0, 185.0, 190.0])
+    np.testing.assert_allclose(lon, [[170.0, 175.0, 180.0, 185.0, 190.0]])
 
 
 @pytest.mark.parametrize("lon_step, lat_step", [(0.0, 1.0), (1.0, -1.0)])

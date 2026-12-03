@@ -5,7 +5,7 @@
 
 Updated: 2026-12-03.
 
-## Current checkpoint — end of increment 6
+## Current checkpoint — increment 7A implementation
 
 - Branch: `feature/shakescenario-completion`.
 - Validated implementation: [d662041e](https://github.com/shakelab/shakelab/commit/d662041eebe4cd4cdefeda1f6d78f473063e9a36).
@@ -23,8 +23,11 @@ Updated: 2026-12-03.
   mixed/real model checks and Linux operational validation remain open.
   Revisit compact archive navigation and cartographic palettes/scales.
 - Next: increment 7, standalone ShakeLab ground-motion field API.
-  Start with scientific/architecture review of existing grid, site,
-  source, provider and assignment contracts before changing code.
+  Scientific review and design approved. See the 7A–7D sequence in
+  ROADMAP.md. Increment 7A consolidates WgsMesh with array-backed
+  coordinates, preserved logical shape and flat point access. Local
+  regression and CI for this change are pending. Next after validation:
+  SiteCollection and common provider/field evaluation (7B).
   Increment 8 integrates optional field products into ShakeScenario;
   increment 9 covers operational validation and consolidation.
 
