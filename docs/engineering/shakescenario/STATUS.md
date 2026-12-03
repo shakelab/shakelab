@@ -5,7 +5,7 @@
 
 Updated: 2026-12-03.
 
-## Current checkpoint — increment 7B implementation
+## Current checkpoint — increment 7C implementation
 
 - Branch: `feature/shakescenario-completion`.
 - Validated implementation: [d662041e](https://github.com/shakelab/shakelab/commit/d662041eebe4cd4cdefeda1f6d78f473063e9a36).
@@ -28,8 +28,11 @@ Updated: 2026-12-03.
   coordinates, preserved logical shape and flat point access. Maintainer
   confirms ALL CHECKS PASSED at bbab303a. Increment 7B introduces
   SiteCollection and shared GMPE evaluation via compute_field; see
-  ../../../shakelab/groundmotion/FIELD.md. Local regression and CI for
-  7B are pending. Next after validation: imported products (7C).
+  ../../../shakelab/groundmotion/FIELD.md. Maintainer confirms
+  ALL CHECKS PASSED at 9c31f81c. Increment 7C adds native ShakeMap
+  import, explicit rectilinear resampling and distinct station IMT
+  observations. Local regression and CI for 7C are pending.
+  Next after validation: persistence and scientific checks (7D).
   Increment 8 integrates optional field products into ShakeScenario;
   increment 9 covers operational validation and consolidation.
 

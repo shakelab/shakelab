@@ -62,6 +62,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator, griddata
+from scipy.spatial import Delaunay, QhullError
 
 
 _SHAKEMAP_NAMESPACE = "http://earthquake.usgs.gov/eqcenter/shakemap"
@@ -351,6 +352,37 @@ class ShakeMapGMData:
         raise KeyError(
             f"ShakeMap parameter not found: {key!r}."
         )
+
+    def native_arrays(self, parameters: Sequence[str]) -> Dict[str, np.ndarray]:
+        """Return native values on a shared domain without interpolation.
+
+        Complete rectilinear regional grids use (latitude, longitude)
+        shape with ascending axes. Other products retain file row order.
+        Discontinuous longitude conventions are not treated as regional
+        rectilinear domains.
+        """
+        names = self._normalize_parameters(parameters)
+        if self._regular_axes is not None:
+            lat, lon = self._regular_axes
+            if np.ptp(lon) <= 180.0:
+                xx, yy = np.meshgrid(lon, lat)
+                result = {"LON": xx, "LAT": yy}
+                for name in names:
+                    if name in result:
+                        continue
+                    source, _ = self._source_for_parameter(name)
+                    result[name] = self._regular_values[
+                        (source, name)
+                    ].copy()
+                return result
+        result = {
+            "LON": np.asarray([row["LON"] for row in self.grid]),
+            "LAT": np.asarray([row["LAT"] for row in self.grid]),
+        }
+        for name in names:
+            if name not in result:
+                result[name] = np.asarray(self.get_param(name), dtype=float)
+        return result
 
     def get_point(self, index: int) -> Dict[str, float]:
         """
@@ -688,6 +720,41 @@ class ShakeMapGMData:
 
         output = [{} for _ in sites]
 
+        # scipy.griddata nearest ignores fill_value outside the hull.
+        # Establish the support explicitly, including degenerate domains.
+        unique = np.unique(points, axis=0)
+        if len(unique) < 3 or np.linalg.matrix_rank(
+            unique - unique[0]
+        ) < 2:
+            if method == "linear":
+                raise ValueError(
+                    "Scattered linear interpolation needs a 2-D domain."
+                )
+            if len(unique) == 1:
+                inside = np.all(np.isclose(
+                    xi, unique[0], rtol=0.0, atol=1e-10,
+                ), axis=1)
+            else:
+                origin = unique[0]
+                direction = unique[-1] - origin
+                direction /= np.linalg.norm(direction)
+                offsets = xi - origin
+                along = offsets @ direction
+                limits = (unique - origin) @ direction
+                normal = offsets - along[:, None] * direction
+                inside = (
+                    (np.linalg.norm(normal, axis=1) <= 1e-10)
+                    & (along >= limits.min() - 1e-10)
+                    & (along <= limits.max() + 1e-10)
+                )
+        else:
+            try:
+                inside = Delaunay(unique).find_simplex(xi) >= 0
+            except QhullError as exc:
+                raise ValueError(
+                    "Cannot establish scattered ShakeMap coverage."
+                ) from exc
+
         for param in parameters:
             _source_name, rows = self._source_for_parameter(param)
             values = np.asarray(
@@ -706,6 +773,8 @@ class ShakeMapGMData:
                 fill_value=np.nan,
             )
 
+            interpolated = np.asarray(interpolated, dtype=float)
+            interpolated[~inside] = np.nan
             for i, value in enumerate(interpolated):
                 output[i][param] = float(value)
 

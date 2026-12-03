@@ -1474,7 +1474,7 @@ class _ShakeMapProvider(_BaseProvider):
         Load ``uncertainty.xml`` when present.
     require_uncertainty
         If True, fail when the uncertainty field for the requested IMT is
-        unavailable. If False, missing uncertainty is returned as 0.0.
+        unavailable. If False, missing uncertainty is returned as NaN.
     require_info
         Require ``info.json`` in every event directory.
     check_event_id
@@ -1664,11 +1664,17 @@ class _ShakeMapProvider(_BaseProvider):
             for row in interpolated
         ]
 
-        if has_sigma:
+        if has_sigma and quantity != "intensity":
             sigma_ln = [
-                _validate_sigma_ln(row[sigma_field])
+                float("nan")
+                if outside == "nan" and np.isnan(row[sigma_field])
+                else _validate_sigma_ln(row[sigma_field])
                 for row in interpolated
             ]
+        elif quantity == "intensity" and self.require_uncertainty:
+            raise ValueError(
+                "MMI uncertainty is linear, not sigma_ln."
+            )
         else:
             # No uncertainty field: unknown, not zero uncertainty.
             sigma_ln = [
@@ -1677,6 +1683,14 @@ class _ShakeMapProvider(_BaseProvider):
             ]
 
         return values, sigma_ln
+
+    def load_product(self, event: ScenarioEvent):
+        """Return the cached parsed product for standalone import."""
+        event_id = (
+            self._event_id(event)
+            if self.product_directory is None else event.event_id
+        )
+        return self._load_event(event_id)
 
     def event_directory(
         self,
@@ -1912,6 +1926,98 @@ class _IMTProvider(_BaseProvider):
             [0.0 for _ in range(count)],
         )
 
+    def read_points(
+        self, event: ScenarioEvent, imts: Sequence[str],
+        *, station_codes: Optional[Sequence[str]] = None,
+    ):
+        """Read actual station IMTs without geographical replication."""
+        from shakelab.groundmotion.observations import (
+            GroundMotionObservations, ObservationLayer,
+        )
+        from shakelab.libutils.geodeticN import WgsMesh
+
+        event_id = (
+            self._event_id(event)
+            if self.product_file is None else event.event_id
+        )
+        dataset = self._load_event(event_id)
+        keys = (
+            tuple(dataset["stations"]) if station_codes is None
+            else (station_codes,) if isinstance(station_codes, str)
+            else tuple(station_codes)
+        )
+        if not keys or len(set(keys)) != len(keys):
+            raise ValueError("Select distinct, nonempty station codes.")
+        stations = [self._station(dataset, code) for code in keys]
+        points = []
+        elevation_known = []
+        for station in stations:
+            code = station["station_code"]
+            if station.get("longitude") is None or station.get(
+                "latitude"
+            ) is None:
+                raise ValueError(
+                    f"Station {code!r} lacks geographic coordinates."
+                )
+            elevation = station.get("elevation")
+            elevation_known.append(elevation is not None)
+            points.append(WgsPoint(
+                _finite_float(station["longitude"], "longitude"),
+                _finite_float(station["latitude"], "latitude"),
+                0.0 if elevation is None else _finite_float(
+                    elevation, "elevation",
+                ),
+            ))
+        requested = (imts,) if isinstance(imts, str) else tuple(imts)
+        if not requested:
+            raise ValueError("Select at least one IMT.")
+        layers = {}
+        definitions = {}
+        for imt in requested:
+            kind, period = _parse_precomputed_imt(imt)
+            definition = self._imt_definition(dataset, kind)
+            if kind == "SA":
+                index = self._period_index(period, definition["periods"])
+                # Use the actual stored period, not the requested alias.
+                period = definition["periods"][index]
+            key = kind if period is None else f"SA({period})"
+            if key in layers:
+                raise ValueError(f"Duplicate IMT {key!r}.")
+            values = []
+            for station in stations:
+                raw = station["values"].get(kind)
+                if raw is None:
+                    values.append(np.nan)
+                    continue
+                if kind == "SA" and isinstance(raw, list):
+                    if len(raw) != len(definition["periods"]):
+                        raise ValueError("SA length does not match periods.")
+                    if raw[index] is None:
+                        values.append(np.nan)
+                        continue
+                value = self._station_imt_value(dataset, station, key)
+                if value < 0:
+                    raise ValueError("Observed IMT must be nonnegative.")
+                values.append(value)
+            layers[key] = ObservationLayer(
+                key, self.output_unit(key), np.asarray(values),
+            )
+            definitions[key] = deepcopy(definition)
+        return GroundMotionObservations(
+            event, WgsMesh(points),
+            tuple(station["station_code"].strip() for station in stations),
+            layers, {
+                "provider": "imt",
+                "product_path": str(dataset["path"]),
+                "product_event": dataset["event"],
+                "product_metadata": dataset["metadata"],
+                "imt_definitions": definitions,
+                "elevation_known": elevation_known,
+                "value_kind": "precomputed_station_imt",
+                "uncertainty_kind": "not_provided",
+            },
+        )
+
     def event_file(
         self,
         event_id: str,
@@ -2034,6 +2140,8 @@ class _IMTProvider(_BaseProvider):
 
         dataset = {
             "path": event_file,
+            "event": deepcopy(data.get("event")),
+            "metadata": deepcopy(data.get("metadata")),
             "imts": self._build_imt_definitions(data),
             "stations": self._build_station_index(data),
         }

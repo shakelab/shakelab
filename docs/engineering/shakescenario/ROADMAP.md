@@ -304,8 +304,7 @@ equate static inspection, unit tests, browser validation, production
 deployment and independent scientific validation. No automatic data
 deletion, branch merging or release as part of this roadmap.
 
-Next bounded action: validate 7B on the same branch (7A locally passed
-at bbab303a). Do not start 7C before the shared evaluation contract is
-verified.
+Next bounded action: validate 7C (7A/7B locally passed at bbab303a
+and 9c31f81c), then implement persistence and validation (7D).
 Do not begin application integration (increment 8) until the scientific
 contract and focused validation are agreed.

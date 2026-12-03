@@ -46,8 +46,47 @@ See [RUPTURE.md](RUPTURE.md) and [GMPE documentation](gmpe/README.md).
   A magnitude-scale mismatch warns without silently converting.
   Published model applicability limits remain the user's responsibility.
 
-This increment supports GMPE providers only. Native ShakeMap products,
-point IMT observations, resampling, persistence, independent benchmarks
-and scientific validation are subsequent work. No chunk-size option
-until measured performance justifies its implementation. The example
-does not generate a stochastic spatially correlated realization.
+## Imported products
+
+```python
+from shakelab.groundmotion.field import field_from_shakemap, resample_field
+from shakelab.groundmotion.observations import read_imt_points
+
+# sm_provider is a configured ShakeMap provider.
+native = field_from_shakemap(event, sm_provider, ["PGA", "PGV"])
+sampled = resample_field(
+    native, mesh, method="linear", median_space="log",
+)
+# imt_provider is a configured precomputed station IMT provider.
+observed = read_imt_points(event, imt_provider, "PGA")
+```
+
+Native import retains actual nodes, without interpolation. Regional
+rectilinear products are shaped with ascending latitude and longitude;
+other products retain file row order. Explicit native acceleration and
+velocity units are converted to g and m/s respectively. Log uncertainty
+is not rescaled by a linear unit conversion. Its source semantics are
+ShakeMap product uncertainty, not necessarily GMPE aleatory sigma.
+MMI is excluded from the lognormal field API. Unknown elevation is
+represented by zero and flagged in provenance.
+
+Resampling is explicit and currently limited to ascending regional
+rectilinear grids, without extrapolation, using the same longitude
+convention in both domains. Linear median interpolation in linear or
+log space must be chosen by the caller; missing supporting nodes
+invalidate the target. Interpolated sigma is a marginal approximation,
+not uncertainty propagation. Resampling does not sample site properties.
+
+Station IMT products use actual station codes and coordinates. Values
+retain configured provider output units and original IMT definitions.
+They are not spatial medians, have no assumed uncertainty, and are not
+eligible for compute_field. Missing observations are NaN; malformed
+products and unknown station coordinates fail explicitly. Missing
+elevation is flagged; no station location is invented. The legacy
+explicit station assignment used in impact remains unchanged.
+
+Persistence, independent benchmarks and scientific validation remain
+subsequent work. No chunk-size option until measured performance
+justifies it. No stochastic spatially correlated realization is
+generated. Product checksums and detailed component compatibility
+are not yet enforced.
