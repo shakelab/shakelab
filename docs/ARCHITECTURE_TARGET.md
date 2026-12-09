@@ -313,10 +313,13 @@ it is not a second implementation of a scientific workflow.
 
 ## 9. Packaging and application boundaries
 
-Follow [ADR 0002](decisions/0002-modular-packaging.md): investigate
-a monorepo with independently installable distributions sharing the
-shakelab namespace. Do not infer the final wheel layout from the
-domain names in this proposal.
+Follow [ADR 0003](decisions/0003-modular-ecosystem.md): investigate
+independent distributions within the monorepo as a transition toward
+an ecosystem of autonomous repositories sharing the shakelab namespace.
+The domain table is a working hypothesis, not a package or repository
+inventory. Review alternative groupings, including shared source,
+site and medium contracts, array/exploration, I/O and propagation.
+Do not infer the final wheel layout from the domain names.
 
 A foundation plus Groundmotion is a plausible pilot because the
 observed Groundmotion-to-libutils edge is one-way. Confirm registries,

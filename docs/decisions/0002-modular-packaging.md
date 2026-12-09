@@ -1,7 +1,8 @@
 # ADR 0002: Modular packaging direction
 
-Status: accepted strategic direction, implementation pending
-(2026-11-30). Individual package boundaries are not yet approved.
+Status: superseded by [ADR 0003](0003-modular-ecosystem.md) on
+2026-12-09. Originally accepted on 2026-11-30; retained as historical
+rationale. Individual package boundaries were not approved.
 
 ## Context
 

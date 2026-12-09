@@ -16,6 +16,9 @@ instructions apply to coding agents and complement human review.
   Do not invent missing inputs or hide scientific assumptions.
 - Preserve dependency direction; keep AI, UI and service dependencies
   outside the scientific core. Avoid speculative abstractions.
+- Follow [ADR 0003](docs/decisions/0003-modular-ecosystem.md): prepare
+  modular boundaries within the monorepo; do not extract repositories,
+  change packaging or freeze candidate boundaries without review.
 - Follow existing Python style, type hints and numpydoc conventions.
 - Add appropriate tests; use independent scientific references where
   needed. Report actual commands, results, environment and limitations.

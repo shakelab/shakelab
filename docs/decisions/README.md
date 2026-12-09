@@ -13,4 +13,5 @@ the normative documents when an accepted ADR changes their contracts.
 Use issues or checkpoints for routine tasks and temporary details.
 
 - [ADR 0001: Canonical scientific implementations](0001-canonical-implementations.md)
-- [ADR 0002: Modular packaging direction](0002-modular-packaging.md)
+- [ADR 0002: Modular packaging direction](0002-modular-packaging.md) (superseded by ADR 0003)
+- [ADR 0003: Modular ecosystem strategy](0003-modular-ecosystem.md)

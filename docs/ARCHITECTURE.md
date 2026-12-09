@@ -42,9 +42,12 @@ scientific primitives, domain algorithms and higher-level composition,
 with applications and adapters above them. This is a conceptual
 layering, not an assertion that current imports conform to it.
 
-Independent distributions within one monorepo and a common Python
-namespace are the agreed direction to investigate, not an implemented
-packaging contract. See [ADR 0002](decisions/0002-modular-packaging.md).
+Independent distributions within the monorepo are the transition
+strategy toward a modular multi-repository ecosystem. Preserve a common
+Python namespace and simple aggregate installation as design goals.
+See [ADR 0003](decisions/0003-modular-ecosystem.md). Distribution and
+repository boundaries remain subject to review; none is approved by
+this strategic direction alone.
 Do not introduce a new core package, move existing modules or extract
 applications until dependencies, resource ownership, API compatibility
 and installation tests have been assessed.

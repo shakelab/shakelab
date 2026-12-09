@@ -2,7 +2,7 @@
 
 [ShakeLab documentation](README.md) › Roadmap
 
-Updated: 2026-12-01. This orders work; architectural contracts belong
+Updated: 2026-12-09. This orders work; architectural contracts belong
 in [ARCHITECTURE.md](ARCHITECTURE.md), evidence in [STATUS.md](STATUS.md).
 Priorities are not release promises. Scientific work may proceed
 alongside infrastructure work on separately scoped branches.
@@ -61,9 +61,10 @@ domain, but their own dependency closure must be reviewed.
 
 ## 4. Modular packaging (after audit)
 
-Investigate independent Python distributions in a monorepo, retaining
-the shared namespace and an optional aggregate installation. See
-[ADR 0002](decisions/0002-modular-packaging.md). Prototype and test
+Investigate independent Python distributions in the monorepo as a
+transition toward a multi-repository ecosystem, retaining the shared
+namespace and simple aggregate installation. See
+[ADR 0003](decisions/0003-modular-ecosystem.md). Prototype and test
 installation, upgrade, uninstall, imports, resource loading, dependency
 isolation and compatibility before migration. Extract applications
 only where justified by their own lifecycle and boundaries.
@@ -72,6 +73,20 @@ Exit per distribution: independent clean installation and resource
 access, compatible shared namespace, tested upgrade/uninstall behavior
 and full relevant integration tests. No release without a migration
 plan for existing users.
+
+## 4.1. Ecosystem extraction (after packaging validation)
+
+Review candidate groupings and actual dependency closures before
+approving any extraction. Foundation and Groundmotion are candidate
+pilots, not approved boundaries. Extract only components with stable
+contracts, independent tests, justified dependencies and a sustainable
+release and compatibility policy. Maintain ecosystem integration CI
+and an organization-level repository directory with responsibilities
+and links. Evaluate application extraction separately.
+
+Exit per extraction: approved boundary, clean installation and upgrade
+checks, cross-repository integration, preserved scientific regressions
+and a documented migration path.
 
 ## 5. Optional agent integration (later)
 
