@@ -266,6 +266,43 @@ def test_pickle_of_other_objects(tmp_path):
         reader(str(path))
 
 
+class _RunsCode:
+    """Object whose unpickling creates a file (code run at reading)."""
+
+    def __init__(self, path):
+        self.path = str(path)
+
+    def __reduce__(self):
+        return (Path.touch, (Path(self.path),))
+
+
+def test_pickle_skipped_in_directories_and_patterns(tmp_path):
+    """Pickle files are opened only when named or requested."""
+    shutil.copy(MSEED, tmp_path / "MODE.mseed")
+    flag = tmp_path / "code_was_run"
+    (tmp_path / "data.pkl").write_bytes(pickle.dumps(_RunsCode(flag)))
+
+    for source in (str(tmp_path), str(tmp_path / "*")):
+        with pytest.warns(IoWarning,
+                          match=r"1 file\(s\) in pickle format.*data.pkl"):
+            collection = reader(source)
+        assert len(collection) == 3
+        assert not flag.exists()
+
+
+def test_pickle_read_when_named_or_requested(tmp_path):
+    """A named pickle file, or format="pickle", is read."""
+    collection = reader(MSEED)
+    writer(collection, str(tmp_path / "a.pkl"))
+    writer(collection, str(tmp_path / "b.pkl"))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert len(reader(str(tmp_path / "a.pkl"))) == 3
+        both = reader(str(tmp_path / "*.pkl"), format="pickle")
+    assert sum(len(stream) for stream in both) == 3
+
+
 # ----------------------------------------------------------------------------
 # Sources
 # ----------------------------------------------------------------------------

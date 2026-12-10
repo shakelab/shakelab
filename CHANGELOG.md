@@ -67,6 +67,20 @@ corrections. The format follows
 
 ### Changed
 
+- `signals.response.StageSet` is a sequence of its stages, like the
+  other containers: `len`, iteration, `in` (a stored stage) and
+  integer indices work on the stages in order of application, and a
+  slice gives a new `StageSet` with copies of the stages (without the
+  declared sensitivity). An integer is now a position, no longer a
+  stage number: `response[1]` gave the first stage numbered 1 and is
+  now the second stage; use `response.get_stage(n)`, which returns
+  the list of all the stages with that number (it returned the first
+  one only: in StationXML a number holds a filter and its gain).
+- `signals.metadata.MetadataCollection`: `in` also takes a
+  `ChannelEpoch`, compared by value with the stored epochs (the
+  collection holds copies); operands other than a source identifier or
+  an epoch raise `TypeError`.
+
 - Make GMPE source-trace recording opt-in for generic library users,
   expose public `resolve_source()`, and let ShakeScenario enable
   provenance collection explicitly per job runtime.
@@ -1206,6 +1220,11 @@ corrections. The format follows
 
 ### Fixed
 
+- `signals.response.StageSet`: iterating over a response
+  (`for stage in response`, `list(response)`) gave nothing, silently.
+- `epoch in metadata` with a `MetadataCollection` raised
+  `TypeError: unhashable type`.
+
 - Use the `RectangularRupture.vertices` property when recording source
   provenance; supply required GMPE width in the point-mode trace test.
 
@@ -1419,3 +1438,11 @@ corrections. The format follows
   `numpy.frombuffer`, as in `signals.libio.mseed`.
 - `signals.seedlink` module (`Client` prototype, `RingBuffer`): replaced
   by the `signals.seedlink` package.
+
+### Security
+
+- `signals.io.reader` opens a pickle file only when it is named or
+  when `format="pickle"` is given; in folders and patterns pickle files
+  are skipped with an `IoWarning`. They were read by their extension,
+  so reading a folder of data could run the code of a pickle file
+  found in it.

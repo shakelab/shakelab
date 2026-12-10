@@ -454,6 +454,7 @@ again = MetadataCollection("station.json")
 len(metadata)                       # 3 channel epochs
 metadata.sid                        # ['IV.MODE..HNZ', ..., 'IV.MODE..HNE']
 "IV.MODE..HNZ" in metadata          # True
+metadata[0].copy() in metadata      # True: an equal epoch is stored
 metadata["IV.MODE..HNZ"]            # list of the epochs of a channel
 metadata[0]                         # first channel epoch
 metadata[:2]                        # list of the first two epochs
@@ -465,7 +466,10 @@ for epoch in metadata:              # channel epochs, channel by channel
 The epochs of a channel are kept in order of start time. `[sid]`
 raises a `KeyError` for a missing channel; integers and slices index
 the sequence of all the epochs and return epochs or lists (not
-collections). Station epochs are reached with `stations()` (§8.2).
+collections). `in` takes a source identifier or a `ChannelEpoch`: the
+collection holds copies, so an epoch is compared by value with the
+stored ones, and any other operand raises a `TypeError`. Station epochs
+are reached with `stations()` (§8.2).
 
 ### 8.2 Selection
 
@@ -612,13 +616,26 @@ response.info()
 # Stages: (1) paz; (1) gain; (2) coefficients; (2) gain; (3) coefficients; ...
 
 response.stage                      # list of the stages, in order
-response[1]                         # first stage with stage number 1 (the paz)
-response.get_stage(3)               # the same, by stage number
+len(response)                       # 8
+response[0]                         # first stage (the paz of stage 1)
+response[1]                         # second stage (the gain of stage 1)
+response[-1]                        # last stage
+response[2:4]                       # new StageSet with the stages of stage 2
+response.get_stage(1)               # [paz, gain]: the stages numbered 1
 response.select_stages(("gain", "paz"))     # stages of these types
 response.sensitivity                # Sensitivity(value=321707.0, ...)
 response.units()                    # ('m/s**2', 'count')
 response.units(("gain", "paz"))     # ('m/s**2', 'V'): the analog part
 ```
+
+A `StageSet` is a sequence of its stages, like the other containers of
+ShakeLab: `len`, iteration (`for stage in response`), `in` (a stored
+stage) and integer indices work on the stages in order of application.
+An integer is a position, not a stage number: a stage number often
+holds more than one stage (in StationXML a filter and its gain), and
+`get_stage(n)` returns all of them. A slice gives a new `StageSet`
+with copies of the stages and the same sampling rate, without the
+declared sensitivity, which describes the whole response.
 
 `transfer_function(frequency, delta=None, stages=None)` returns the
 complex response at given frequencies, of all the stages or of the
@@ -1000,8 +1017,8 @@ print(problems or "consistent")
 ## 16. Validation
 
 The response model and the readers are covered by the tests of
-`tests/signals/` (`test_instrument_response.py`, 42 tests;
-`test_metadata.py`, 27; `test_stationxml.py`, 16; `test_respfile.py`,
+`tests/signals/` (`test_instrument_response.py`, 46 tests;
+`test_metadata.py`, 28; `test_stationxml.py`, 16; `test_respfile.py`,
 33; `test_stationtext.py`, 7). The main checks:
 
 | Check | Result |
@@ -1041,8 +1058,7 @@ $`\sum_i \left[(N_i-1)/(2 f_{s,i}) - c_i\right]`$ over the FIR stages.
 - **Interface asymmetries** (under review):
   `MetadataCollection.write(file, format)` does not follow the names of
   the writers (`target`, `owrite`); integer and slice indexing return
-  epochs and lists, not collections; `StageSet[n]` indexes by stage
-  number, not by position.
+  epochs and lists, not collections.
 
 ## 18. References
 

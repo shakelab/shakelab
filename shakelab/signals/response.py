@@ -67,7 +67,7 @@ import json as _json
 import math
 import warnings
 from copy import deepcopy
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 import numpy as np
 from numpy.polynomial import polynomial as _poly
@@ -165,6 +165,11 @@ class StageSet:
     """
     Stages of a response.
 
+    A StageSet is a sequence of its stages, in order of application:
+    ``len``, iteration, ``in`` and integer indices work on the stages
+    (an integer is a position, not a stage number; see
+    :meth:`get_stage`), and a slice gives a new StageSet.
+
     The validity interval and the channel identifiers are not part of
     the response: they are held by
     :class:`shakelab.signals.metadata.ChannelEpoch`.
@@ -193,11 +198,58 @@ class StageSet:
         self.sensitivity: Optional[Sensitivity] = None
         self.instrument_polynomial: Optional[StagePolynomial] = None
 
-    def __getitem__(self, idx: int) -> StageResponse:
-        """Return the stage with the given stage number."""
-        if isinstance(idx, int):
-            return self.get_stage(idx)
-        raise TypeError("stage numbers must be integers")
+    def __len__(self) -> int:
+        """Return the number of stages."""
+        return len(self.stage)
+
+    def __iter__(self) -> Iterator[StageResponse]:
+        """Iterate over the stages, in order of application."""
+        return iter(self.stage)
+
+    def __contains__(self, stage: Any) -> bool:
+        """
+        Return True if the stage is one of the stages (identity).
+
+        Raises
+        ------
+        TypeError
+            If ``stage`` is not a StageResponse.
+        """
+        if not isinstance(stage, StageResponse):
+            raise TypeError(
+                "only response stages can be searched in a StageSet, got "
+                f"{type(stage).__name__}"
+            )
+        return any(item is stage for item in self.stage)
+
+    def __getitem__(self, idx: Any) -> Any:
+        """
+        Return a stage by position, or a new StageSet for a slice.
+
+        The integer is the position in :attr:`stage` (negative values
+        count from the end), not the stage number: use
+        :meth:`get_stage` for that. A slice gives a new StageSet with
+        copies of the stages and the same sampling rate; the declared
+        sensitivity and instrument polynomial describe the whole
+        response and are not copied.
+
+        Raises
+        ------
+        IndexError
+            If the position is out of range.
+        TypeError
+            If ``idx`` is not an integer or a slice.
+        """
+        if isinstance(idx, slice):
+            subset = StageSet(sample_rate=self.sample_rate)
+            subset.stage = [deepcopy(item) for item in self.stage[idx]]
+            return subset
+        if isinstance(idx, (int, np.integer)) and not isinstance(idx, bool):
+            return self.stage[idx]
+        raise TypeError(
+            "StageSet indices must be integers or slices, got "
+            f"{type(idx).__name__}"
+        )
 
     def __repr__(self) -> str:
         return (
@@ -258,19 +310,40 @@ class StageSet:
                 raise TypeError("only response stages can be appended")
             self.stage.append(stage)
 
-    def get_stage(self, stage_number: int) -> StageResponse:
+    def get_stage(self, stage_number: int) -> list[StageResponse]:
         """
-        Return the first stage with the given stage number.
+        Return the stages with the given stage number.
+
+        A stage number often holds more than one stage, e.g. a filter
+        and its gain in StationXML.
+
+        Parameters
+        ----------
+        stage_number : int
+            Stage number, as declared by the metadata (from 1).
+
+        Returns
+        -------
+        list of StageResponse
+            Stages with that number, in order of application.
 
         Raises
         ------
         IndexError
-            If the stage is not found.
+            If no stage has that number.
+        TypeError
+            If ``stage_number`` is not an integer.
         """
-        for stage in self.stage:
-            if stage.stage_number == stage_number:
-                return stage
-        raise IndexError(f"Stage {stage_number} not found")
+        if (not isinstance(stage_number, (int, np.integer))
+                or isinstance(stage_number, bool)):
+            raise TypeError("stage numbers must be integers")
+        stages = [
+            stage for stage in self.stage
+            if stage.stage_number == stage_number
+        ]
+        if not stages:
+            raise IndexError(f"Stage {stage_number} not found")
+        return stages
 
     def select_stages(self, stages: Any = None) -> list:
         """

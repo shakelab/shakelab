@@ -28,6 +28,7 @@ trip, delay of the digital filters).
 
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -349,12 +350,79 @@ def test_stage_selection():
 
 
 def test_stage_set_rejects_wrong_types():
-    """Only stages are appended; stages are indexed by number."""
+    """Only stages are appended; indices are integers or slices."""
     stage_set = StageSet()
     with pytest.raises(TypeError):
         stage_set.append(1.0)
-    with pytest.raises(TypeError):
-        stage_set["1"]
+    for key in ("1", 1.0, True):
+        with pytest.raises(TypeError, match="integers or slices"):
+            stage_set[key]
+    with pytest.raises(TypeError, match="only response stages"):
+        1.0 in stage_set
+    with pytest.raises(TypeError, match="stage numbers"):
+        stage_set.get_stage("1")
+
+
+def test_stage_set_is_a_sequence_of_stages(mode_metadata):
+    """len, iteration, in and positions work on the stages in order."""
+    response = mode_metadata.get(SID, TIME).response
+    stages = response.stage
+
+    assert len(response) == len(stages) == 8
+    assert list(response) == stages
+    assert [stage for stage in response] == stages
+    assert response[0] is stages[0]
+    assert response[1] is stages[1]
+    assert response[-1] is stages[-1]
+    assert response[np.int64(2)] is stages[2]
+    assert stages[3] in response
+    assert deepcopy(stages[3]) not in response
+    with pytest.raises(IndexError):
+        response[8]
+
+
+def test_stage_set_slice(mode_metadata):
+    """A slice is a new StageSet with copies of the stages."""
+    response = mode_metadata.get(SID, TIME).response
+    part = response[0:2]
+
+    assert isinstance(part, StageSet)
+    assert [s.stage_type for s in part] == ["paz", "gain"]
+    assert part.sample_rate == response.sample_rate
+    assert part.sensitivity is None
+    assert part[0] is not response[0]
+    part[0].stage_number = 9
+    assert response[0].stage_number == 1
+    assert len(response[5:1]) == 0
+
+
+def test_get_stage_returns_all_stages_of_a_number(mode_metadata):
+    """A stage number holds the filter and its gain in StationXML."""
+    response = mode_metadata.get(SID, TIME).response
+
+    assert [s.stage_type for s in response.get_stage(1)] == ["paz", "gain"]
+    assert [s.stage_type for s in response.get_stage(2)] == [
+        "coefficients", "gain",
+    ]
+    assert all(s.stage_number == 2 for s in response.get_stage(2))
+    with pytest.raises(IndexError, match="Stage 7 not found"):
+        response.get_stage(7)
+
+
+def test_stage_set_summary_and_copy():
+    """summary() lists the stages; copy() is independent."""
+    stage_set = _velocimeter().response
+    stage_set.sample_rate = 100.0
+
+    assert stage_set.summary() == (
+        "Sampling rate: 100.0 Hz\nStages: (1) paz; (2) gain"
+    )
+    assert StageSet().summary() == "Stages: none"
+
+    other = stage_set.copy()
+    assert other[0] is not stage_set[0]
+    other.append(StageGain(sensitivity=2.0, stage_number=3))
+    assert len(other) == 3 and len(stage_set) == 2
 
 
 def test_stage_set_units():

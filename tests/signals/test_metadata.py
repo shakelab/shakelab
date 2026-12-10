@@ -509,3 +509,17 @@ def test_channel_epoch_conflicts():
     assert partial.conflicts(far) == ["location", "orientation"]
     with pytest.raises(TypeError):
         partial.conflicts("XX.STA..HHZ")
+
+
+def test_collection_membership(mode):
+    """`in` takes a source identifier or a channel epoch (by value)."""
+    epoch = mode.get(SID, TIME)
+
+    assert SID in mode
+    assert "XX.NONE..HHZ" not in mode
+    assert epoch in mode
+    assert epoch.copy() in mode
+    assert epoch.replace(sample_rate=1.0) not in mode
+
+    with pytest.raises(TypeError, match="ChannelEpoch is expected"):
+        3 in mode

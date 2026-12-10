@@ -2,7 +2,7 @@
 
 [ShakeLab documentation](../README.md) › [Status](../STATUS.md) › Signals
 
-Updated: 2026-12-01.
+Updated: 2026-12-10.
 
 ## Scope and baseline
 
@@ -14,8 +14,8 @@ before the code changes.
 | Item | Value |
 | --- | --- |
 | Branch | `feature/signals-review`, from develop; used by the maintainer with Claude only, integrated into develop and master after review |
-| Last code revision | [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
-| Branch head at this checkpoint | [55028000](https://github.com/shakelab/shakelab/commit/55028000a8b548f21b414a05d6000f6eec17d293), documentation only after 2d77cde2 |
+| Last code revision | the commit that records this checkpoint (group 3, block 3·0: defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10) |
+| Previous code revision | [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
 
 ## Implemented
 
@@ -36,6 +36,13 @@ before the code changes.
   ([2f4d626](https://github.com/shakelab/shakelab/commit/2f4d626)),
   operators on signals, methods at every container level and appending
   collections ([2d77cde](https://github.com/shakelab/shakelab/commit/2d77cde)).
+- Group 3, block 3·0, defects found by a review of the remaining work
+  (2026-12-10): `io.reader` opens pickle files only when named or with
+  `format="pickle"` (in folders and patterns they ran their code when
+  read); `StageSet` is a sequence of its stages (iteration was
+  silently empty, an integer gave only the first stage of a stage
+  number) and `get_stage(n)` returns all the stages of a number;
+  `in` of `MetadataCollection` takes an epoch (it raised `TypeError`).
 
 User-visible changes and migration guidance are in the
 [changelog](../../CHANGELOG.md) (Unreleased). The guides of
@@ -49,6 +56,15 @@ and `spectrogram` exist only on records; `circular` is experimental.
 
 ## Verification
 
+- Block 3·0, before the commit: full `tests/` in a Linux container
+  (Python 3.13, NumPy 2.5, SciPy 1.18; pure-Python MiniSEED backend,
+  without cymseed3), 3062 passed and 35 skipped; the 6 new regression
+  tests fail on bde17b3b. Maintainer local suite (macOS, Python 3.14):
+  3165 passed (with cymseed3), 5 subtests passed.
+- bde17b3b: GitHub Actions run
+  [48612226749](https://github.com/shakelab/shakelab/actions/runs/48612226749)
+  on this branch, 10/11 jobs passed; macOS with Python 3.14 was
+  cancelled because no runner was acquired.
 - 2d77cde2: GitHub Actions run
   [46732986769](https://github.com/shakelab/shakelab/actions/runs/46732986769),
   10/10 jobs passed (Linux and macOS, Python 3.10 to 3.14), inspected
@@ -64,28 +80,33 @@ and `spectrogram` exist only on records; `circular` is experimental.
 - Guide examples were run with checking scripts kept outside the
   repository.
 - These blocks change interfaces, not scientific algorithms; the
-  scientific tests keep their cited references. CI of 55028000 was
-  queued at inspection.
+  scientific tests keep their cited references.
 
 ## Pending and next action
 
-1. Group 3, metadata and response: `MetadataCollection.write`
-   (`target`, `owrite`), indexing of `MetadataCollection`,
-   `select(sid, time)` as an instant, `StageSet` indexing,
-   `from_dict`/`from_json` and the JSON format of response stages,
-   copies of `ChannelEpoch`, errors of `set_metadata`, content of the
-   metadata summaries. **Next bounded action**: present the current
+1. Group 3a, `MetadataCollection`: `write` (`target`, `owrite`),
+   integer and slice indexing (epochs and lists, not collections),
+   `select(sid, time)` as an instant instead of a time window, content
+   of `summary()`. **Next bounded action**: present the current
    behavior and the alternatives to the maintainer.
-2. Group 4, spectra and time-frequency (filters, spectral
+2. Group 3b, responses and epochs: `StageResponse.from_dict`/
+   `from_json` and the JSON format of response stages, one canonical
+   implementation of the transfer function of digital stages
+   (`fir_transfer_function` is unused, untested and returns a tuple
+   while annotated as an array) and uniform primitive signatures,
+   copies of `ChannelEpoch`, errors of `set_metadata`.
+3. Group 4, spectra and time-frequency (filters, spectral
    deconvolution between signals, collections of spectra).
-3. Group 5, power spectral density with an object interface.
-4. Group 6, input and output (`libio`, `io`), including the findings
-   of the [architecture audit](../ARCHITECTURE_AUDIT.md): the pickle
-   format (trusted files only) in `io`, the two dynamic imports of
-   format modules, `wavenumber.py` without `__all__`.
-5. Group 7, FDSN and SeedLink, including the event methods of
+4. Group 5, power spectral density with an object interface.
+5. Group 6, input and output (`libio`, `io`), including the findings
+   of the [architecture audit](../ARCHITECTURE_AUDIT.md): the two
+   dynamic imports of format modules. The pickle format is planned to
+   be removed.
+6. Group 7, FDSN and SeedLink, including the event methods of
    `fdsnws` that import `seismicity`.
-6. Cross-domain: YARRAY uses the private helper `_compatible_meta`;
-   define a public contract if needed.
-7. Changelog: the Unreleased section has two `Added` headings, to be
-   merged.
+7. Cross-domain: YARRAY and the SeedLink client use the private
+   helper `_compatible_meta` of `base`; define a public contract.
+8. Closing: `wavenumber.py` (no `__all__`, no tests), the two `Added`
+   headings of the changelog, tests of the container methods not yet
+   covered (`convolve_response`, `remove_sensitivity`, reflected
+   operators, `StreamCollection.write`).

@@ -192,7 +192,9 @@ Unless `format` is given, `reader` decides the format of each file
 Text tables and pickle files are never recognized from their content:
 a table has no distinctive first line, and a pickle file can run code
 when it is read, so it is read only when its extension or `format`
-says so.
+says so. A pickle file is opened only when it is named or when
+`format="pickle"` is given: in a folder or a pattern it is skipped with
+an `IoWarning` (§10.8).
 
 What happens to a file whose format is not recognized depends on how
 it was given. A file named explicitly is an error (`ValueError`): the
@@ -1021,7 +1023,16 @@ run code when it is read, so only files from trusted sources should be
 read, and files written by one version of ShakeLab may not be readable
 by another. For this reason pickle files are recognized by their
 extension or by `format="pickle"` only, never from their content, and
-pickle is not a format for exchange or archiving.
+pickle is not a format for exchange or archiving. `reader` opens a
+pickle file only when it is named or when the format is given; in a
+folder or a pattern pickle files are skipped with an `IoWarning`, so
+that reading a folder of data cannot run the code of a file found in
+it:
+
+```python
+reader("results/")                         # .pkl files skipped (IoWarning)
+reader("results/*.pkl", format="pickle")   # read: the format is given
+```
 
 ## 11. Metadata
 
@@ -1202,7 +1213,7 @@ automatically. The steps are described in the
 ## 14. Validation
 
 The functions of `io` and the format modules are covered by the tests
-of `tests/signals/test_io.py` (44 tests) and `tests/signals/libio/`
+of `tests/signals/test_io.py` (47 tests) and `tests/signals/libio/`
 (192 tests). Each format is compared with the reference software of
 the format, or with files written by it:
 

@@ -47,7 +47,10 @@ The ``pickle`` format (``.pkl``, ``.pickle``) saves records, streams
 or collections as Python objects, with all their metadata. It is meant
 for intermediate results: a pickle file can run code when it is read,
 so only files from trusted sources should be read, and files written
-by one version of ShakeLab may not be readable by another.
+by one version of ShakeLab may not be readable by another. For this
+reason :func:`reader` opens a pickle file only when it is named or
+when ``format="pickle"`` is given; in directories and patterns pickle
+files are skipped with an :class:`IoWarning`.
 
 :func:`reader` can also select channels (``select``, with the patterns
 of :mod:`shakelab.signals.codes`) and a time window (``starttime``,
@@ -255,7 +258,9 @@ def reader(
     format : str, optional
         Format of all files (see :func:`formats`). If omitted, it is
         inferred from the extension of each file or, without a known
-        extension or with ``.asc``, from its first bytes.
+        extension or with ``.asc``, from its first bytes; pickle files
+        are then read only if named (a pickle file can run code when it
+        is read).
     layout : {"sds"}, optional
         Organization of an archive whose root is ``source``: ``"sds"``
         is the SeisComP Data Structure, one MiniSEED file per channel
@@ -320,9 +325,10 @@ def reader(
     Warns
     -----
     IoWarning
-        If files of unknown format or without waveforms, found in
-        directories or patterns, are skipped (one warning for each
-        reason, listing them; hidden files are ignored), or if an
+        If files of unknown format, without waveforms or in pickle
+        format (opened only when named or with ``format="pickle"``),
+        found in directories or patterns, are skipped (one warning for
+        each reason, listing them; hidden files are ignored), or if an
         archive has no data for the request.
     MetadataWarning
         If ``metadata`` is given and some channels read have no epoch
@@ -377,6 +383,7 @@ def reader(
 
     skipped = []
     other = []
+    untrusted = []
     for path, explicit in files:
         current = name or _format_of(path)
         if current is None:
@@ -386,6 +393,11 @@ def reader(
                     "or content; set format"
                 )
             skipped.append(path)
+            continue
+        if current == "pickle" and name is None and not explicit:
+            # A pickle file can run code when it is read: it is opened
+            # only when named or requested with format="pickle".
+            untrusted.append(path)
             continue
         try:
             _read_file(path, current, collection, options)
@@ -398,6 +410,12 @@ def reader(
         _warn_skipped(skipped)
     if other:
         _warn_skipped(other, "without waveforms")
+    if untrusted:
+        _warn_skipped(
+            untrusted,
+            "in pickle format (trusted files only: name them or set "
+            "format='pickle')",
+        )
 
     if selecting:
         collection = _collection(

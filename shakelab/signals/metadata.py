@@ -800,8 +800,29 @@ class MetadataCollection:
         for epochs in self._channels.values():
             yield from epochs
 
-    def __contains__(self, sid: Any) -> bool:
-        return sid in self._channels
+    def __contains__(self, item: Any) -> bool:
+        """
+        Return True for a stored channel or an equal channel epoch.
+
+        A string is a source identifier; a :class:`ChannelEpoch` is
+        compared by value with the stored epochs (the collection holds
+        copies, see :meth:`append`).
+
+        Raises
+        ------
+        TypeError
+            If ``item`` is neither a string nor a ChannelEpoch.
+        """
+        if isinstance(item, str):
+            return item in self._channels
+        if isinstance(item, ChannelEpoch):
+            return any(
+                epoch == item for epoch in self._channels.get(item.sid, ())
+            )
+        raise TypeError(
+            "a source identifier or a ChannelEpoch is expected, got "
+            f"{type(item).__name__}"
+        )
 
     def __getitem__(self, key: Any) -> Any:
         if isinstance(key, str):
@@ -1069,7 +1090,9 @@ class MetadataCollection:
             rate = (
                 f"{epoch.sample_rate:g} Hz" if epoch.sample_rate else "? Hz"
             )
-            response = "response" if epoch.response else "no response"
+            response = (
+                "response" if epoch.response is not None else "no response"
+            )
             lines.append(
                 f"  {epoch.sid}  {epoch._interval()}  {rate}  "
                 f"{orientation}  {response}"
