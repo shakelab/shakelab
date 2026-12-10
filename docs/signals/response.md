@@ -402,7 +402,7 @@ from shakelab.signals.metadata import MetadataCollection
 
 metadata = MetadataCollection("station.xml")
 metadata.info()
-# 1 stations, 3 channels, 3 epochs
+# MetadataCollection: 1 station, 3 channels, 3 epochs
 # IV.MODE (Modena)  2007-10-18T12:00:00.000000Z -> open  lon 10.949167 ...
 #   IV.MODE..HNZ  2008-04-07T08:00:00.000000Z -> open  100 Hz  az 0 ...
 #   IV.MODE..HNN  ...
@@ -444,7 +444,14 @@ written, and read back, in JSON, which keeps everything ShakeLab read
 ```python
 metadata.write("station.json")
 again = MetadataCollection("station.json")
+metadata.write("station.json")      # FileExistsError: station.json exists (use owrite=True)
+metadata.write("station.json", owrite=True)
 ```
+
+`write(target, format=None, *, owrite=False)` follows the writers of
+`io`: the format is inferred from the extension (`.json`) or given,
+and an existing file is replaced only with `owrite=True`. Other
+formats (StationXML) are not written yet (`NotImplementedError`).
 
 ## 8. MetadataCollection
 
@@ -457,16 +464,19 @@ metadata.sid                        # ['IV.MODE..HNZ', ..., 'IV.MODE..HNE']
 metadata[0].copy() in metadata      # True: an equal epoch is stored
 metadata["IV.MODE..HNZ"]            # list of the epochs of a channel
 metadata[0]                         # first channel epoch
-metadata[:2]                        # list of the first two epochs
+metadata[:2]                        # new collection with the first two epochs
 
 for epoch in metadata:              # channel epochs, channel by channel
     print(epoch.sid, epoch.starttime, epoch.sample_rate)
 ```
 
-The epochs of a channel are kept in order of start time. `[sid]`
-raises a `KeyError` for a missing channel; integers and slices index
-the sequence of all the epochs and return epochs or lists (not
-collections). `in` takes a source identifier or a `ChannelEpoch`: the
+A collection is a sequence of channel epochs, like the other containers
+of ShakeLab. The epochs of a channel are kept in order of start time.
+`[sid]` returns the list of the stored epochs of a channel and raises
+a `KeyError` for a missing channel; an integer returns the stored epoch
+at that position of the sequence; a slice returns a new collection with
+copies of the epochs (and of their stations), as `select` does. Other
+keys raise a `TypeError`. `in` takes a source identifier or a `ChannelEpoch`: the
 collection holds copies, so an epoch is compared by value with the
 stored ones, and any other operand raises a `TypeError`. Station epochs
 are reached with `stations()` (§8.2).
@@ -483,23 +493,33 @@ epoch = metadata.get("IV.MODE..HNZ")        # a channel with one epoch
 The time may be omitted only if the channel has one epoch (otherwise
 `ValueError`); a missing channel or a time outside every epoch raises
 a `KeyError`; if several overlapping epochs are valid, the first is
-returned with a `MetadataWarning`. `select(sid, time)` returns a new
-collection with the epochs matching a pattern of
-`shakelab.signals.codes` (code by code: `*`, `?`, `[...]`, `{A,B}`;
-missing trailing codes match everything), optionally valid at a time;
-`stations(code, time)` the station epochs:
+returned with a `MetadataWarning`.
+
+`select(sid, starttime, endtime, *, duration)` returns a new
+collection with copies of the epochs of some channels and a time
+window, as `StreamCollection.select` does for waveforms. `sid` is a
+pattern of `shakelab.signals.codes` (code by code: `*`, `?`, `[...]`,
+`{A,B}`; missing trailing codes match everything) or a list of
+patterns; None keeps every channel. The window keeps the epochs valid
+at some time of it: its ends are included, while an epoch ends just
+before its end time. The same date twice selects the epochs valid at
+that instant; `duration` (seconds after `starttime`) replaces
+`endtime`. `stations(code, starttime, endtime, *, duration)` returns
+the stored station epochs with the same rules:
 
 ```python
 horizontal = metadata.select("IV.MODE..HN[NE]")
-network = resp.select("IU", time="2015-01-01")   # every channel of IU in 2015
+network = resp.select("IU", "2015-01-01", "2015-12-31")   # every channel of IU in 2015
+moment = metadata.select("IV.*", "2012-05-20T02:03", "2012-05-20T02:03")
+both = metadata.select(["IV.MODE..HN?", "TT.*"])
 metadata.stations()                 # [StationEpoch('IV.MODE', ...)]
-metadata.stations("IV.*", time="2012-05-20")
+metadata.stations("IV.*", "2012-05-20", "2012-05-21")
 ```
 
 ### 8.3 Building a collection
 
-`append` adds a copy of a channel or station epoch; `extend` adds
-those of another collection or of an iterable. The station of a
+`append` adds a copy of a channel or station epoch, or the stations
+and channel epochs of another collection. The station of a
 channel epoch is shared with an equal station already in the
 collection (or added once); a channel epoch equal to one already
 present is ignored; an epoch that overlaps a different epoch of the
@@ -530,15 +550,26 @@ print(len(custom), custom.get("XX.TEST..HHZ", "2026-06-01").sample_rate)
 `validate(rtol=1e-3)` returns a list of problems (empty if none), each
 prefixed by channel and epoch start: overlapping epochs of a channel,
 the checks of every response (§13), declared sampling rates against
-those of the responses. Nothing is changed. `info()` prints a summary;
-`copy()` returns a deep copy.
+those of the responses. Nothing is changed. `copy()` returns a deep
+copy. `summary()` describes the collection, and `info()` prints it: a
+heading, then each station followed by its channel epochs; epochs
+without a station come last, under `No station`.
+
+```python
+metadata.info()
+# MetadataCollection: 1 station, 3 channels, 3 epochs
+# IV.MODE (Modena)  2007-10-18T12:00:00.000000Z -> open  lon 10.949167 lat 44.629722 elev 41.0 m
+#   IV.MODE..HNZ  2008-04-07T08:00:00.000000Z -> open  100 Hz  az 0 dip -90  response
+#   IV.MODE..HNN  2008-04-07T08:00:00.000000Z -> open  100 Hz  az 0 dip 0  response
+#   IV.MODE..HNE  2008-04-07T08:00:00.000000Z -> open  100 Hz  az 90 dip 0  response
+```
 
 | Operation | Returns |
 |---|---|
-| `metadata[sid]`, `metadata[i]`, `metadata[i:j]`, iteration | the stored epochs (lists are new, epochs are not) |
+| `metadata[sid]`, `metadata[i]`, iteration | the stored epochs (lists are new, epochs are not) |
 | `get(sid, time)`, `stations()` | the stored epochs |
-| `select(...)`, `copy()` | new collection with copies |
-| `append(epoch)`, `extend(...)`, `read(...)` | copies are stored |
+| `metadata[i:j]`, `select(...)`, `copy()` | new collection with copies |
+| `append(...)`, `read(...)` | copies are stored |
 
 Changing a stored epoch changes the collection and every record that
 refers to it (§11); to modify an epoch, use `replace` (§9), which
@@ -1018,7 +1049,7 @@ print(problems or "consistent")
 
 The response model and the readers are covered by the tests of
 `tests/signals/` (`test_instrument_response.py`, 46 tests;
-`test_metadata.py`, 28; `test_stationxml.py`, 16; `test_respfile.py`,
+`test_metadata.py`, 33; `test_stationxml.py`, 16; `test_respfile.py`,
 33; `test_stationtext.py`, 7). The main checks:
 
 | Check | Result |
@@ -1055,10 +1086,6 @@ $`\sum_i \left[(N_i-1)/(2 f_{s,i}) - c_i\right]`$ over the FIR stages.
   decimator of some dataloggers) are not corrected.
 - **Elevations** are taken as written (relative to the local ground,
   usually mean sea level), not converted to ellipsoidal heights.
-- **Interface asymmetries** (under review):
-  `MetadataCollection.write(file, format)` does not follow the names of
-  the writers (`target`, `owrite`); integer and slice indexing return
-  epochs and lists, not collections.
 
 ## 18. References
 

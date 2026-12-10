@@ -91,6 +91,7 @@ import numpy as np
 
 from shakelab.libutils.geodeticN import WgsPoint
 from shakelab.libutils.timeN import Date
+from shakelab.libutils.utils import check_target, warn_external
 from shakelab.signals import response as rspm
 from shakelab.signals.codes import match_code, parse_sid_pattern
 
@@ -782,9 +783,11 @@ class MetadataCollection:
 
     Notes
     -----
-    Iteration and ``len`` refer to channel epochs. ``collection[sid]``
-    returns the epochs of a channel; :meth:`get` the epoch valid at a
-    time; :meth:`select` a sub-collection.
+    A collection is a sequence of channel epochs: ``len``, iteration
+    and integer indices refer to them, and a slice gives a new
+    collection (copies, as :meth:`select`). ``collection[sid]``
+    returns the list of the stored epochs of a channel; :meth:`get`
+    the epoch valid at a time; :meth:`select` a sub-collection.
     """
 
     def __init__(self, source: Any = None, format: Optional[str] = None):
@@ -825,11 +828,38 @@ class MetadataCollection:
         )
 
     def __getitem__(self, key: Any) -> Any:
+        """
+        Return epochs by source identifier, position or slice.
+
+        A source identifier gives the list of the stored epochs of the
+        channel; an integer the stored epoch at that position (in
+        iteration order); a slice a new collection with copies of the
+        epochs.
+
+        Raises
+        ------
+        KeyError
+            If the source identifier is not found.
+        IndexError
+            If the position is out of range.
+        TypeError
+            If ``key`` is not a string, an integer or a slice.
+        """
         if isinstance(key, str):
             if key not in self._channels:
                 raise KeyError(f"source identifier not found: {key}")
             return list(self._channels[key])
-        return list(self)[key]
+        if isinstance(key, slice):
+            result = MetadataCollection()
+            for epoch in list(self)[key]:
+                result._append_epoch(epoch)
+            return result
+        if isinstance(key, (int, np.integer)) and not isinstance(key, bool):
+            return list(self)[key]
+        raise TypeError(
+            "MetadataCollection indices must be source identifiers, "
+            f"integers or slices, got {type(key).__name__}"
+        )
 
     def __repr__(self) -> str:
         return (
@@ -846,7 +876,7 @@ class MetadataCollection:
 
     def append(self, item: Any) -> None:
         """
-        Append a copy of a channel or station epoch.
+        Append copies of channel and station epochs.
 
         The station of a channel epoch is shared with an equal station
         epoch already in the collection, or added. A channel epoch equal
@@ -854,18 +884,38 @@ class MetadataCollection:
         different epoch of the same channel is added with a
         :class:`MetadataWarning`.
 
+        Parameters
+        ----------
+        item : ChannelEpoch, StationEpoch or MetadataCollection
+            Epoch to add, or collection whose stations and channel
+            epochs are added.
+
         Raises
         ------
         TypeError
-            If the item is not a ChannelEpoch or a StationEpoch.
+            If the item is not a ChannelEpoch, a StationEpoch or a
+            MetadataCollection.
         ValueError
             If a channel epoch has no source identifier.
         """
+        if isinstance(item, MetadataCollection):
+            for station in item._stations:
+                self._add_station(station)
+            for epoch in item:
+                self._append_epoch(epoch)
+            return
         if isinstance(item, StationEpoch):
             self._add_station(item)
             return
         if not isinstance(item, ChannelEpoch):
-            raise TypeError("only channel and station epochs can be added")
+            raise TypeError(
+                "only channel epochs, station epochs and metadata "
+                f"collections can be added, got {type(item).__name__}"
+            )
+        self._append_epoch(item)
+
+    def _append_epoch(self, item: ChannelEpoch) -> None:
+        """Store a copy of a channel epoch (see :meth:`append`)."""
         if item.sid is None:
             raise ValueError("a channel epoch needs a source identifier")
 
@@ -874,11 +924,10 @@ class MetadataCollection:
             if epoch == item:
                 return
             if epoch.overlaps(item):
-                warnings.warn(
+                warn_external(
                     f"{item.sid}: epoch {item._interval()} overlaps "
                     f"{epoch._interval()}",
                     MetadataWarning,
-                    stacklevel=2,
                 )
 
         station = item.station
@@ -888,17 +937,6 @@ class MetadataCollection:
         )
         epochs.append(new)
         epochs.sort(key=_start_key)
-
-    def extend(self, other: Any) -> None:
-        """
-        Append the content of another collection, or of an iterable of
-        channel and station epochs (see :meth:`append`).
-        """
-        if isinstance(other, MetadataCollection):
-            for station in other._stations:
-                self._add_station(station)
-        for item in other:
-            self.append(item)
 
     def _add_station(self, station: StationEpoch) -> StationEpoch:
         """Return the stored station equal to ``station``, adding it."""
@@ -960,55 +998,122 @@ class MetadataCollection:
             )
         return valid[0]
 
-    def select(self, sid: str = "*", time: Any = None) -> MetadataCollection:
+    def select(
+        self,
+        sid: Any = None,
+        starttime: Any = None,
+        endtime: Any = None,
+        *,
+        duration: Optional[Real] = None,
+    ) -> MetadataCollection:
         """
-        Return a sub-collection.
+        Return a sub-collection of channels and a time window.
 
         Parameters
         ----------
-        sid : str, optional
-            Source identifier pattern, matched code by code (see
-            :mod:`shakelab.signals.codes`), e.g. ``"IV.*..HN?"``,
-            ``"IV.{MODE,CAE}"`` or ``"IV"`` (every channel of IV).
-        time : Date, str or other Date input, optional
-            If given, keep only the epochs valid at that time.
+        sid : str or list of str, optional
+            Source identifier pattern, or list of patterns, matched code
+            by code (see :mod:`shakelab.signals.codes`), e.g.
+            ``"IV.*..HN?"``, ``"IV.{MODE,CAE}"`` or ``"IV"`` (every
+            channel of IV); None (default) keeps every channel.
+        starttime, endtime : Date or str, optional
+            Time window, ends included: the epochs valid at some time
+            in it are kept (an epoch ends just before its end time).
+            The same date twice selects the epochs valid at that
+            instant.
+        duration : float, optional
+            Seconds after ``starttime``, in place of ``endtime``.
 
         Returns
         -------
         MetadataCollection
             Copies of the matching epochs, with their stations.
+
+        Raises
+        ------
+        TypeError
+            If ``sid`` is not a pattern or a list of patterns, or a time
+            is not a Date or a string.
+        ValueError
+            If a pattern is invalid, ``duration`` has no ``starttime``,
+            or the window ends before it starts.
+
+        Examples
+        --------
+        >>> metadata.select("IU", "2015-01-01", "2015-12-31")
+        >>> metadata.select(["IV.MODE..HN?", "TT.*"])
         """
-        patterns = parse_sid_pattern(sid)
+        # Local import: base sits above this module and holds the
+        # selection rules shared by every collection.
+        from shakelab.signals.base import _sid_patterns, _time_bounds
+
+        patterns = None if sid is None else _sid_patterns(sid, "sid")
+        start, end = _time_bounds(starttime, endtime, duration)
         result = MetadataCollection()
         for epoch in self:
-            if not any(pattern.matches(epoch.sid) for pattern in patterns):
+            if patterns is not None and not any(
+                pattern.matches(epoch.sid) for pattern in patterns
+            ):
                 continue
-            if time is not None and not epoch.match(time):
-                continue
-            result.append(epoch)
+            if _in_window(epoch, start, end):
+                result._append_epoch(epoch)
         return result
 
-    def stations(self, code: str = "*", time: Any = None) -> list:
+    def stations(
+        self,
+        code: Any = None,
+        starttime: Any = None,
+        endtime: Any = None,
+        *,
+        duration: Optional[Real] = None,
+    ) -> list:
         """
-        Return the station epochs.
+        Return the station epochs of some stations and a time window.
 
         Parameters
         ----------
-        code : str, optional
-            Station code pattern ``NET.STA``, matched code by code (see
-            :mod:`shakelab.signals.codes`), e.g. ``"IV.*"`` or ``"IV"``.
-        time : Date, str or other Date input, optional
-            If given, keep only the epochs valid at that time.
+        code : str or list of str, optional
+            Station code pattern ``NET.STA``, or list of patterns,
+            matched code by code (see :mod:`shakelab.signals.codes`),
+            e.g. ``"IV.*"`` or ``"IV"``; None (default) keeps every
+            station.
+        starttime, endtime : Date or str, optional
+            Time window, ends included (see :meth:`select`).
+        duration : float, optional
+            Seconds after ``starttime``, in place of ``endtime``.
 
         Returns
         -------
         list of StationEpoch
             The stored station epochs (not copies).
+
+        Raises
+        ------
+        TypeError
+            If ``code`` is not a pattern or a list of patterns, or a
+            time is not a Date or a string.
+        ValueError
+            If ``duration`` has no ``starttime``, or the window ends
+            before it starts.
         """
+        from shakelab.signals.base import _time_bounds
+
+        if code is None:
+            codes = None
+        elif isinstance(code, str):
+            codes = [code]
+        elif isinstance(code, (list, tuple)) and all(
+            isinstance(item, str) for item in code
+        ):
+            codes = list(code)
+        else:
+            raise TypeError("code must be a pattern or a list of patterns")
+        start, end = _time_bounds(starttime, endtime, duration)
         return [
             station for station in self._stations
-            if match_code(station.code, code)
-            and (time is None or station.match(time))
+            if (codes is None
+                or any(match_code(station.code, item) for item in codes))
+            and _in_window(station, start, end)
         ]
 
     # -- checks and output ----------------------------------------------
@@ -1063,14 +1168,22 @@ class MetadataCollection:
         Returns
         -------
         str
-            Numbers of stations, channels and epochs, one line per
-            station and one per channel epoch.
+            A heading with the numbers of stations, channels and epochs,
+            then each station epoch followed by its channel epochs (one
+            line each); channel epochs without a station come last.
         """
-        lines = []
-        lines.append(
-            f"{len(self._stations)} stations, {len(self._channels)} "
-            f"channels, {len(self)} epochs"
-        )
+        lines = [
+            f"MetadataCollection: {_count(len(self._stations), 'station')}"
+            f", {_count(len(self._channels), 'channel')}, "
+            f"{_count(len(self), 'epoch')}"
+        ]
+        groups = {id(station): [] for station in self._stations}
+        orphans = []
+        for epoch in self:
+            if epoch.station is not None and id(epoch.station) in groups:
+                groups[id(epoch.station)].append(epoch)
+            else:
+                orphans.append(epoch)
         for station in self._stations:
             loc = station.location
             where = (
@@ -1081,22 +1194,10 @@ class MetadataCollection:
             lines.append(
                 f"{station.code}{site}  {station._interval()}  {where}"
             )
-        for epoch in self:
-            orientation = (
-                f"az {epoch.orientation.azimuth:g} "
-                f"dip {epoch.orientation.dip:g}"
-                if epoch.orientation else "orientation unknown"
-            )
-            rate = (
-                f"{epoch.sample_rate:g} Hz" if epoch.sample_rate else "? Hz"
-            )
-            response = (
-                "response" if epoch.response is not None else "no response"
-            )
-            lines.append(
-                f"  {epoch.sid}  {epoch._interval()}  {rate}  "
-                f"{orientation}  {response}"
-            )
+            lines.extend(_epoch_line(epoch) for epoch in groups[id(station)])
+        if orphans:
+            lines.append("No station")
+            lines.extend(_epoch_line(epoch) for epoch in orphans)
         return "\n".join(lines)
 
     def info(self) -> None:
@@ -1116,7 +1217,7 @@ class MetadataCollection:
         Read metadata from a StationXML, RESP, FDSN text or JSON file.
 
         The epochs read are added to the collection, as
-        :meth:`extend` does; to read into a new collection use
+        :meth:`append` does; to read into a new collection use
         :func:`shakelab.signals.io.metadata_reader` or the constructor.
 
         Parameters
@@ -1174,22 +1275,58 @@ class MetadataCollection:
         else:
             raise ValueError(f"Unknown metadata format: {format}")
 
-        self.extend(new)
+        self.append(new)
 
-    def write(self, file: Any, format: str = "json") -> None:
+    def write(
+        self,
+        target: Any,
+        format: Optional[str] = None,
+        *,
+        owrite: bool = False,
+    ) -> None:
         """
-        Write the metadata to a JSON file.
+        Write the metadata to a file (JSON).
 
         Stations are written once; channel epochs refer to them by
-        position.
+        position. The file is read back by :meth:`read`.
+
+        Parameters
+        ----------
+        target : str or path-like
+            File to write.
+        format : str, optional
+            ``"json"``; inferred from the extension of ``target`` if
+            None.
+        owrite : bool, optional
+            Replace an existing file (default False).
 
         Raises
         ------
+        FileExistsError
+            If ``target`` exists and ``owrite`` is False.
+        ValueError
+            If the format cannot be inferred from the file name.
         NotImplementedError
-            For formats other than JSON.
+            For formats other than JSON (e.g. StationXML).
+
+        Examples
+        --------
+        >>> metadata.write("station.json")
+        >>> metadata.write("station.json", owrite=True)
         """
+        if format is None:
+            format = _file_type(target)
+            if not format:
+                raise ValueError(
+                    f"{target}: format not recognized from the file name; "
+                    "set format"
+                )
+        format = format.lower()
         if format != "json":
-            raise NotImplementedError("Only the json format is supported")
+            raise NotImplementedError(
+                f"{format}: metadata can be written only as json"
+            )
+        check_target(target, owrite)
 
         index = {id(station): i for i, station in enumerate(self._stations)}
         channels = []
@@ -1204,8 +1341,42 @@ class MetadataCollection:
             "stations": [station.to_dict() for station in self._stations],
             "channels": channels,
         }
-        with open(file, "w") as fobj:
+        with open(target, "w") as fobj:
             _json.dump(content, fobj, indent=2)
+
+
+def _in_window(epoch: _Epoch, start: Optional[Date],
+               end: Optional[Date]) -> bool:
+    """
+    Whether an epoch is valid at some time of a window, ends included.
+
+    The epoch ends just before its end time; None is an open bound.
+    """
+    return (
+        (end is None or epoch._starttime is None
+         or epoch._starttime <= end)
+        and (start is None or epoch._endtime is None
+             or epoch._endtime > start)
+    )
+
+
+def _count(number: int, noun: str) -> str:
+    """Number and noun, with the plural for any number but one."""
+    return f"{number} {noun}" + ("" if number == 1 else "s")
+
+
+def _epoch_line(epoch: ChannelEpoch) -> str:
+    """One line of :meth:`MetadataCollection.summary` for an epoch."""
+    orientation = (
+        f"az {epoch.orientation.azimuth:g} dip {epoch.orientation.dip:g}"
+        if epoch.orientation else "orientation unknown"
+    )
+    rate = f"{epoch.sample_rate:g} Hz" if epoch.sample_rate else "? Hz"
+    response = "response" if epoch.response is not None else "no response"
+    return (
+        f"  {epoch.sid}  {epoch._interval()}  {rate}  {orientation}  "
+        f"{response}"
+    )
 
 
 def _collection_from_json(content: dict) -> MetadataCollection:

@@ -67,6 +67,26 @@ corrections. The format follows
 
 ### Changed
 
+- `signals.metadata.MetadataCollection` follows the other
+  collections:
+  - `write(target, format=None, *, owrite=False)`: the format is
+    inferred from the extension (JSON only) and an existing file is
+    replaced only with `owrite=True` (it was overwritten silently;
+    the first argument was `file`).
+  - `select(sid=None, starttime=None, endtime=None, *, duration=None)`
+    keeps the epochs valid at some time of a window, ends included,
+    and takes a pattern or a list of patterns (only a pattern before);
+    `time=` is removed: for an instant give the same date twice, or
+    use `get(sid, time)`. `stations(code=None, starttime=None,
+    endtime=None, *, duration=None)` likewise.
+  - A slice gives a new collection with copies of the epochs (a
+    list before); keys other than identifiers, integers and slices
+    raise `TypeError`.
+  - `append` also takes a collection; `extend` is removed (use
+    `append`).
+  - `summary()` starts with `MetadataCollection:` and lists each
+    station followed by its channel epochs (all the stations came
+    before all the epochs).
 - `signals.response.StageSet` is a sequence of its stages, like the
   other containers: `len`, iteration, `in` (a stored stage) and
   integer indices work on the stages in order of application, and a

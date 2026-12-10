@@ -301,14 +301,15 @@ def test_get_and_errors(tt):
 
 
 def test_select(tt):
-    """Wildcards and time give a sub-collection of copies."""
+    """Wildcards and an instant give a sub-collection of copies."""
     strong = tt.select("TT.T01.02.HN?")
     assert sorted(strong.sid) == [
         "TT.T01.02.HNE", "TT.T01.02.HNN", "TT.T01.02.HNZ"
     ]
     assert len(strong) == 6
+    assert len(tt.select()) == len(tt.select(None)) == len(tt) == 30
 
-    now = tt.select(time="2020-01-01T00:00:00")
+    now = tt.select(None, "2020-01-01T00:00:00", "2020-01-01T00:00:00")
     assert len(now) == 6
     assert all(epoch.endtime is None for epoch in now)
 
@@ -317,15 +318,50 @@ def test_select(tt):
     assert epoch.station is strong.stations()[0]
 
 
+def test_select_time_window(tt):
+    """Epochs valid at some time of the window are kept, ends included."""
+    sid = "TT.T01.01.HHE"
+    window = tt.select(sid, "2012-01-20T00:00:00", "2012-02-01T00:00:00")
+    assert [str(e.starttime) for e in window] == [
+        "2012-01-01T00:00:00.000000Z", "2012-01-25T13:30:00.000000Z",
+    ]
+
+    # An epoch ends just before its end time; the next one starts later.
+    assert len(tt.select(sid, "2012-01-25T10:29:59",
+                         "2012-01-25T10:29:59")) == 1
+    assert len(tt.select(sid, "2012-01-25T10:30:00",
+                         "2012-01-25T10:30:00")) == 0
+    assert len(tt.select(sid, "2012-01-25T10:30:00", duration=3 * 3600)) == 1
+    assert len(tt.select(["TT.T01.01.HHE", "TT.T01.01.HHN"],
+                         "2020-01-01T00:00:00")) == 2
+
+    with pytest.raises(TypeError, match="pattern or a list"):
+        tt.select(1)
+    with pytest.raises(TypeError, match="starttime must be a Date"):
+        tt.select(sid, 0.0)
+    with pytest.raises(ValueError, match="precedes its start"):
+        tt.select(sid, "2013-01-01T00:00:00", "2012-01-01T00:00:00")
+    with pytest.raises(TypeError):
+        tt.select(sid, time="2012-01-01T00:00:00")
+
+
 def test_stations(tt, mode):
     """Stations are shared by their channels and filtered by code."""
     merged = MetadataCollection()
-    merged.extend(tt)
-    merged.extend(mode)
+    merged.append(tt)
+    merged.append(mode)
 
     assert [s.code for s in merged.stations()] == ["TT.T01", "IV.MODE"]
     assert [s.code for s in merged.stations("IV.*")] == ["IV.MODE"]
-    assert merged.stations(time="2000-01-01T00:00:00") == []
+    assert [s.code for s in merged.stations(["IV.*", "TT"])] == [
+        "TT.T01", "IV.MODE",
+    ]
+    assert merged.stations(None, "2000-01-01T00:00:00",
+                           "2000-01-01T00:00:00") == []
+    assert [s.code for s in merged.stations(
+        None, "2000-01-01T00:00:00", "2010-01-01T00:00:00")] == ["IV.MODE"]
+    with pytest.raises(TypeError, match="code must be"):
+        merged.stations(3)
 
     stations = {id(epoch.station) for epoch in merged.select("TT.*")}
     assert len(stations) == 1
@@ -388,8 +424,8 @@ def test_validate_sample_rate():
 def test_json_round_trip(tmp_path, tt, mode):
     """JSON keeps stations, epochs, metadata and responses."""
     collection = MetadataCollection()
-    collection.extend(tt)
-    collection.extend(mode)
+    collection.append(tt)
+    collection.append(mode)
     collection.get(SID, TIME).extra["quality"] = "D"
 
     path = tmp_path / "metadata.json"
@@ -523,3 +559,83 @@ def test_collection_membership(mode):
 
     with pytest.raises(TypeError, match="ChannelEpoch is expected"):
         3 in mode
+
+
+def test_write_target_and_owrite(tmp_path, mode):
+    """An existing file is replaced only with owrite; JSON only."""
+    path = tmp_path / "station.json"
+    mode.write(path)
+    with pytest.raises(FileExistsError,
+                       match=r"station.json exists \(use owrite=True\)"):
+        mode.write(str(path))
+    mode.write(target=path, owrite=True)
+    assert len(MetadataCollection(path)) == len(mode)
+
+    mode.write(tmp_path / "station.meta", format="json")
+    with pytest.raises(NotImplementedError, match="only as json"):
+        mode.write(tmp_path / "station.xml")
+    with pytest.raises(ValueError, match="set format"):
+        mode.write(tmp_path / "station")
+    with pytest.raises(TypeError):
+        mode.write(tmp_path / "other.json", "json", True)
+
+
+def test_collection_indexing(tt):
+    """Integers give stored epochs, slices new collections of copies."""
+    epochs = list(tt)
+
+    assert tt[0] is epochs[0]
+    assert tt[-1] is epochs[-1]
+    assert tt[np.int64(2)] is epochs[2]
+    assert tt["TT.T01.01.HHE"][0] is epochs[0]
+
+    part = tt[1:4]
+    assert isinstance(part, MetadataCollection)
+    assert len(part) == 3
+    assert list(part) == epochs[1:4]
+    assert part[0] is not epochs[1]
+    assert part[0].station is part.stations()[0]
+    assert len(tt[5:2]) == 0
+
+    for key in (1.0, None, True):
+        with pytest.raises(TypeError, match="identifiers, integers"):
+            tt[key]
+    with pytest.raises(KeyError):
+        tt["XX.NONE..HHZ"]
+
+
+def test_append_collections(tt, mode):
+    """append takes a collection; equal epochs are not added twice."""
+    collection = MetadataCollection()
+    collection.append(mode)
+    collection.append(mode)
+    assert len(collection) == len(mode) == 3
+    assert len(collection.stations()) == 1
+
+    with pytest.raises(TypeError, match="metadata collections"):
+        collection.append([mode.get(SID, TIME)])
+    assert not hasattr(collection, "extend")
+
+
+def test_collection_summary(tt, mode):
+    """A heading, then each station followed by its channel epochs."""
+    collection = MetadataCollection()
+    collection.append(mode)
+    collection.append(_epoch())
+    lines = collection.summary().splitlines()
+
+    assert lines[0] == (
+        "MetadataCollection: 1 station, 4 channels, 4 epochs"
+    )
+    assert lines[1].startswith("IV.MODE (Modena)  2007-10-18")
+    assert [line.split()[0] for line in lines[2:5]] == [
+        "IV.MODE..HNZ", "IV.MODE..HNN", "IV.MODE..HNE",
+    ]
+    assert lines[5] == "No station"
+    assert lines[6].startswith("  XX.TEST..HHZ  open -> open  100 Hz")
+    assert lines[6].endswith("orientation unknown  response")
+
+    lines = tt.summary().splitlines()
+    assert lines[0] == "MetadataCollection: 1 station, 12 channels, 30 epochs"
+    assert lines[1].startswith("TT.T01 (Test)")
+    assert all(line.startswith("  TT.T01.") for line in lines[2:])
