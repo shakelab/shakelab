@@ -43,6 +43,7 @@ from shakelab.signals.metadata import (
     select_sensitivity,
 )
 from shakelab.signals.response import (
+    Sensitivity,
     StageCoefficients,
     StageGain,
     StageSet,
@@ -185,8 +186,41 @@ def test_epoch_interval():
     assert _epoch().match("1900-01-01T00:00:00")
 
     later = _epoch(start="2021-01-01T00:00:00")
-    assert not epoch.overlaps(later)
-    assert later.overlaps(_epoch())
+    assert not epoch._shares_time(later)
+    assert later._shares_time(_epoch())
+
+
+def test_epoch_overlaps_window():
+    """overlaps takes a window, ends included (the rule of select)."""
+    epoch = _epoch(start="2020-01-01T00:00:00", end="2021-01-01T00:00:00")
+
+    assert epoch.overlaps()
+    assert epoch.overlaps("2020-06-01T00:00:00", "2020-06-02T00:00:00")
+    assert epoch.overlaps("2019-01-01T00:00:00", "2020-01-01T00:00:00")
+    assert not epoch.overlaps("2021-01-01T00:00:00", "2022-01-01T00:00:00")
+    assert epoch.overlaps("2019-12-31T23:59:00", duration=60)
+    assert not epoch.overlaps("2019-12-31T23:58:00", duration=60)
+    assert _epoch().overlaps("1900-01-01T00:00:00")
+
+    later = _epoch(start="2021-01-01T00:00:00")
+    assert later.overlaps(epoch.starttime, epoch.endtime)   # ends touch
+
+    with pytest.raises(TypeError, match="starttime must be a Date"):
+        epoch.overlaps(later)
+    with pytest.raises(ValueError, match="duration requires starttime"):
+        epoch.overlaps(duration=10)
+
+
+def test_response_without_stages_round_trip():
+    """A response with only a sensitivity is kept in the dictionary."""
+    stage_set = StageSet(sample_rate=100.0)
+    stage_set.sensitivity = Sensitivity(1000.0, 1.0, "m/s", "count")
+    epoch = ChannelEpoch("XX.TEST..HHZ", response=stage_set)
+
+    again = ChannelEpoch.from_dict(epoch.to_dict())
+    assert again.response is not None
+    assert again.response.sensitivity.value == 1000.0
+    assert len(again.response) == 0
 
 
 # ----------------------------------------------------------------------------

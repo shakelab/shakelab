@@ -607,14 +607,26 @@ channel.location_code, channel.channel      # '', 'HHZ'
 channel.orientation.vector          # [0, 0, 1]: positive upward
 str(channel.sensor)                 # 'ACME S-1'
 channel.match("2026-06-01")         # True: within the epoch
-channel.overlaps(second)            # whether two epochs share time
+channel.overlaps("2026-02-01", "2026-04-01")   # valid at some time of a window
+channel.overlaps(second.starttime, second.endtime)
 ChannelEpoch().empty                # True: the metadata of a bare record
 ```
 
+`overlaps(starttime, endtime, *, duration)` tells whether the epoch is
+valid at some time of a window, with the rule of `select` (§8.2): the
+ends of the window are included, the epoch ends just before its end
+time. Given the times of another epoch, two epochs that follow each
+other without a gap count as overlapping, because the window includes
+its end.
+
 `replace(**changes)` returns a copy with some attributes changed,
 validated as in the constructor; the response and the station are
-shared with the original (shallow copy), `extra` is copied. `copy()`
-returns a deep copy, station included. `conflicts(other)` lists the
+shared with the original (shallow copy, as `dataclasses.replace`), so
+that changing a field does not duplicate a large response, and `extra`
+is copied. `copy()` returns a deep copy, station included: use it for
+an epoch to modify independently. The sharing never reaches a
+collection or a record: `MetadataCollection.append` and `set_metadata`
+store copies. `conflicts(other)` lists the
 attributes defined in both epochs with different values, ignoring
 those missing in either (so that the coordinates read from a SAC file
 agree with a complete StationXML epoch) and comparing within
@@ -730,10 +742,24 @@ print(abs(seismometer.transfer_function([0.1, 1.0, 10.0])))
 ```
 
 Unknown parameter names raise a `KeyError`; values are converted to
-the declared types (poles and zeros to complex arrays). `to_dict()`
-returns the parameters; `to_json(file)` and `from_json(file)` write
-and read them (complex values as `{"real": ..., "imag": ...}`). The
-other stage types:
+the declared types (poles and zeros to complex arrays). `parameters()`
+returns them as a dictionary. `to_dict()` returns the stage as plain
+values, `{"stage_type", "stage_number", "data"}` (complex values as
+`{"real": ..., "imag": ...}`), the form of the stages in the JSON files
+of the metadata; the classmethods `from_dict` and `from_json` build a
+stage from it, of the class given by the stage type when called on
+`StageResponse`. `to_json(target, *, owrite=False)` writes the file:
+
+```python
+from shakelab.signals.response import StageResponse
+
+sensor.to_json("sensor.json")
+StageResponse.from_json("sensor.json")      # StagePoleZero(stage_number=1)
+sensor.to_json("sensor.json")               # FileExistsError: sensor.json exists (use owrite=True)
+StageGain.from_dict({"sensitivity": 100.0}) # parameters alone: on the class only
+```
+
+The other stage types:
 
 ```python
 from shakelab.signals.response import (
@@ -760,7 +786,10 @@ thermometer.evaluate([2.5, 3.0])    # [0.0, 10.0] degC from volts
 ```python
 from shakelab.signals.metadata import select_response, select_sensitivity
 from shakelab.signals.response import (
+    analog_transfer_function,
+    digital_transfer_function,
     expand_fir_symmetry,
+    paz_transfer_function,
     response_transfer,
     same_units,
 )
@@ -770,7 +799,18 @@ select_sensitivity(metadata, "IV.MODE..HNZ", "2012-05-20") # Sensitivity(...)
 response_transfer(response, [1.0])  # (transfer, 'm/s**2', 'count')
 same_units("COUNTS", "count")       # True: case and plural ignored
 expand_fir_symmetry([1.0, 2.0, 3.0], "ODD")      # [1, 2, 3, 2, 1]
+
+paz_transfer_function(1.0, [-1.0], [], [0.0])    # [1.+0.j]: a0 / (s - p)
+analog_transfer_function([0.0, 1.0], [1.0], [1.0])         # s at 1 Hz
+digital_transfer_function([0.5, 0.5], [1.0], [0.0, 50.0], 100.0)   # [1, 0]
 ```
+
+The three transfer functions are the primitives used by the stages,
+one for each family, with the same form (coefficients, then the
+frequencies in Hz): poles and zeros, rational functions of
+$`s = 2\pi i f`$ (analog coefficients) and of $`z^{-1}`$ (digital FIR
+and IIR filters, at a given sampling rate). The stages add their own
+normalization, gain and time correction.
 
 `select_response(resp, sid, time)` is what every correction method
 uses to find the response: a stage or a stage set is used as it is, a
@@ -803,10 +843,12 @@ z.location, z.orientation, z.response
 a `MetadataCollection` or a `ChannelEpoch`. It warns
 (`MetadataWarning`) when it replaces different metadata, when the
 declared sampling rate differs from that of the data, or when a record
-extends beyond the end of its epoch. On a record or a stream a channel
-or an epoch not found raises a `KeyError`; on a collection the
-channels without metadata are reported in one warning and left
-unchanged.
+extends beyond the end of its epoch. On a record, a channel or an
+epoch not found raises a `KeyError`: the record asked for it. On a
+stream or a collection the records without metadata are left unchanged
+and the channels concerned are reported in one `MetadataWarning`, as
+`reader` skips the files it cannot read in a folder but stops on a
+file named explicitly.
 
 ## 12. Correcting data
 
@@ -1048,8 +1090,8 @@ print(problems or "consistent")
 ## 16. Validation
 
 The response model and the readers are covered by the tests of
-`tests/signals/` (`test_instrument_response.py`, 46 tests;
-`test_metadata.py`, 33; `test_stationxml.py`, 16; `test_respfile.py`,
+`tests/signals/` (`test_instrument_response.py`, 50 tests;
+`test_metadata.py`, 35; `test_stationxml.py`, 16; `test_respfile.py`,
 33; `test_stationtext.py`, 7). The main checks:
 
 | Check | Result |

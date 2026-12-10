@@ -74,6 +74,7 @@ from numpy.polynomial import polynomial as _poly
 
 from shakelab.libutils.utils import (
     cast_value,
+    check_target,
     deserialize_complex,
     serialize_ndarray,
 )
@@ -94,8 +95,8 @@ __all__ = [
     "same_units",
     "expand_fir_symmetry",
     "paz_transfer_function",
-    "polynomial_transfer_function",
-    "fir_transfer_function",
+    "analog_transfer_function",
+    "digital_transfer_function",
 ]
 
 STAGE_TYPES = (
@@ -625,17 +626,9 @@ class StageSet:
                 self.sensitivity.to_dict() if self.sensitivity else None
             ),
             "instrument_polynomial": (
-                serialize_ndarray(polynomial.to_dict())
-                if polynomial else None
+                polynomial.to_dict() if polynomial is not None else None
             ),
-            "stages": [
-                {
-                    "stage_number": stage.stage_number,
-                    "stage_type": stage.stage_type,
-                    "data": serialize_ndarray(stage.to_dict()),
-                }
-                for stage in self.stage
-            ],
+            "stages": [stage.to_dict() for stage in self.stage],
         }
 
     @classmethod
@@ -645,14 +638,14 @@ class StageSet:
         if data.get("sensitivity"):
             stage_set.sensitivity = Sensitivity(**data["sensitivity"])
         if data.get("instrument_polynomial"):
-            stage_set.instrument_polynomial = _stage_from_type(
-                "polynomial",
-                deserialize_complex(data["instrument_polynomial"]),
+            stage_set.instrument_polynomial = StagePolynomial.from_dict(
+                _known_parameters(data["instrument_polynomial"],
+                                  StagePolynomial)
             )
         for item in data.get("stages", []):
-            values = deserialize_complex(item["data"])
-            values["stage_number"] = item["stage_number"]
-            stage_set.append(_stage_from_type(item["stage_type"], values))
+            stage_set.append(StageResponse.from_dict(
+                _known_parameters(item, None)
+            ))
         return stage_set
 
 
@@ -668,6 +661,12 @@ class StageResponse:
     Parameters are defined in ``_KEYMAP`` as
     ``{"name": (type, default)}`` and can be given as a dictionary, as
     keyword arguments, or read from a JSON file.
+
+    :meth:`to_dict` gives ``{"stage_type", "stage_number", "data"}``,
+    the form of the stages in the JSON files of :class:`StageSet`;
+    :meth:`from_dict` and :meth:`from_json` build a stage from it
+    (called on ``StageResponse``, the class is chosen by the stage
+    type).
     """
 
     _KEYMAP: dict = {}
@@ -678,7 +677,10 @@ class StageResponse:
             setattr(self, key, self._KEYMAP[key][1])
 
         if data is not None:
-            self.from_dict(data)
+            if not isinstance(data, dict):
+                raise ValueError("Input data must be a dictionary.")
+            for key, value in data.items():
+                self[key] = value
 
         for key in kwargs:
             self[key] = kwargs[key]
@@ -703,47 +705,128 @@ class StageResponse:
             f"{getattr(self, 'stage_number', None)!r})"
         )
 
-    def from_dict(self, data: dict) -> None:
-        """
-        Set several parameters from a dictionary.
-
-        Raises
-        ------
-        ValueError
-            If ``data`` is not a dictionary.
-        KeyError
-            If a key is not a parameter of the stage.
-        """
-        if isinstance(data, dict):
-            for key, value in data.items():
-                self[key] = value
-        else:
-            raise ValueError("Input data must be a dictionary.")
-
-    def to_dict(self) -> dict:
-        """Return the parameters as a dictionary."""
+    def parameters(self) -> dict:
+        """Return the parameters of the stage as a dictionary."""
         return {key: getattr(self, key) for key in self._KEYMAP}
 
-    def from_json(self, file_name: Any) -> None:
+    def to_dict(self) -> dict:
         """
-        Load parameters from a JSON file.
+        Return the stage as a dictionary of plain values.
+
+        Returns
+        -------
+        dict
+            ``{"stage_type": ..., "stage_number": ..., "data": ...}``,
+            ``data`` holding the parameters, with arrays and complex
+            numbers serialized for JSON (see
+            :func:`shakelab.libutils.utils.serialize_ndarray`); the
+            result is read back by :meth:`from_dict`.
+        """
+        return {
+            "stage_type": self.stage_type,
+            "stage_number": getattr(self, "stage_number", None),
+            "data": serialize_ndarray(self.parameters()),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> StageResponse:
+        """
+        Build a stage from :meth:`to_dict` output.
+
+        Parameters
+        ----------
+        data : dict
+            ``{"stage_type", "stage_number", "data"}``. Called on a
+            stage class, a dictionary of the parameters alone is also
+            accepted (the form written by earlier versions).
+
+        Returns
+        -------
+        StageResponse
+            A stage of the class given by ``stage_type`` (or of the
+            class the method is called on).
+
+        Raises
+        ------
+        TypeError
+            If ``data`` is not a dictionary.
+        ValueError
+            If the stage type is missing (on ``StageResponse``),
+            unknown, or not that of the class the method is called on.
+        KeyError
+            If a parameter is not a parameter of the stage.
+        """
+        if not isinstance(data, dict):
+            raise TypeError("data must be a dictionary")
+        data = deserialize_complex(data)
+        if "stage_type" not in data:
+            if cls is StageResponse:
+                raise ValueError(
+                    "the stage type is missing: call from_dict on the "
+                    "stage class, or give stage_type"
+                )
+            return cls(data)
+
+        stage_type = data["stage_type"]
+        if stage_type not in _STAGE_TYPES:
+            raise ValueError(f"Unsupported stage_type: {stage_type}")
+        target = _STAGE_TYPES[stage_type]
+        if cls is not StageResponse and target is not cls:
+            raise ValueError(
+                f"a {stage_type} stage cannot be read as {cls.__name__}"
+            )
+        values = dict(data.get("data") or {})
+        if data.get("stage_number") is not None:
+            values["stage_number"] = data["stage_number"]
+        return target(values)
+
+    @classmethod
+    def from_json(cls, source: Any) -> StageResponse:
+        """
+        Read a stage from a JSON file written by :meth:`to_json`.
+
+        Parameters
+        ----------
+        source : str or path-like
+            JSON file.
+
+        Returns
+        -------
+        StageResponse
+            The stage (see :meth:`from_dict`).
 
         Raises
         ------
         ValueError
-            If the file cannot be read or is not valid JSON.
+            If the file cannot be read, is not valid JSON or does not
+            describe a stage.
         """
         try:
-            with open(file_name, "r") as fobj:
+            with open(source, "r") as fobj:
                 data = _json.load(fobj)
-            self.from_dict(deserialize_complex(data))
-        except (IOError, _json.JSONDecodeError) as error:
-            raise ValueError(f"Failed to load JSON file: {error}")
+        except (OSError, _json.JSONDecodeError) as error:
+            raise ValueError(f"Failed to load JSON file: {error}") from None
+        return cls.from_dict(data)
 
-    def to_json(self, file_name: Any) -> None:
-        """Save the parameters to a JSON file."""
-        with open(file_name, "w") as fobj:
-            _json.dump(serialize_ndarray(self.to_dict()), fobj, indent=2)
+    def to_json(self, target: Any, *, owrite: bool = False) -> None:
+        """
+        Write the stage to a JSON file (see :meth:`to_dict`).
+
+        Parameters
+        ----------
+        target : str or path-like
+            File to write.
+        owrite : bool, optional
+            Replace an existing file (default False).
+
+        Raises
+        ------
+        FileExistsError
+            If ``target`` exists and ``owrite`` is False.
+        """
+        check_target(target, owrite)
+        with open(target, "w") as fobj:
+            _json.dump(self.to_dict(), fobj, indent=2)
 
     def transfer_function(
         self,
@@ -790,9 +873,9 @@ def _delta(sample_rate: Optional[float]) -> Optional[float]:
     return None if not sample_rate else 1.0 / sample_rate
 
 
-def _normalized_frequency(stage, frequency, delta) -> np.ndarray:
+def _sample_rate(stage, delta) -> float:
     """
-    Return ``f / fs`` for a digital stage.
+    Return the sampling rate of a digital stage: its own, or ``1/delta``.
 
     Raises
     ------
@@ -807,7 +890,12 @@ def _normalized_frequency(stage, frequency, delta) -> np.ndarray:
                 "digital stage is unknown (give delta)"
             )
         fs = 1.0 / delta
-    return np.asarray(frequency, dtype=float) / fs
+    return fs
+
+
+def _normalized_frequency(stage, frequency, delta) -> np.ndarray:
+    """Return ``f / fs`` for a digital stage (see :func:`_sample_rate`)."""
+    return np.asarray(frequency, dtype=float) / _sample_rate(stage, delta)
 
 
 def _time_correction(stage, frequency) -> Any:
@@ -1001,17 +1089,12 @@ class StageCoefficients(StageResponse):
                     f"stage {self.stage_number}: unknown coefficients "
                     f"type {self.cf_type!r}"
                 )
-            return polynomial_transfer_function(
-                numerator, denominator, frequency
-            )
+            return analog_transfer_function(numerator, denominator, frequency)
 
-        nu = _normalized_frequency(self, frequency, delta)
-        # Polynomials in w = z**-1, evaluated with Horner's scheme.
-        w = np.exp(-2j * np.pi * nu)
-        num = _poly.polyval(w, numerator)
-        den = _poly.polyval(w, denominator)
-        den = np.where(np.abs(den) < 1e-12, 1e-12, den)
-        return num / den * _time_correction(self, frequency)
+        transfer = digital_transfer_function(
+            numerator, denominator, frequency, _sample_rate(self, delta)
+        )
+        return transfer * _time_correction(self, frequency)
 
     def validate(self, rtol: float = 1e-3) -> list:
         """Check the symmetry of filters whose delay implies linear phase."""
@@ -1236,23 +1319,29 @@ _STAGE_TYPES = {
 }
 
 
-def _stage_from_type(stage_type: str, data: dict) -> StageResponse:
+def _known_parameters(data: dict, cls: Any) -> dict:
     """
-    Build a stage from its type name and parameters.
+    Drop the parameters a stage type does not define.
 
-    Parameters not defined for the stage type are ignored, so that
+    ``data`` is the output of :meth:`StageResponse.to_dict` (the class
+    given by its ``stage_type``) or, with ``cls``, the parameters of a
+    stage of that class alone (as written by earlier versions); the
+    parameters not defined for the stage type are left out, so that
     files written by earlier versions can be read.
-
-    Raises
-    ------
-    ValueError
-        If the stage type is unsupported.
     """
-    try:
-        cls = _STAGE_TYPES[stage_type]
-    except KeyError:
-        raise ValueError(f"Unsupported stage_type: {stage_type}") from None
-    return cls({k: v for k, v in data.items() if k in cls._KEYMAP})
+    if "stage_type" in data:
+        cls = _STAGE_TYPES.get(data["stage_type"])
+        if cls is None:
+            return data
+        result = dict(data)
+        result["data"] = {
+            k: v for k, v in (data.get("data") or {}).items()
+            if k in cls._KEYMAP
+        }
+        return result
+    if cls is None:
+        return data
+    return {k: v for k, v in data.items() if k in cls._KEYMAP}
 
 
 def _stage_amplitude(stage, frequency: float, delta) -> float:
@@ -1413,21 +1502,21 @@ def expand_fir_symmetry(coefficients: Any, symmetry: str = "NONE") -> list:
 
 
 def paz_transfer_function(
-    a0: float,
+    normalization_factor: float,
     poles: Any,
     zeros: Any,
-    freq: Any,
+    frequency: Any,
 ) -> np.ndarray:
     """
     Return the transfer function of a poles-and-zeros system.
 
     Parameters
     ----------
-    a0 : float
-        Normalization factor.
+    normalization_factor : float
+        Normalization factor ``a0``.
     poles, zeros : array-like of complex
         Poles and zeros in rad/s.
-    freq : array-like
+    frequency : float or array-like
         Frequencies in Hz.
 
     Returns
@@ -1435,87 +1524,81 @@ def paz_transfer_function(
     numpy.ndarray
         ``a0 * prod(s - z) / prod(s - p)`` at ``s = 2j*pi*f``.
     """
-    s = 2j * np.pi * np.asarray(freq, dtype=float)
-
+    s = 2j * np.pi * np.asarray(frequency, dtype=float)
     numerator = np.ones_like(s, dtype=np.complex128)
     denominator = np.ones_like(s, dtype=np.complex128)
-
     for zero in (zeros if zeros is not None else []):
         numerator *= s - zero
-
     for pole in (poles if poles is not None else []):
         denominator *= s - pole
-
     denominator = np.where(np.abs(denominator) < 1e-12, 1e-12, denominator)
+    return normalization_factor * numerator / denominator
 
-    return a0 * numerator / denominator
 
-
-def polynomial_transfer_function(
-    ncoeff: Any,
-    dcoeff: Any,
-    freq: Any,
+def analog_transfer_function(
+    numerator: Any,
+    denominator: Any,
+    frequency: Any,
 ) -> np.ndarray:
     """
-    Return a rational function of ``s = 2j*pi*f``.
+    Return a rational function of ``s = 2j*pi*f`` (analog filter).
 
     Parameters
     ----------
-    ncoeff, dcoeff : array-like
-        Numerator and denominator coefficients, ascending order.
-    freq : array-like
-        Frequencies in Hz.
+    numerator, denominator : array-like
+        Coefficients of the polynomials in ``s``, ascending order.
+    frequency : float or array-like
+        Frequencies in Hz (``s`` in rad/s).
 
     Returns
     -------
     numpy.ndarray
         ``sum(n_k s**k) / sum(d_k s**k)``.
     """
-    s = 2j * np.pi * np.asarray(freq, dtype=float)
-    ncoeff = np.atleast_1d(ncoeff)
-    dcoeff = np.atleast_1d(dcoeff)
-
-    num = sum(c * s ** k for k, c in enumerate(ncoeff))
-    den = sum(c * s ** k for k, c in enumerate(dcoeff))
+    s = 2j * np.pi * np.asarray(frequency, dtype=float)
+    num = _poly.polyval(s, np.atleast_1d(numerator))
+    den = _poly.polyval(s, np.atleast_1d(denominator))
     den = np.where(np.abs(den) < 1e-12, 1e-12, den)
-
     return num / den
 
 
-def fir_transfer_function(
-    ncoeff: Any,
-    dcoeff: Any,
-    nsamp: int,
-    delta: float = 1.0,
+def digital_transfer_function(
+    numerator: Any,
+    denominator: Any,
+    frequency: Any,
+    sample_rate: float,
 ) -> np.ndarray:
     """
-    Return the response of a digital filter on ``nsamp`` frequencies.
+    Return the response of a digital filter (FIR or IIR).
 
     Parameters
     ----------
-    ncoeff, dcoeff : array-like
-        Numerator (impulse response) and denominator coefficients.
-    nsamp : int
-        Number of frequencies, from 0 to the Nyquist frequency.
-    delta : float, optional
-        Sampling interval in seconds.
+    numerator, denominator : array-like
+        Coefficients of the polynomials in ``z**-1``, ascending order
+        (the numerator of a FIR filter is its impulse response; its
+        denominator is ``[1]``).
+    frequency : float or array-like
+        Frequencies in Hz.
+    sample_rate : float
+        Sampling rate of the filter in Hz.
 
     Returns
     -------
-    tuple of numpy.ndarray
-        Complex response and frequencies in Hz.
+    numpy.ndarray
+        ``sum(n_k z**-k) / sum(d_k z**-k)`` at
+        ``z = exp(2j*pi*f/sample_rate)``.
+
+    Raises
+    ------
+    ValueError
+        If ``sample_rate`` is not positive.
     """
-    if ncoeff is None or np.isscalar(ncoeff):
-        ncoeff = [ncoeff or 1.0]
-    if dcoeff is None or np.isscalar(dcoeff):
-        dcoeff = [dcoeff or 1.0]
-
-    omega = np.linspace(0, np.pi, nsamp)
-    jn = np.arange(len(ncoeff)).reshape(-1, 1)
-    jd = np.arange(len(dcoeff)).reshape(-1, 1)
-
-    num = np.sum(np.array(ncoeff)[:, None] * np.exp(-1j * omega * jn), axis=0)
-    den = np.sum(np.array(dcoeff)[:, None] * np.exp(-1j * omega * jd), axis=0)
+    if not sample_rate or sample_rate <= 0:
+        raise ValueError("sample_rate must be positive")
+    nu = np.asarray(frequency, dtype=float) / float(sample_rate)
+    # Polynomials in w = z**-1, evaluated with Horner's scheme.
+    w = np.exp(-2j * np.pi * nu)
+    num = _poly.polyval(w, np.atleast_1d(numerator))
+    den = _poly.polyval(w, np.atleast_1d(denominator))
     den = np.where(np.abs(den) < 1e-12, 1e-12, den)
-
-    return num / den, omega / (2 * np.pi * delta)
+    return num / den

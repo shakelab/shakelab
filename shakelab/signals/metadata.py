@@ -248,7 +248,53 @@ class _Epoch:
             and (self._endtime is None or time < self._endtime)
         )
 
-    def overlaps(self, other: _Epoch) -> bool:
+    def overlaps(
+        self,
+        starttime: Any = None,
+        endtime: Any = None,
+        *,
+        duration: Optional[Real] = None,
+    ) -> bool:
+        """
+        Return whether the epoch is valid at some time of a window.
+
+        The rule of :meth:`MetadataCollection.select`: the ends of the
+        window are included, the epoch ends just before its end time;
+        an omitted end of the window is open.
+
+        Parameters
+        ----------
+        starttime, endtime : Date or str, optional
+            Time window.
+        duration : float, optional
+            Seconds after ``starttime``, in place of ``endtime``.
+
+        Returns
+        -------
+        bool
+            True if the epoch is valid at some time of the window.
+
+        Raises
+        ------
+        TypeError
+            If a time is not a Date or a string.
+        ValueError
+            If ``duration`` has no ``starttime``, or the window ends
+            before it starts.
+
+        Examples
+        --------
+        >>> epoch.overlaps("2012-05-20", "2012-05-21")
+        >>> epoch.overlaps(other.starttime, other.endtime)
+        """
+        # Local import: base sits above this module and holds the rules
+        # of the time windows.
+        from shakelab.signals.base import _time_bounds
+
+        start, end = _time_bounds(starttime, endtime, duration)
+        return _in_window(self, start, end)
+
+    def _shares_time(self, other: _Epoch) -> bool:
         """Return whether two epochs share an interval of time."""
         starts_before_end = (
             self._starttime is None or other._endtime is None
@@ -721,7 +767,8 @@ class ChannelEpoch(_Epoch):
                 self.datalogger.to_dict() if self.datalogger else None
             ),
             "response": (
-                self.response.to_dict() if self.response else None
+                self.response.to_dict() if self.response is not None
+                else None
             ),
             "extra": deepcopy(self.extra),
         }
@@ -744,7 +791,9 @@ class ChannelEpoch(_Epoch):
             ),
             sensor=Equipment(**sensor) if sensor else None,
             datalogger=Equipment(**datalogger) if datalogger else None,
-            response=rspm.StageSet.from_dict(resp) if resp else None,
+            response=(
+                rspm.StageSet.from_dict(resp) if resp is not None else None
+            ),
             station=station,
         )
         epoch.extra = extra
@@ -923,7 +972,7 @@ class MetadataCollection:
         for epoch in epochs:
             if epoch == item:
                 return
-            if epoch.overlaps(item):
+            if epoch._shares_time(item):
                 warn_external(
                     f"{item.sid}: epoch {item._interval()} overlaps "
                     f"{epoch._interval()}",
@@ -1134,7 +1183,7 @@ class MetadataCollection:
         issues = []
         for sid, epochs in self._channels.items():
             for first, second in zip(epochs, epochs[1:]):
-                if first.overlaps(second):
+                if first._shares_time(second):
                     issues.append(
                         f"{sid}: epochs {first._interval()} and "
                         f"{second._interval()} overlap"

@@ -14,8 +14,8 @@ before the code changes.
 | Item | Value |
 | --- | --- |
 | Branch | `feature/signals-review`, from develop; used by the maintainer with Claude only, integrated into develop and master after review |
-| Last code revision | the commit that records this checkpoint (group 3a, `MetadataCollection`) |
-| Previous code revisions | [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
+| Last code revision | the commit that records this checkpoint (group 3b, responses and epochs) |
+| Previous code revisions | [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
 
 ## Implemented
 
@@ -47,7 +47,18 @@ before the code changes.
 - Group 3a, `MetadataCollection` as the other collections: `write`
   with `target` and `owrite`, `select` and `stations` with a time
   window and lists of patterns, slices as collections, `append` of
-  collections (`extend` removed), `summary()` grouped by station.
+  collections (`extend` removed), `summary()` grouped by station
+  ([94c151c](https://github.com/shakelab/shakelab/commit/94c151c)).
+- Group 3b, responses and epochs: stages to and from JSON as the other
+  objects (`to_dict` with the stage type, classmethods `from_dict` and
+  `from_json`, `to_json` with `owrite`); one primitive per family of
+  transfer functions (`paz_`, `analog_`, `digital_transfer_function`,
+  the last used by `StageCoefficients`; `fir_transfer_function`
+  removed); `overlaps` of epochs with a time window; a response
+  without stages kept by `ChannelEpoch.to_dict` (lost since 3·0). Kept
+  by decision: `ChannelEpoch.replace` shares the response and the
+  station, `set_metadata` raises on a record and warns on streams and
+  collections (both documented).
 
 User-visible changes and migration guidance are in the
 [changelog](../../CHANGELOG.md) (Unreleased). The guides of
@@ -61,11 +72,14 @@ and `spectrogram` exist only on records; `circular` is experimental.
 
 ## Verification
 
-- Group 3a, before the commit: full `tests/` in a Linux container
+- Group 3b, before the commit: full `tests/` in a Linux container
   (Python 3.13, NumPy 2.5, SciPy 1.18; pure-Python MiniSEED backend,
-  without cymseed3), 3067 passed and 35 skipped; the 8 new or changed
-  tests of `test_metadata.py` fail on e7dc3963. Maintainer local suite
-  (macOS, Python 3.14): 3170 passed (with cymseed3), 5 subtests passed.
+  without cymseed3), 3073 passed and 35 skipped; the 13 new or changed
+  tests fail on 94c151c3. Maintainer local suite (macOS, Python 3.14):
+  3176 passed (with cymseed3), 5 subtests passed.
+- 94c151c3 (group 3a): container 3067 passed and 35 skipped, the 8 new
+  or changed tests fail on e7dc3963; maintainer local suite 3170
+  passed (with cymseed3).
 - e7dc3963 (block 3·0): container 3062 passed and 35 skipped, the 6
   new regression tests fail on bde17b3b; maintainer local suite 3165
   passed (with cymseed3); GitHub Actions run
@@ -95,27 +109,20 @@ and `spectrogram` exist only on records; `circular` is experimental.
 
 ## Pending and next action
 
-1. Group 3b, responses and epochs: `StageResponse.from_dict`/
-   `from_json` and the JSON format of response stages, one canonical
-   implementation of the transfer function of digital stages
-   (`fir_transfer_function` is unused, untested and returns a tuple
-   while annotated as an array) and uniform primitive signatures,
-   copies of `ChannelEpoch`, errors of `set_metadata`,
-   `overlaps` of epochs (an epoch) against `Record.overlaps` (a
-   window). **Next bounded action**: present the current behavior and
-   the alternatives to the maintainer.
-2. Group 4, spectra and time-frequency (filters, spectral
+1. Group 4, spectra and time-frequency (filters, spectral
    deconvolution between signals, collections of spectra).
-3. Group 5, power spectral density with an object interface.
-4. Group 6, input and output (`libio`, `io`), including the findings
+   **Next bounded action**: present the current behavior and the
+   alternatives to the maintainer.
+2. Group 5, power spectral density with an object interface.
+3. Group 6, input and output (`libio`, `io`), including the findings
    of the [architecture audit](../ARCHITECTURE_AUDIT.md): the two
    dynamic imports of format modules. The pickle format is planned to
    be removed.
-5. Group 7, FDSN and SeedLink, including the event methods of
+4. Group 7, FDSN and SeedLink, including the event methods of
    `fdsnws` that import `seismicity`.
-6. Cross-domain: YARRAY and the SeedLink client use the private
+5. Cross-domain: YARRAY and the SeedLink client use the private
    helper `_compatible_meta` of `base`; define a public contract.
-7. Closing: `wavenumber.py` (no `__all__`, no tests), the two `Added`
+6. Closing: `wavenumber.py` (no `__all__`, no tests), the two `Added`
    headings of the changelog, tests of the container methods not yet
    covered (`convolve_response`, `remove_sensitivity`, reflected
    operators, `StreamCollection.write`).

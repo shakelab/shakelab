@@ -50,8 +50,12 @@ from shakelab.signals.response import (
     StagePolynomial,
     StageResponseList,
     StageSet,
+    StageResponse,
     StageUnsupported,
+    analog_transfer_function,
+    digital_transfer_function,
     expand_fir_symmetry,
+    paz_transfer_function,
     same_units,
 )
 from shakelab.signals.spectrum import Spectrum
@@ -206,7 +210,7 @@ def test_digital_paz_matches_fir():
         paz.transfer_function(freq)
 
 
-def test_fir_transfer_function():
+def test_coefficients_transfer_function():
     """A two-point average passes zero frequency and stops Nyquist."""
     stage = StageCoefficients(numerator=[0.5, 0.5])
 
@@ -320,14 +324,91 @@ def test_stage_json_round_trip(stage, tmp_path):
     path = tmp_path / "stage.json"
     stage.to_json(path)
 
-    restored = type(stage)()
-    restored.from_json(path)
+    for restored in (StageResponse.from_json(path),
+                     type(stage).from_json(path)):
+        assert type(restored) is type(stage)
+        for key, value in stage.parameters().items():
+            if isinstance(value, np.ndarray):
+                np.testing.assert_array_equal(restored[key], value)
+            else:
+                assert restored[key] == value
 
-    for key, value in stage.to_dict().items():
-        if isinstance(value, np.ndarray):
-            np.testing.assert_array_equal(restored[key], value)
-        else:
-            assert restored[key] == value
+    with pytest.raises(FileExistsError, match=r"use owrite=True"):
+        stage.to_json(path)
+    stage.to_json(path, owrite=True)
+
+
+def test_stage_dictionary_form():
+    """to_dict gives the stage type, number and parameters."""
+    gain = StageGain(sensitivity=1000.0, frequency=1.0, stage_number=2)
+    data = gain.to_dict()
+
+    assert data["stage_type"] == "gain"
+    assert data["stage_number"] == 2
+    assert data["data"]["sensitivity"] == 1000.0
+    assert isinstance(StageResponse.from_dict(data), StageGain)
+    assert StageResponse.from_dict(data).stage_number == 2
+
+    # The parameters alone (earlier versions) are read on the class.
+    old = gain.parameters()
+    assert StageGain.from_dict(old).sensitivity == 1000.0
+    with pytest.raises(ValueError, match="stage type is missing"):
+        StageResponse.from_dict(old)
+    with pytest.raises(ValueError, match="cannot be read as StagePoleZero"):
+        StagePoleZero.from_dict(data)
+    with pytest.raises(ValueError, match="Unsupported stage_type"):
+        StageResponse.from_dict({"stage_type": "other", "data": {}})
+    with pytest.raises(TypeError):
+        StageResponse.from_dict([1.0])
+    with pytest.raises(KeyError):
+        StageGain.from_dict({"gain": 2.0})
+
+
+def test_stage_set_reads_earlier_files():
+    """Stage sets written before keep their form and are read back."""
+    stage_set = _velocimeter().response
+    data = stage_set.to_dict()
+    assert data["stages"][0] == stage_set[0].to_dict()
+
+    data["stages"][0]["data"]["obsolete"] = 1.0
+    data["instrument_polynomial"] = {"coefficients": [600.0, 100.0],
+                                     "stage_number": 1}
+    again = StageSet.from_dict(data)
+    np.testing.assert_allclose(again.instrument_polynomial.coefficients,
+                               [600.0, 100.0])
+    freq = np.array([0.5, 1.0, 10.0])
+    np.testing.assert_allclose(again.transfer_function(freq),
+                               stage_set.transfer_function(freq))
+
+
+def test_transfer_function_primitives():
+    """The primitives take coefficients, then frequencies in Hz."""
+    np.testing.assert_allclose(
+        paz_transfer_function(2.0, [-1.0], [], [0.0]), [2.0]
+    )
+    np.testing.assert_allclose(
+        analog_transfer_function([0.0, 1.0], [1.0], [1.0]), [2j * np.pi]
+    )
+    values = digital_transfer_function([0.5, 0.5], [1.0], [0.0, 50.0], 100.0)
+    np.testing.assert_allclose(np.abs(values), [1.0, 0.0], atol=1e-12)
+
+    # One-pole IIR: y[n] = x[n] + 0.5 y[n-1], gain 2 at zero frequency.
+    values = digital_transfer_function([1.0], [1.0, -0.5], [0.0, 50.0], 100.0)
+    np.testing.assert_allclose(values, [2.0, 2.0 / 3.0])
+
+    with pytest.raises(ValueError, match="sample_rate must be positive"):
+        digital_transfer_function([1.0], [1.0], [1.0], 0.0)
+
+
+def test_coefficients_use_the_digital_primitive():
+    """A FIR stage is the primitive at its rate, times its correction."""
+    stage = StageCoefficients(numerator=[0.25, 0.5, 0.25],
+                              input_sample_rate=200.0, correction=0.005)
+    freq = np.array([1.0, 20.0, 80.0])
+    expected = digital_transfer_function(
+        [0.25, 0.5, 0.25], [1.0], freq, 200.0
+    ) * np.exp(2j * np.pi * freq * 0.005)
+    np.testing.assert_allclose(stage.transfer_function(freq), expected)
 
 
 def test_stage_selection():

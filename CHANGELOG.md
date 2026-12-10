@@ -67,6 +67,31 @@ corrections. The format follows
 
 ### Changed
 
+- `signals.response` stages read and write JSON as the other objects:
+  `StageResponse.to_dict()` gives `{"stage_type", "stage_number",
+  "data"}` (the form of the stages in the JSON files of the metadata,
+  which are unchanged; the parameters alone are given by the new
+  `parameters()`); `from_dict` and `from_json` are classmethods that
+  build the stage (they modified an existing stage and returned None),
+  choosing the class from the stage type when called on
+  `StageResponse`, and accepting the parameters alone when called on
+  a stage class (files written before); `to_json(target, *,
+  owrite=False)` no longer overwrites a file silently. To set several
+  parameters, pass them to the constructor.
+- `signals.response` transfer functions: one primitive per family,
+  with the same form: `paz_transfer_function(normalization_factor,
+  poles, zeros, frequency)` (`freq` renamed),
+  `analog_transfer_function(numerator, denominator, frequency)`
+  (formerly `polynomial_transfer_function`) and
+  `digital_transfer_function(numerator, denominator, frequency,
+  sample_rate)`, used by `StageCoefficients`. `fir_transfer_function`
+  is removed: it was not used, computed on a grid of its own instead
+  of the frequencies given, and returned a tuple.
+- `ChannelEpoch.overlaps` and `StationEpoch.overlaps` take a time
+  window, `(starttime=None, endtime=None, *, duration=None)`, as the
+  waveform objects (ends of the window included, the epoch ends just
+  before its end time); they took another epoch: use
+  `epoch.overlaps(other.starttime, other.endtime)`.
 - `signals.metadata.MetadataCollection` follows the other
   collections:
   - `write(target, format=None, *, owrite=False)`: the format is
@@ -1240,6 +1265,9 @@ corrections. The format follows
 
 ### Fixed
 
+- `ChannelEpoch.to_dict` (and the JSON files of metadata) dropped a
+  response without stages, e.g. with a sensitivity only, since a
+  `StageSet` became a sequence.
 - `signals.response.StageSet`: iterating over a response
   (`for stage in response`, `list(response)`) gave nothing, silently.
 - `epoch in metadata` with a `MetadataCollection` raised
