@@ -380,6 +380,7 @@ class Spectrum:
 
     def filter(
         self,
+        *,
         highpass: Optional[float] = None,
         lowpass: Optional[float] = None,
         order: int = 4,
@@ -392,46 +393,75 @@ class Spectrum:
         Parameters
         ----------
         highpass, lowpass : float, optional
-            Corner frequencies in Hz; at least one is required.
+            Corner frequencies in Hz; at least one is required, below
+            the Nyquist frequency, with ``highpass < lowpass``.
         order : int, optional
-            Butterworth order.
+            Butterworth order. Default is 4. Not used by ``"sharp"``.
         causal : bool, optional
-            Use the causal Butterworth response (minimum phase) instead
-            of the zero-phase one (see
-            :func:`shakelab.signals.fourier.butterworth`).
+            If ``False`` (default), multiply by ``|H| ** 2``, the
+            zero-phase filter of ``Record.filter`` (-6 dB at the
+            corners). If ``True``, multiply by ``H``, the causal filter
+            (-3 dB at the corners, minimum phase).
         method : str, optional
-            ``"butterworth"`` (default) or ``"sharp"``, which sets to
-            zero the values outside the pass band.
+            ``"butterworth"`` (default), the digital Butterworth filter
+            of ``Record.filter`` at the sampling rate of the spectrum,
+            or ``"sharp"``, which sets to zero the values outside the
+            pass band (an ideal filter: zero phase only).
 
         Raises
         ------
+        TypeError
+            If a parameter has the wrong type.
         ValueError
-            If no corner is given or the method is unknown.
+            If the sampling interval is not defined, if the filter
+            parameters are invalid, if the method is unknown, or if
+            ``causal`` is True with ``"sharp"``.
+
+        Notes
+        -----
+        All parameters are passed by name. With ``"butterworth"``,
+        ``spectrum.filter(...)`` followed by ``to_record()`` gives the
+        samples of ``Record.filter(...)`` with the same arguments, apart
+        from the edge effects (the spectrum filters the record as a
+        periodic signal). See
+        :func:`shakelab.signals.fourier.butterworth_response`.
         """
-        if highpass is None and lowpass is None:
-            raise ValueError("at least one corner frequency is required")
-
-        freq = self.frequency
-
-        if method == "sharp":
-            if highpass is not None:
-                self.data[freq < highpass] = 0.0
-            if lowpass is not None:
-                self.data[freq > lowpass] = 0.0
-            return
-
-        if method != "butterworth":
+        if method not in ("butterworth", "sharp"):
             raise ValueError("method must be 'butterworth' or 'sharp'")
 
-        if highpass is not None:
-            self.data = self.data * fourier.butterworth(
-                freq, highpass, order, "highpass", causal
+        self._require_delta()
+        sample_rate = 1.0 / self.delta
+
+        if method == "butterworth":
+            self.data = self.data * fourier.butterworth_response(
+                self.frequency,
+                sample_rate,
+                highpass=highpass,
+                lowpass=lowpass,
+                order=order,
+                causal=causal,
+            )
+            return
+
+        if not isinstance(causal, bool):
+            raise TypeError("causal must be a boolean")
+
+        if causal:
+            raise ValueError(
+                "the sharp filter has zero phase: causal=True is not "
+                "supported"
             )
 
+        # Validate the corners as for the Butterworth filter.
+        fourier.butterworth_sos(
+            sample_rate, highpass=highpass, lowpass=lowpass, order=order
+        )
+        freq = self.frequency
+
+        if highpass is not None:
+            self.data[freq < highpass] = 0.0
         if lowpass is not None:
-            self.data = self.data * fourier.butterworth(
-                freq, lowpass, order, "lowpass", causal
-            )
+            self.data[freq > lowpass] = 0.0
 
     def interpolate(self, frequency: Any) -> np.ndarray:
         """

@@ -2,7 +2,7 @@
 
 [ShakeLab documentation](../README.md) › [Status](../STATUS.md) › Signals
 
-Updated: 2026-12-10.
+Updated: 2026-12-11.
 
 ## Scope and baseline
 
@@ -14,8 +14,8 @@ before the code changes.
 | Item | Value |
 | --- | --- |
 | Branch | `feature/signals-review`, from develop; used by the maintainer with Claude only, integrated into develop and master after review |
-| Last code revision | the commit that records this checkpoint (group 3b, responses and epochs) |
-| Previous code revisions | [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
+| Last code revision | the commit that records this checkpoint (group 4a, filters and deconvolution) |
+| Previous code revisions | [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
 
 ## Implemented
 
@@ -59,19 +59,39 @@ before the code changes.
   by decision: `ChannelEpoch.replace` shares the response and the
   station, `set_metadata` raises on a record and warns on streams and
   collections (both documented).
+- Group 4a, filters and deconvolution: `Spectrum.filter` applies the
+  digital filter of `Record.filter` (`|H|^2` with zero phase, `H`
+  causal; it applied the analog `|H|`, -3 dB instead of -6 dB, and a
+  different band-pass), designed once in
+  `fourier.butterworth_sos`/`butterworth_response`, with the same
+  validation of the corners; `method="sharp"` refuses `causal=True`;
+  the options of `filter` are passed by name at every level;
+  `deconvolve` is a regularized spectral deconvolution
+  (`inverse_spectrum`, `waterlevel` and `method` by name) returning
+  None, and `/` with a record or a sequence deconvolves (the exact
+  polynomial division diverged with noise).
 
 User-visible changes and migration guidance are in the
 [changelog](../../CHANGELOG.md) (Unreleased). The guides of
 [`docs/signals/`](signals.md) describe the current behavior.
 
-Known limitations carried to later groups: the zero-phase
-`Record.filter` has amplitude |H|² while `Spectrum.filter` with the
-same arguments has |H|; `Record.deconvolve` is the exact polynomial
-division (unstable), so `/` with a signal is refused; `to_spectrum`
-and `spectrogram` exist only on records; `circular` is experimental.
+Known limitations carried to later groups: `to_spectrum` and
+`spectrogram` exist only on records; `circular` is experimental.
 
 ## Verification
 
+- Group 4a, before the commit: full `tests/` in a Linux container
+  (Python 3.13, NumPy 2.5, SciPy 1.18; pure-Python MiniSEED backend,
+  without cymseed3), 3088 passed and 35 skipped; the 17 new or changed
+  tests that check the changes fail on 4835b2db. Scientific checks:
+  `Spectrum.filter` against `Record.filter` on white noise (equal
+  within 1e-13 away from the edges); deconvolution of noisy full
+  convolutions against the known input (rms error of the order of the
+  noise, where the exact division reached 1e72). Maintainer local
+  suite: pending.
+- 4835b2db (group 3b): GitHub Actions run
+  [48664168932](https://github.com/shakelab/shakelab/actions/runs/48664168932),
+  11/11 jobs passed.
 - Group 3b, before the commit: full `tests/` in a Linux container
   (Python 3.13, NumPy 2.5, SciPy 1.18; pure-Python MiniSEED backend,
   without cymseed3), 3073 passed and 35 skipped; the 13 new or changed
@@ -104,15 +124,17 @@ and `spectrogram` exist only on records; `circular` is experimental.
   f09a1bfb (see [STATUS.md](../STATUS.md)).
 - Guide examples were run with checking scripts kept outside the
   repository.
-- These blocks change interfaces, not scientific algorithms; the
-  scientific tests keep their cited references.
+- The blocks up to 3b change interfaces, not scientific algorithms;
+  the scientific tests keep their cited references. Block 4a changes
+  the filter of spectra and the deconvolution between signals,
+  checked as above against the record filter and synthetic data.
 
 ## Pending and next action
 
-1. Group 4, spectra and time-frequency (filters, spectral
-   deconvolution between signals, collections of spectra).
-   **Next bounded action**: present the current behavior and the
-   alternatives to the maintainer.
+1. Group 4, spectra and time-frequency: 4b, collections of spectra and
+   conversions between records and spectra; 4c, time-frequency
+   transforms and cross-spectra. **Next bounded action**: present the
+   current behavior of 4b and the alternatives to the maintainer.
 2. Group 5, power spectral density with an object interface.
 3. Group 6, input and output (`libio`, `io`), including the findings
    of the [architecture audit](../ARCHITECTURE_AUDIT.md): the two

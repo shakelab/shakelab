@@ -282,10 +282,14 @@ least-squares straight line, removing the offset and the drift of a
 tilted or drifting sensor. Both come before tapering and response
 correction.
 
-**Butterworth filters.** `filter(highpass, lowpass, order)` designs a
-digital Butterworth filter of order $`N`$ (`order`, default 4), as
-second-order sections: low-pass with `lowpass` only, high-pass with
-`highpass` only, band-pass with both (the band-pass has order $`2N`$).
+**Butterworth filters.** `filter(highpass=..., lowpass=...,
+order=...)` designs a digital Butterworth filter of order $`N`$
+(`order`, default 4), as second-order sections
+(`fourier.butterworth_sos`): low-pass with `lowpass` only, high-pass
+with `highpass` only, band-pass with both (the band-pass
+transformation of the low-pass prototype, of order $`2N`$, not the
+product of a high-pass and a low-pass filter). All the options are
+passed by name.
 The amplitude of the analog prototype is
 
 ```math
@@ -302,9 +306,9 @@ once (`scipy.signal.sosfilt`): causal, with the amplitude $`|H(f)|`$
 as needed to keep onsets free of precursors. (A causal Butterworth
 filter is also minimum phase: its poles are inside the unit circle and
 its zeros on it.) The corners must be
-below the Nyquist frequency. (The filter of `Spectrum.filter` is the
-analog amplitude $`|H(f)|`$ in both cases; see
-[`spectral.md`](spectral.md).)
+below the Nyquist frequency. `Spectrum.filter` applies the same
+filter to a spectrum, $`|H(f)|^2`$ or $`H(f)`$ (see
+[`spectral.md`](spectral.md) §6.3).
 
 ![Zero-phase and causal low-pass filters](../figures/signals/waveforms_filters.png)
 
@@ -385,10 +389,28 @@ computes the discrete convolution $`y_k = \sum_j x_j h_{k-j}`$
 at zero lag; `mode="full"` (default) gives $`n + m - 1`$ samples,
 `"same"` $`n`$, `"valid"` $`n - m + 1`$. The sum has no factor
 $`\Delta`$: to approximate a continuous convolution, multiply the
-result by `delta`. `deconvolve(divisor)` is the exact polynomial
-division of `scipy.signal.deconvolve` (the inverse of a full
-convolution, not a regularized spectral inverse): the quotient
-replaces the samples and the remainder is returned.
+result by `delta`. `deconvolve(kernel)` is the inverse of a full
+convolution: the record is taken as $`y = x * h`$ and replaced by an
+estimate of $`x`$, of $`n - m + 1`$ samples, computed in the
+frequency domain,
+
+```math
+X(f) = Y(f)\,H^{-1}_\epsilon(f),
+```
+
+on an efficient length of at least $`n`$ samples (on which the full
+convolution does not wrap around), with the regularized inverse
+$`H^{-1}_\epsilon`$ of the kernel spectrum used for the instrument
+response (`waterlevel`, default 60 dB below the maximum of
+$`|H|`$, and `method`, default `"water"`; see
+[`response.md`](response.md) §5). Where $`|H|`$ is above the water
+level the inverse is exact; below it the amplification is limited, so
+noise does not make the result diverge, as it does with the exact
+polynomial division (with the kernel `[1, 1.1]`, whose zero lies
+outside the unit circle, a noise of $`10^{-9}`$ grows to $`10^{72}`$
+with the exact division and stays at $`2 \cdot 10^{-9}`$ here). The
+components that the kernel removes, such as those at the zeros of a
+moving average, are not recovered.
 
 `correlate(other)` computes the discrete cross-correlation
 (`scipy.signal.correlate`) and, unlike the methods above, does not
@@ -714,6 +736,7 @@ the left (the channel metadata stays shared, §9).
 | `record / 9.81` | every sample divided by 9.81 (`ZeroDivisionError` for 0) |
 | `record_a + record_b`, `record_a - record_b` | sum or difference sample by sample (a stack), of aligned records |
 | `record * kernel`, `kernel * record` | convolution (`convolve` with its defaults); `kernel` a record or a sequence of samples |
+| `record / kernel` | deconvolution (`deconvolve` with its defaults), the inverse of `record * kernel` |
 | `record * response` | response applied (`convolve_response`) |
 | `record / response` | response removed (`deconvolve_response`, default options) |
 
@@ -724,9 +747,8 @@ the same start time (within the snap tolerance, or both without a
 time); otherwise a `ValueError` asks to extract a common window first.
 Records of different times, such as windows of several events aligned
 on their arrivals, are aligned explicitly by setting the time of one
-of them. A record is not divided by another record or by a sequence:
-the exact division of `deconvolve` is unstable on recorded signals (a
-`TypeError` says so). Other operands raise a `TypeError`.
+of them. Dividing by a record or a sequence removes it as a kernel
+(regularized, §5). Other operands raise a `TypeError`.
 
 ```python
 si = acc * 0.01                     # cm/s**2 to m/s**2 (units not changed)
@@ -741,11 +763,12 @@ stack = first + second              # 1.5 times the window
 residual = first - first            # zeros
 averaged = sum([first, second, first]) / 3      # sum starts from 0
 smooth = first * (np.ones(5) / 5)   # moving average, nsamp + 4 samples
+echo = first * [1.0, 0.0, 0.5]      # echo after 2 samples, nsamp + 2
+restored = echo / [1.0, 0.0, 0.5]   # first again (deconvolve)
 later = z.extract(20.0, 29.99)
 first + later                       # ValueError: records do not start at the same time
 later.time = first.time             # align explicitly
 aligned = first + later
-first / second                      # TypeError: a record cannot be divided by a signal
 ```
 
 NumPy numbers behave as Python numbers (`np.float64(2.0) * record` is
@@ -783,6 +806,7 @@ x = acc.copy()
 x.filter(lowpass=1.0, causal=True)  # causal: -3 dB, delayed
 x = acc.copy()
 x.filter(highpass=0.1, order=2)     # order 2
+x.filter(0.1)                       # TypeError: options by name
 ```
 
 On the acceleration of the example the causal 1 Hz low-pass moves the
@@ -848,9 +872,11 @@ kernel = np.ones(5) / 5             # moving average over 5 samples
 x = acc.copy()
 x.convolve(kernel, mode="same")     # same length, start time kept
 
+back = acc.copy()
+back.convolve([1.0, -0.5])          # full: nsamp + 1 samples
+back.deconvolve([1.0, -0.5])        # acc again, nsamp samples
 x = acc.copy()
-x.convolve([1.0, -0.5])             # full: nsamp + 1 samples
-remainder = x.deconvolve([1.0, -0.5])       # back to acc, remainder ~0
+x.deconvolve([1.0, 0.8], waterlevel=40.0, method="smooth")  # options
 
 ref = acc.extract(40.0, 50.0)
 lag, value = acc.correlate(ref)     # nsamp + ref.nsamp - 1 lags
@@ -1089,8 +1115,8 @@ stream["window-1"].extract(0.0, 2.0)        # Record, numbers from its start
 The processing methods of §6.7 exist on the stream with the same
 arguments and apply to every record: `remove_mean`, `detrend`,
 `filter`, `resample`, `taper`, `shift`, `integrate`,
-`differentiate`, `zero_padding`, `convolve`, `deconvolve` (the
-remainders are not returned), `convolve_response`,
+`differentiate`, `zero_padding`, `convolve`, `deconvolve`,
+`convolve_response`,
 `deconvolve_response`, `remove_sensitivity` (§10). The stream also
 has `overlaps(starttime, endtime)` (a window touching one of its
 records), `duration` (from the first to the last sample, gaps
@@ -1652,7 +1678,7 @@ velocity and displacement of ESM (grey).*
 ## 14. Validation
 
 The containers are covered by the tests of `tests/signals/test_base.py`
-(134 tests: header, construction, indexing, times, windows on and off
+(139 tests: header, construction, indexing, times, windows on and off
 the grid, joining with gaps, overlaps and rounded time stamps,
 metadata, operators, processing, response correction, streams,
 collections, selection, descriptions, views and copies) and `tests/signals/test_circular.py` (11 tests). The
@@ -1670,6 +1696,7 @@ Strong-Motion database (ESM 3.0, manual processing, 200 Hz):
 | Zero-phase low-pass on a sine at the corner | amplitude 0.500 ($`-6`$ dB); causal 0.707 ($`-3`$ dB) |
 | Resampling 200 → 100 Hz, interpolation and Fourier | peaks 32.353 and 32.353 cm/s² |
 | Joining of records split from one record, with `enforce=True` across the gap | samples identical to the original |
+| Deconvolution of a full convolution of 2000 samples of white noise, with added noise: kernel $`e^{-k/10}`$ (50 samples), noise $`10^{-6}`$; kernel `[1, 1.1]`, noise $`10^{-9}`$ | rms error $`1.3 \cdot 10^{-6}`$ and $`2.3 \cdot 10^{-9}`$ (the exact polynomial division used before: $`9 \cdot 10^{72}`$ with the second kernel) |
 
 The differences with ESM reflect its own processing (Butterworth
 band-pass of order 2, from 0.02-0.03 to 40 Hz, baseline correction),
@@ -1700,9 +1727,11 @@ compared with libmseed in the tests of `libio`.
   previous ones processed.
 - **Circular streams** are experimental (API, representation and
   performance may change).
-- **Deconvolution between signals.** `deconvolve` is the exact
-  polynomial division, unstable on recorded signals; a regularized
-  spectral deconvolution between records is not available yet.
+- **Deconvolution between signals.** `deconvolve` takes the record as
+  the full convolution of a signal with the kernel, as `convolve`
+  gives it; on a window of a longer recording the ends of the window
+  do not contain the whole convolution and the result has edge
+  effects there.
 
 ## 16. References
 

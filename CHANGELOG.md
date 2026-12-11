@@ -67,6 +67,37 @@ corrections. The format follows
 
 ### Changed
 
+- `Spectrum.filter` applies the filter of `Record.filter`: the digital
+  Butterworth filter at the sampling rate of the spectrum, `|H|^2`
+  with zero phase (-6 dB at the corners, as the forward-backward
+  filter of the records) and `H` with `causal=True`. It applied the
+  analog amplitude `|H|` (-3 dB) and, for a band-pass, the product of
+  an analog high-pass and low-pass: the same arguments gave different
+  filters on records and spectra; filtering a spectrum and going back
+  to the samples now gives the filtered record, apart from the edge
+  effects. Corners are validated as in `Record.filter` (below the
+  Nyquist frequency, `highpass < lowpass`; they were not checked), and
+  `method="sharp"` with `causal=True` raises a `ValueError` (it ignored
+  `causal`). The filter is designed by the new
+  `fourier.butterworth_sos` and `fourier.butterworth_response`;
+  `fourier.butterworth` stays as the analog filter.
+- The options of `filter` are passed by name on `Record`, `Stream`,
+  `StreamCollection` and `Spectrum`: `filter(highpass=0.1,
+  lowpass=20.0)` (`filter(0.1, 20.0)` raises a `TypeError`;
+  `filter(5.0)` was a high-pass).
+- `Record.deconvolve(data, *, waterlevel=60.0, method="water")` is a
+  regularized spectral deconvolution, the inverse of `convolve` with
+  `mode="full"`: the spectrum of the record is multiplied by the
+  regularized inverse of the kernel spectrum
+  (`fourier.inverse_spectrum`), and the record keeps
+  `nsamp - len(kernel) + 1` samples. It was the exact polynomial
+  division of `scipy.signal.deconvolve`, which diverges with noise
+  (with the kernel `[1, 1.1]` a noise of 1e-9 grew to 1e72), and
+  returned the remainder: it now returns None, as the other processing
+  methods. `Stream.deconvolve` and `StreamCollection.deconvolve` take
+  the same options. Dividing a record by a record or a sequence now
+  deconvolves (`deconvolve` with its defaults) instead of raising a
+  `TypeError`.
 - `signals.response` stages read and write JSON as the other objects:
   `StageResponse.to_dict()` gives `{"stage_type", "stage_number",
   "data"}` (the form of the stages in the JSON files of the metadata,
@@ -137,9 +168,9 @@ corrections. The format follows
   `-` between records add or subtract aligned records sample by
   sample (same sampling interval, number of samples and start time,
   else `ValueError`), `*` with a record or a sequence convolves (as
-  `convolve`), and dividing by a record or a sequence raises a
-  `TypeError` (the exact division is unstable). `record_a + record_b`
-  joined the records in time: use `append`.
+  `convolve`), and dividing by a record or a sequence deconvolves (as
+  `deconvolve`). `record_a + record_b` joined the records in time: use
+  `append`.
 - NumPy numbers and arrays as left operands keep the `Record`
   (`np.float64(2) * record` returned a bare array of samples without
   times), and NumPy functions on a record raise a `TypeError` (apply

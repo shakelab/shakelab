@@ -21,8 +21,8 @@ Fourier-domain primitives.
 This module collects the functions on which the spectral objects of
 :mod:`shakelab.signals` are built: frequency axes and efficient
 transform lengths, the scaled discrete Fourier transform, time shifts,
-Butterworth transfer functions, a cosine band-pass window, regularized
-inversion and spectral smoothing. All functions work on
+analog and digital Butterworth filters, a cosine band-pass window,
+regularized inversion and spectral smoothing. All functions work on
 NumPy arrays and do not depend on other ShakeLab classes.
 
 Conventions
@@ -41,7 +41,7 @@ Conventions
 
 from __future__ import annotations
 
-from numbers import Real
+from numbers import Integral, Real
 from typing import Any, Optional
 
 import numpy as np
@@ -59,6 +59,8 @@ __all__ = [
     "ifft",
     "shift_time",
     "butterworth",
+    "butterworth_sos",
+    "butterworth_response",
     "cosine_taper",
     "inverse_spectrum",
     "smooth",
@@ -404,6 +406,12 @@ def butterworth(
     ValueError
         If the corner, the order or the filter type are invalid.
 
+    Notes
+    -----
+    This is the analog filter. ``Record.filter`` and ``Spectrum.filter``
+    apply the digital filter of :func:`butterworth_sos` (see
+    :func:`butterworth_response`).
+
     References
     ----------
     Butterworth, S. (1930). On the theory of filter amplifiers.
@@ -438,6 +446,192 @@ def butterworth(
         amplitude[positive] = 1.0 / np.sqrt(1.0 + ratio ** (2 * order))
 
     return amplitude.astype(complex)
+
+
+def butterworth_sos(
+    sample_rate: float,
+    *,
+    highpass: Optional[float] = None,
+    lowpass: Optional[float] = None,
+    order: int = 4,
+) -> np.ndarray:
+    """
+    Design a digital Butterworth filter.
+
+    This is the filter of ``Record.filter`` and ``Spectrum.filter``:
+    a low-pass, high-pass or band-pass filter designed with
+    :func:`scipy.signal.butter` (bilinear transform) as second-order
+    sections.
+
+    Parameters
+    ----------
+    sample_rate : float
+        Sampling rate in Hz.
+    highpass : float, optional
+        High-pass corner frequency in Hz.
+    lowpass : float, optional
+        Low-pass corner frequency in Hz.
+    order : int, optional
+        Order of the low-pass prototype. Default is 4.
+
+    Returns
+    -------
+    numpy.ndarray
+        Second-order sections, shape ``(n_sections, 6)``.
+
+    Raises
+    ------
+    TypeError
+        If a corner is not a real number or the order is not an integer.
+    ValueError
+        If no corner is given, if a corner is not finite, not positive
+        or not below the Nyquist frequency, if ``highpass`` is not lower
+        than ``lowpass``, or if the order or the sampling rate are not
+        positive.
+
+    Notes
+    -----
+    The amplitude of one pass is ``1 / sqrt(2)`` (-3 dB) at each
+    corner. A band-pass filter is the band-pass transformation of the
+    low-pass prototype, not the product of a high-pass and a low-pass
+    filter.
+    """
+    if (
+        not isinstance(sample_rate, Real)
+        or isinstance(sample_rate, (bool, np.bool_))
+        or not np.isfinite(sample_rate)
+        or sample_rate <= 0.0
+    ):
+        raise ValueError("sample_rate must be finite and strictly positive")
+
+    if highpass is None and lowpass is None:
+        raise ValueError("at least one corner frequency must be provided")
+
+    if not isinstance(order, Integral) or isinstance(
+        order, (bool, np.bool_)
+    ):
+        raise TypeError("order must be an integer")
+
+    order = int(order)
+
+    if order <= 0:
+        raise ValueError("order must be strictly positive")
+
+    nyquist = 0.5 * float(sample_rate)
+    highpass = _check_corner(highpass, "highpass", nyquist)
+    lowpass = _check_corner(lowpass, "lowpass", nyquist)
+
+    if highpass is not None and lowpass is not None:
+        if highpass >= lowpass:
+            raise ValueError("highpass must be lower than lowpass")
+        cutoff: Any = (highpass, lowpass)
+        btype = "bandpass"
+    elif highpass is not None:
+        cutoff = highpass
+        btype = "highpass"
+    else:
+        cutoff = lowpass
+        btype = "lowpass"
+
+    return _signal.butter(
+        order, cutoff, btype=btype, fs=float(sample_rate), output="sos"
+    )
+
+
+def butterworth_response(
+    frequency: Any,
+    sample_rate: float,
+    *,
+    highpass: Optional[float] = None,
+    lowpass: Optional[float] = None,
+    order: int = 4,
+    causal: bool = False,
+) -> np.ndarray:
+    """
+    Return the response of the digital Butterworth filter.
+
+    Parameters
+    ----------
+    frequency : array-like
+        Frequencies in Hz.
+    sample_rate : float
+        Sampling rate in Hz of the filter.
+    highpass, lowpass : float, optional
+        Corner frequencies in Hz (see :func:`butterworth_sos`).
+    order : int, optional
+        Order of the low-pass prototype. Default is 4.
+    causal : bool, optional
+        If False (default), return ``|H| ** 2``, the response of the
+        filter applied forward and backward (zero phase, -6 dB at the
+        corners). If True, return ``H``, the response of one forward
+        pass (causal, -3 dB at the corners).
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex response at ``frequency``.
+
+    Raises
+    ------
+    TypeError
+        If ``causal`` is not a boolean or a parameter has the wrong
+        type (see :func:`butterworth_sos`).
+    ValueError
+        If the filter parameters are invalid (see
+        :func:`butterworth_sos`).
+
+    Notes
+    -----
+    Multiplying a spectrum by this response gives, apart from the edge
+    effects of a finite record, the same result as filtering the
+    samples with :func:`scipy.signal.sosfiltfilt` (zero phase) or
+    :func:`scipy.signal.sosfilt` (causal).
+    """
+    if not isinstance(causal, bool):
+        raise TypeError("causal must be a boolean")
+
+    sos = butterworth_sos(
+        sample_rate, highpass=highpass, lowpass=lowpass, order=order
+    )
+    frequency = np.asarray(frequency, dtype=float)
+    _, response = _signal.sosfreqz(
+        sos, worN=frequency.ravel(), fs=float(sample_rate)
+    )
+    response = response.reshape(frequency.shape)
+
+    if causal:
+        return response.astype(complex)
+
+    return (np.abs(response) ** 2).astype(complex)
+
+
+def _check_corner(
+    value: Optional[float], name: str, nyquist: float
+) -> Optional[float]:
+    """
+    Validate a corner frequency and return it as a float.
+    """
+    if value is None:
+        return None
+
+    if not isinstance(value, Real) or isinstance(value, (bool, np.bool_)):
+        raise TypeError(f"{name} must be a real number")
+
+    value = float(value)
+
+    if not np.isfinite(value):
+        raise ValueError(f"{name} must be finite")
+
+    if value <= 0.0:
+        raise ValueError(f"{name} must be strictly positive")
+
+    if value >= nyquist:
+        raise ValueError(
+            f"{name} must be lower than the Nyquist frequency "
+            f"({nyquist} Hz)"
+        )
+
+    return value
 
 
 def cosine_taper(freq: np.ndarray, corners: tuple) -> np.ndarray:

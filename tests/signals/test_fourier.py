@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy import signal
 
 from shakelab.signals import fourier
 
@@ -222,6 +223,65 @@ def test_butterworth_errors():
         fourier.butterworth([1.0], 1.0, order=2.5)
     with pytest.raises(ValueError):
         fourier.butterworth([1.0], 1.0, btype="bandpass")
+
+
+@pytest.mark.parametrize(
+    "corners", [{"lowpass": 5.0}, {"highpass": 2.0},
+                {"highpass": 1.0, "lowpass": 10.0}]
+)
+def test_butterworth_response_digital(corners):
+    """
+    The digital response is H (causal) or |H|^2 (zero phase).
+
+    One pass is -3 dB at every corner, two passes -6 dB.
+    """
+    sos = fourier.butterworth_sos(100.0, order=4, **corners)
+    freq = np.array(sorted(corners.values()))
+    _, expected = signal.sosfreqz(sos, worN=freq, fs=100.0)
+
+    causal = fourier.butterworth_response(freq, 100.0, causal=True,
+                                          **corners)
+    zero_phase = fourier.butterworth_response(freq, 100.0, **corners)
+
+    np.testing.assert_allclose(causal, expected)
+    np.testing.assert_allclose(zero_phase, np.abs(expected) ** 2)
+    np.testing.assert_allclose(np.abs(causal), 1.0 / np.sqrt(2.0))
+    np.testing.assert_allclose(zero_phase, 0.5)
+
+
+def test_butterworth_response_shape():
+    """The response has the shape of the frequencies."""
+    freq = np.linspace(0.0, 50.0, 12).reshape(3, 4)
+    response = fourier.butterworth_response(freq, 100.0, lowpass=5.0)
+
+    assert response.shape == (3, 4)
+    assert response.dtype == complex
+
+
+def test_butterworth_sos_errors():
+    """Invalid sampling rates, corners and orders are rejected."""
+    with pytest.raises(ValueError):
+        fourier.butterworth_sos(100.0)
+    with pytest.raises(ValueError):
+        fourier.butterworth_sos(0.0, lowpass=1.0)
+    with pytest.raises(ValueError):
+        fourier.butterworth_sos(100.0, lowpass=50.0)
+    with pytest.raises(ValueError):
+        fourier.butterworth_sos(100.0, highpass=0.0)
+    with pytest.raises(ValueError):
+        fourier.butterworth_sos(100.0, lowpass=np.nan)
+    with pytest.raises(ValueError):
+        fourier.butterworth_sos(100.0, highpass=10.0, lowpass=5.0)
+    with pytest.raises(ValueError):
+        fourier.butterworth_sos(100.0, lowpass=5.0, order=0)
+    with pytest.raises(TypeError):
+        fourier.butterworth_sos(100.0, lowpass=5.0, order=2.0)
+    with pytest.raises(TypeError):
+        fourier.butterworth_sos(100.0, lowpass=True)
+    with pytest.raises(TypeError):
+        fourier.butterworth_sos(100.0, 5.0)
+    with pytest.raises(TypeError):
+        fourier.butterworth_response([1.0], 100.0, lowpass=5.0, causal=1)
 
 
 def test_cosine_taper_values():

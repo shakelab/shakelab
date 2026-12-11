@@ -409,11 +409,12 @@ All the processing methods work in place, as on records:
 
 ```python
 x = spectrum.copy()
-x.filter(highpass=0.1, lowpass=20.0)        # Butterworth amplitude |H|
+x.filter(highpass=0.1, lowpass=20.0)        # zero phase, |H|**2 as Record.filter
 x = spectrum.copy()
-x.filter(highpass=0.1, lowpass=20.0, causal=True)  # causal response
+x.filter(highpass=0.1, lowpass=20.0, causal=True)  # causal response H
 x = spectrum.copy()
 x.filter(highpass=0.5, lowpass=10.0, method="sharp")  # zero outside the band
+x.filter(lowpass=10.0, method="sharp", causal=True)   # ValueError: zero phase only
 
 smooth = spectrum.copy()
 smooth.logsmooth()                  # Gaussian, sigma 0.2, phase smoothed too
@@ -425,10 +426,21 @@ inverse = spectrum.copy()
 inverse.invert(waterlevel=60.0)     # regularized 1 / X (§5 of response.md)
 ```
 
-`filter` multiplies by the analog Butterworth response: its zero-phase
-amplitude is $`|H|`$ (−3 dB at the corner), not the $`|H|^2`$ of the
-forward-backward digital filter of `Record.filter` (see
-[`waveforms.md`](waveforms.md) §5). `logsmooth(sigma, truncation,
+`filter` multiplies by the response of the digital Butterworth filter
+of `Record.filter` at the sampling rate of the spectrum
+(`fourier.butterworth_response`, see [`waveforms.md`](waveforms.md)
+§5): $`|H|^2`$ with zero phase (−6 dB at the corners), the response
+of the forward-backward filter, and $`H`$ with `causal=True` (−3 dB).
+Filtering a spectrum and going back to the samples gives the filtered
+record, apart from the edge effects: the spectrum filters the record
+as a periodic signal, the record filter starts from rest at both ends
+(on 200 s of white noise at 100 Hz, band-pass 0.5-10 Hz, the two
+agree within $`10^{-13}`$ away from the first and last 30 s).
+`method="sharp"` is an ideal filter, which sets the values outside the
+band to zero; it has zero phase only and does not use `order`. The
+corners are validated as on records (below the Nyquist frequency,
+`highpass < lowpass`), and all the options are passed by name.
+`logsmooth(sigma, truncation,
 method, bandwidth, phase)` smooths in logarithmic frequency (§2);
 with `phase=False` the phase is kept as it is. `interpolate` raises a
 `ValueError` outside the frequency axis.
@@ -463,7 +475,9 @@ the DFT frequencies it equals `fft`. Its cost is the number of samples
 times the number of frequencies.
 
 ```python
-h = fourier.butterworth(freq, 5.0, order=4, btype="lowpass")
+h = fourier.butterworth(freq, 5.0, order=4, btype="lowpass")   # analog
+sos = fourier.butterworth_sos(100.0, highpass=0.5, lowpass=10.0)  # digital
+d = fourier.butterworth_response(freq, 100.0, lowpass=5.0)  # |H|**2
 w = fourier.cosine_taper(freq, (0.1, 0.2, 20.0, 30.0))   # band-pass window
 inv = fourier.inverse_spectrum(h, waterlevel=40.0, method="water")
 s = fourier.smooth(spectrum.frequency, spectrum.amplitude,
@@ -473,6 +487,13 @@ amp = fourier.smooth_amplitude(spectrum.frequency, spectrum.data,
 both = fourier.smooth_amplitude_phase(spectrum.frequency, spectrum.data)
 ```
 
+`butterworth(freq, corner, order, btype, causal)` is the analog
+Butterworth filter (−3 dB at the corner in amplitude, with zero or
+minimum phase); `butterworth_sos(sample_rate, *, highpass, lowpass,
+order)` designs the digital filter of `Record.filter` and
+`Spectrum.filter` as second-order sections, and
+`butterworth_response(freq, sample_rate, *, highpass, lowpass, order,
+causal)` gives its response at any frequency, $`|H|^2`$ or $`H`$.
 `smooth(freq, values, method, center, sigma, truncation, bandwidth)`
 smooths real values and can compute them at other centre frequencies
 (`center`), for example on a logarithmic grid; `smooth_amplitude`
@@ -770,7 +791,7 @@ record the same waves and low where incoherent noise dominates.
 ## 13. Validation
 
 The modules are covered by the tests of `tests/signals/`
-(`test_fourier.py`, 27 tests; `test_spectrum.py`, 18;
+(`test_fourier.py`, 30 tests; `test_spectrum.py`, 21;
 `test_spectrogram.py`, 25; `test_windowing.py`, 23;
 `test_crossspectral.py`, 20). The main checks:
 
@@ -778,6 +799,7 @@ The modules are covered by the tests of `tests/signals/`
 |---|---|
 | Sinusoid of amplitude 3 over 20 s, on the DFT grid | spectral peak 30.0 = A T/2 |
 | `to_spectrum` and back (`from_spectrum`) on the accelerogram | samples within 1e-14 |
+| `Spectrum.filter` against `Record.filter` on 200 s of white noise at 100 Hz, band-pass 0.5-10 Hz, zero phase and causal | samples within 1e-13 away from the first and last 30 s |
 | Amplitude scaling of the three transforms on a sinusoid | modulus A at its frequency |
 | Phase of the three transforms on the same sinusoid | equal, referred to the time of the coefficient |
 | `"psd"` scaling on white noise | the PSD of the noise, $`2\sigma^2\Delta`$ |
@@ -806,9 +828,6 @@ The modules are covered by the tests of `tests/signals/`
 - **Stockwell transform.** Memory and time grow with the square of the
   number of samples when all the frequencies are computed; requested
   frequencies are rounded to the DFT grid and merged without notice.
-- **Filters.** `Spectrum.filter` applies the analog amplitude $`|H|`$,
-  `Record.filter` the digital forward-backward $`|H|^2`$: the same
-  arguments give different filters.
 - **Interface asymmetries** (under review): `Spectrum` has `*` and `/`
   with numbers and spectra, but not with responses (unlike records) and
   no `+` or `-`; `wft_transform` returns times and the other transforms

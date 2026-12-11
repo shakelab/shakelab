@@ -231,4 +231,4 @@ def test_collection_with_max_duration_uses_circular_streams(vertical):
     assert stream.nsamp == 1001
 
     with pytest.raises(NotImplementedError):
-        collection.filter(0.1, 1.0)
+        collection.filter(highpass=0.1, lowpass=1.0)

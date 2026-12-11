@@ -758,14 +758,17 @@ class Record:
 
     def __truediv__(self, value: Any) -> Record:
         """
-        Return a scaled or response-deconvolved record.
+        Return a scaled, response-deconvolved or deconvolved record.
 
         Parameters
         ----------
-        value : Number or response
-            Numerical divisor, or instrumental response: a stage, a
-            stage set, a channel epoch or a metadata collection
-            (see :meth:`deconvolve_response`).
+        value : Number, response, Record or array-like
+            Numerical divisor; instrumental response, i.e. a stage, a
+            stage set, a channel epoch or a metadata collection (see
+            :meth:`deconvolve_response`); or a kernel, a record or a
+            sequence of samples, removed as by :meth:`deconvolve` with
+            its defaults (regularized spectral deconvolution, the
+            inverse of ``*`` with a kernel).
 
         Returns
         -------
@@ -775,19 +778,10 @@ class Record:
         Raises
         ------
         TypeError
-            If the operand is unsupported, among them a record or an
-            array: the exact division of :meth:`deconvolve` is unstable
-            on recorded signals.
+            If the operand is unsupported.
         ZeroDivisionError
             If the numerical divisor is zero.
         """
-        if isinstance(value, (Record, np.ndarray, list, tuple)):
-            raise TypeError(
-                "a record cannot be divided by a signal: the exact "
-                "division of Record.deconvolve is unstable on recorded "
-                "signals; use deconvolve_response for a response"
-            )
-
         record = self.copy()
 
         if self._is_numeric_scalar(value):
@@ -800,6 +794,10 @@ class Record:
 
         if isinstance(value, _response_types()):
             record.deconvolve_response(value)
+            return record
+
+        if isinstance(value, (Record, np.ndarray, list, tuple)):
+            record.deconvolve(value)
             return record
 
         return NotImplemented
@@ -1559,6 +1557,7 @@ class Record:
 
     def filter(
         self,
+        *,
         highpass: Optional[float] = None,
         lowpass: Optional[float] = None,
         order: int = 4,
@@ -1577,12 +1576,15 @@ class Record:
             Butterworth filter order. Default is 4.
         causal : bool, optional
             If ``False``, filter forward and backward: zero phase, with
-            the amplitude squared. If ``True``, filter once forward: a
-            causal (and minimum-phase) filter, which delays the signal.
-            Default is ``False``.
+            the amplitude squared (-6 dB at the corners). If ``True``,
+            filter once forward: a causal (and minimum-phase) filter,
+            which delays the signal (-3 dB at the corners). Default is
+            ``False``.
 
         Raises
         ------
+        TypeError
+            If a parameter has the wrong type.
         ValueError
             If no corner frequency is provided, if the filter parameters
             are invalid, or if the record is too short for zero-phase
@@ -1590,7 +1592,10 @@ class Record:
 
         Notes
         -----
-        The operation is performed in place.
+        The operation is performed in place. All parameters are passed
+        by name. The filter is designed by
+        :func:`shakelab.signals.fourier.butterworth_sos`;
+        ``Spectrum.filter`` applies the same filter to a spectrum.
         """
         if self.nsamp == 0:
             return
@@ -1600,86 +1605,14 @@ class Record:
                 "sampling interval is required for filtering"
             )
 
-        if highpass is None and lowpass is None:
-            raise ValueError(
-                "at least one corner frequency must be provided"
-            )
-
-        if not isinstance(order, Integral) or isinstance(
-            order, (bool, np.bool_)
-        ):
-            raise TypeError("order must be an integer")
-
-        order = int(order)
-
-        if order <= 0:
-            raise ValueError("order must be strictly positive")
-
         if not isinstance(causal, bool):
             raise TypeError("causal must be a boolean")
 
-        nyquist = 0.5 * self.rate
-
-        def validate_corner(value, name):
-            if value is None:
-                return None
-
-            if (
-                not isinstance(value, Real)
-                or isinstance(value, (bool, np.bool_))
-            ):
-                raise TypeError(
-                    f"{name} must be a real number"
-                )
-
-            value = float(value)
-
-            if not np.isfinite(value):
-                raise ValueError(
-                    f"{name} must be finite"
-                )
-
-            if value <= 0.0:
-                raise ValueError(
-                    f"{name} must be strictly positive"
-                )
-
-            if value >= nyquist:
-                raise ValueError(
-                    f"{name} must be lower than the Nyquist frequency "
-                    f"({nyquist} Hz)"
-                )
-
-            return value
-
-        highpass = validate_corner(highpass, "highpass")
-        lowpass = validate_corner(lowpass, "lowpass")
-
-        if (
-            highpass is not None
-            and lowpass is not None
-            and highpass >= lowpass
-        ):
-            raise ValueError(
-                "highpass must be lower than lowpass"
-            )
-
-        if highpass is not None and lowpass is not None:
-            cutoff = (highpass, lowpass)
-            filter_type = "bandpass"
-        elif highpass is not None:
-            cutoff = highpass
-            filter_type = "highpass"
-        else:
-            cutoff = lowpass
-            filter_type = "lowpass"
-
-        sos = signal.butter(
-            order,
-            cutoff,
-            btype=filter_type,
-            fs=self.rate,
-            output="sos",
+        sos = fourier.butterworth_sos(
+            self.rate,
+            highpass=highpass,
+            lowpass=lowpass,
+            order=order,
         )
 
         if causal:
@@ -2474,38 +2407,76 @@ class Record:
             method=method,
         )
 
-    def deconvolve(self, data: Any) -> np.ndarray:
+    def deconvolve(
+        self,
+        data: Any,
+        *,
+        waterlevel: float = 60.0,
+        method: str = "water",
+    ) -> None:
         """
-        Deconvolve a discrete sequence from the waveform.
+        Deconvolve a discrete kernel from the waveform.
+
+        It is the inverse of :meth:`convolve` with ``mode="full"``: the
+        waveform is taken as the full convolution of a signal with the
+        kernel, and is replaced by an estimate of that signal, of
+        ``nsamp - len(kernel) + 1`` samples.
 
         Parameters
         ----------
         data : Record or array-like
-            Divisor sequence representing the convolution kernel.
-
-        Returns
-        -------
-        numpy.ndarray
-            Remainder of the polynomial deconvolution.
+            Convolution kernel.
+        waterlevel : float, optional
+            Water level in dB below the maximum amplitude of the kernel
+            spectrum. Default is 60.
+        method : {"water", "sharp", "smooth"}, optional
+            Regularization of the inverse of the kernel spectrum (see
+            :func:`shakelab.signals.fourier.inverse_spectrum`). Default
+            is ``"water"``.
 
         Raises
         ------
+        TypeError
+            If the kernel cannot be converted to a numeric array or the
+            water level is not a real number.
         ValueError
-            If the divisor is invalid, longer than the waveform, or has
-            an incompatible sampling interval.
+            If the kernel is invalid, longer than the waveform, only
+            zeros, or has an incompatible sampling interval, if the
+            water level is not finite, or if the method is unknown.
 
         Notes
         -----
-        The quotient replaces the waveform data in place. The remainder
-        is returned so that the caller can assess the reconstruction
-        error.
-
-        This method performs exact discrete polynomial deconvolution
-        through :func:`scipy.signal.deconvolve`; it is not a regularized
-        spectral inverse.
+        The operation is performed in place, in the frequency domain:
+        the spectrum of the waveform is multiplied by the regularized
+        inverse of the spectrum of the kernel, both on an efficient
+        length of at least ``nsamp`` samples (see
+        :func:`shakelab.signals.fourier.fast_length`), on which the
+        full convolution does not wrap around. Where the kernel
+        spectrum is above the water level the result is the exact
+        inverse; below it, the amplification is limited, so noise and
+        spectral zeros of the kernel do not make the result diverge, as
+        an exact polynomial division does, but the components that the
+        kernel removes (e.g. at the zeros of a moving average) are not
+        recovered. The start time is preserved
+        (the first coefficient of the kernel has zero lag, as in
+        :meth:`convolve`). All options are passed by name.
         """
+        if (
+            not isinstance(waterlevel, Real)
+            or isinstance(waterlevel, (bool, np.bool_))
+        ):
+            raise TypeError("waterlevel must be a real number")
+
+        if not np.isfinite(waterlevel):
+            raise ValueError("waterlevel must be finite")
+
+        if method not in ("water", "sharp", "smooth"):
+            raise ValueError(
+                "method must be 'water', 'sharp' or 'smooth'"
+            )
+
         if self.nsamp == 0:
-            return np.array([], dtype=float)
+            return
 
         if isinstance(data, Record):
             if (
@@ -2522,30 +2493,46 @@ class Record:
                     "records have incompatible sampling intervals"
                 )
 
-        divisor = self._as_waveform_data(
+        kernel = self._as_waveform_data(
             data,
-            name="deconvolution divisor",
+            name="deconvolution kernel",
         )
 
-        if divisor.size > self.nsamp:
+        if kernel.dtype == bool or not np.issubdtype(
+            kernel.dtype, np.number
+        ):
+            raise TypeError("deconvolution kernel must be numeric")
+
+        if kernel.size > self.nsamp:
             raise ValueError(
-                "deconvolution divisor cannot be longer than the "
+                "deconvolution kernel cannot be longer than the "
                 "waveform"
             )
 
-        if np.all(divisor == 0):
+        if np.all(kernel == 0):
             raise ValueError(
-                "deconvolution divisor cannot contain only zeros"
+                "deconvolution kernel cannot contain only zeros"
             )
 
-        quotient, remainder = signal.deconvolve(
-            self.data,
-            divisor,
+        nsamp = self.nsamp
+        length = fourier.fast_length(nsamp)
+
+        if np.iscomplexobj(self.data) or np.iscomplexobj(kernel):
+            forward, backward = np.fft.fft, np.fft.ifft
+        else:
+            forward, backward = np.fft.rfft, np.fft.irfft
+
+        inverse = fourier.inverse_spectrum(
+            forward(kernel, length),
+            waterlevel=float(waterlevel),
+            method=method,
+        )
+        result = backward(
+            forward(self.data, length) * inverse,
+            length,
         )
 
-        self.data = quotient
-
-        return remainder
+        self.data = result[:nsamp - kernel.size + 1]
 
     def correlate(
         self,
@@ -3765,6 +3752,7 @@ class Stream:
 
     def filter(
         self,
+        *,
         highpass: Optional[float] = None,
         lowpass: Optional[float] = None,
         order: int = 4,
@@ -3844,15 +3832,20 @@ class Stream:
         for record in self.record:
             record.convolve(data, mode=mode, method=method)
 
-    def deconvolve(self, data: Any) -> None:
+    def deconvolve(
+        self,
+        data: Any,
+        *,
+        waterlevel: float = 60.0,
+        method: str = "water",
+    ) -> None:
         """
         Deconvolve every record (see :meth:`Record.deconvolve`).
-
-        The remainders of the divisions are not returned; they are
-        returned by the method of each record.
         """
         for record in self.record:
-            record.deconvolve(data)
+            record.deconvolve(
+                data, waterlevel=waterlevel, method=method
+            )
 
     def convolve_response(
         self, resp: Any = None, stages: Any = None
@@ -4985,6 +4978,7 @@ class StreamCollection:
 
     def filter(
         self,
+        *,
         highpass: Optional[float] = None,
         lowpass: Optional[float] = None,
         order: int = 4,
@@ -5064,15 +5058,20 @@ class StreamCollection:
         for stream in self.stream:
             stream.convolve(data, mode=mode, method=method)
 
-    def deconvolve(self, data: Any) -> None:
+    def deconvolve(
+        self,
+        data: Any,
+        *,
+        waterlevel: float = 60.0,
+        method: str = "water",
+    ) -> None:
         """
         Deconvolve every record (see :meth:`Record.deconvolve`).
-
-        The remainders of the divisions are not returned; they are
-        returned by the method of each record.
         """
         for stream in self.stream:
-            stream.deconvolve(data)
+            stream.deconvolve(
+                data, waterlevel=waterlevel, method=method
+            )
 
     def convolve_response(
         self, resp: Any = None, stages: Any = None

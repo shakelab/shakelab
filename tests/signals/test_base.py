@@ -488,10 +488,8 @@ def test_record_operator_errors():
         record + "a"
     with pytest.raises(TypeError):
         "a" - record
-    with pytest.raises(TypeError, match="unstable"):
-        record / [1, 2, 3]
-    with pytest.raises(TypeError, match="unstable"):
-        record / record
+    with pytest.raises(TypeError):
+        record / "a"
     with pytest.raises(ZeroDivisionError):
         record / 0
 
@@ -1198,9 +1196,23 @@ def test_record_filter_errors():
     with pytest.raises(ValueError):
         record.filter(lowpass=50.0)
     with pytest.raises(ValueError):
-        record.filter(10.0, 5.0)
+        record.filter(highpass=10.0, lowpass=5.0)
     with pytest.raises(TypeError):
         record.filter(lowpass=5.0, order=2.0)
+    with pytest.raises(TypeError):
+        record.filter(lowpass=5.0, causal=1)
+
+
+def test_filter_options_by_name(mode):
+    """The options of filter are passed by name at every level."""
+    collection = mode.copy()
+    stream = collection["IV.MODE..HNZ"]
+
+    for item in (stream[0], stream, collection):
+        with pytest.raises(TypeError):
+            item.filter(0.1, 20.0)
+        with pytest.raises(TypeError):
+            item.filter(5.0)
 
 
 @pytest.mark.parametrize("new_delta", [0.02, 0.005])
@@ -1342,14 +1354,95 @@ def test_record_convolve_deconvolve_correlate():
     record.convolve([1.0, 1.0])
     assert record.data.tolist() == [1.0, 3.0, 5.0, 3.0]
 
-    remainder = record.deconvolve([1.0, 1.0])
-    assert record.data.tolist() == [1.0, 2.0, 3.0]
-    assert not np.any(remainder)
+    record = Record(data=[1.0, 2.0, 3.0], delta=1.0)
+    record.convolve([1.0, 0.5])
+    assert record.deconvolve([1.0, 0.5]) is None
+    np.testing.assert_allclose(record.data, [1.0, 2.0, 3.0], atol=1e-12)
 
     lag, value = record.correlate([0.0, 1.0, 0.0])
     assert value.tolist() == [0.0, 1.0, 2.0, 3.0, 0.0]
     assert lag.tolist() == [-2.0, -1.0, 0.0, 1.0, 2.0]
     assert record.data.tolist() == [1.0, 2.0, 3.0]
+
+
+def test_record_deconvolve_is_regularized():
+    """
+    Deconvolution inverts convolve and stays stable with noise.
+
+    The kernel [1, 1.1] has a zero outside the unit circle: the exact
+    polynomial division, used before, amplified a noise of 1e-9 to
+    about 1e72.
+    """
+    rng = np.random.default_rng(0)
+    signal_ = rng.standard_normal(2000)
+
+    for kernel, noise in (
+        (np.exp(-np.arange(50) / 10.0), 1e-6),
+        (np.array([1.0, 1.1]), 1e-9),
+    ):
+        data = np.convolve(signal_, kernel)
+        data = data + noise * rng.standard_normal(data.size)
+        record = Record(data, delta=0.01, time=START)
+
+        assert record.deconvolve(kernel) is None
+        assert record.nsamp == signal_.size
+        assert record.time == Date(START)
+        rms = np.sqrt(np.mean((record.data - signal_) ** 2))
+        assert rms < 10 * noise
+
+
+def test_record_deconvolve_options_and_errors():
+    """Water level and method are passed by name and validated."""
+    record = Record(np.arange(10.0), delta=0.01)
+    smooth = record.copy()
+    smooth.deconvolve([1.0, 0.5], method="smooth", waterlevel=40.0)
+    assert smooth.nsamp == 9
+
+    with pytest.raises(TypeError):
+        record.copy().deconvolve([1.0, 0.5], 60.0)
+    with pytest.raises(TypeError):
+        record.copy().deconvolve([1.0, 0.5], waterlevel="60")
+    with pytest.raises(ValueError):
+        record.copy().deconvolve([1.0, 0.5], waterlevel=np.inf)
+    with pytest.raises(ValueError):
+        record.copy().deconvolve([1.0, 0.5], method="exact")
+    with pytest.raises(TypeError):
+        record.copy().deconvolve(["a", "b"])
+    with pytest.raises(ValueError):
+        record.copy().deconvolve([0.0, 0.0])
+    with pytest.raises(ValueError):
+        record.copy().deconvolve(np.ones(11))
+    with pytest.raises(ValueError):
+        record.copy().deconvolve(Record([1.0, 0.5], delta=0.02))
+
+
+def test_record_deconvolve_complex():
+    """Complex samples or kernels use the complex transform."""
+    rng = np.random.default_rng(1)
+    data = rng.standard_normal(300) + 1j * rng.standard_normal(300)
+    kernel = np.array([1.0 + 1.0j, 0.5, 0.2j])
+    record = Record(data, delta=0.01)
+    record.convolve(kernel)
+    record.deconvolve(kernel)
+
+    np.testing.assert_allclose(record.data, data, atol=1e-12)
+
+
+def test_record_division_by_a_signal_deconvolves():
+    """Dividing by a kernel or a record is deconvolve with defaults."""
+    rng = np.random.default_rng(2)
+    record = Record(rng.standard_normal(500), delta=0.01)
+    kernel = Record([1.0, 0.6, 0.2], delta=0.01)
+    blurred = record * kernel
+
+    for divisor in (kernel, kernel.data, kernel.data.tolist()):
+        result = blurred / divisor
+        expected = blurred.copy()
+        expected.deconvolve(divisor)
+        np.testing.assert_array_equal(result.data, expected.data)
+        np.testing.assert_allclose(result.data, record.data, atol=1e-10)
+
+    assert blurred.nsamp == 502
 
 
 def test_record_correlate_lags():
@@ -1728,11 +1821,11 @@ def test_stream_processing_applies_to_every_record(mode):
 
     stream.remove_mean()
     stream.detrend()
-    stream.filter(0.1, 20.0, causal=True)
+    stream.filter(highpass=0.1, lowpass=20.0, causal=True)
     stream.taper(1.0)
     record.remove_mean()
     record.detrend()
-    record.filter(0.1, 20.0, causal=True)
+    record.filter(highpass=0.1, lowpass=20.0, causal=True)
     record.taper(1.0)
     np.testing.assert_array_equal(stream[0].data, record.data)
 
@@ -2144,10 +2237,10 @@ def test_collection_processing_applies_to_every_stream(mode):
     record = mode["IV.MODE..HNE"][0].copy()
 
     collection.detrend()
-    collection.filter(0.1, 20.0, causal=True)
+    collection.filter(highpass=0.1, lowpass=20.0, causal=True)
     collection.taper(1.0)
     record.detrend()
-    record.filter(0.1, 20.0, causal=True)
+    record.filter(highpass=0.1, lowpass=20.0, causal=True)
     record.taper(1.0)
 
     np.testing.assert_array_equal(

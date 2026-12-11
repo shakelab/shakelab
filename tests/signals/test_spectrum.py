@@ -175,27 +175,53 @@ def test_spectrum_arithmetic_errors():
 
 
 def test_spectrum_filter_butterworth():
-    """The Butterworth filter halves the power at the corner."""
+    """The zero-phase filter is |H|^2: a quarter of the power."""
     spectrum = Spectrum(np.ones(501), delta=0.01, nsamp=1000)
     spectrum.filter(lowpass=10.0, order=3)
     k = np.argmin(np.abs(spectrum.frequency - 10.0))
 
-    assert spectrum.amplitude[k] == pytest.approx(1 / np.sqrt(2))
+    assert spectrum.amplitude[k] == pytest.approx(0.5)
     assert spectrum.amplitude[0] == pytest.approx(1.0)
+    assert np.all(spectrum.phase == 0.0)
 
 
 def test_spectrum_filter_causal():
-    """causal=True applies the causal response, same amplitude."""
+    """causal=True applies H, -3 dB at the corner, minimum phase."""
     from shakelab.signals import fourier
 
     spectrum = Spectrum(np.ones(501), delta=0.01, nsamp=1000)
     spectrum.filter(lowpass=10.0, order=3, causal=True)
-    expected = fourier.butterworth(
-        spectrum.frequency, 10.0, 3, causal=True
+    expected = fourier.butterworth_response(
+        spectrum.frequency, 100.0, lowpass=10.0, order=3, causal=True
     )
+    k = np.argmin(np.abs(spectrum.frequency - 10.0))
 
     np.testing.assert_allclose(spectrum.data, expected)
+    assert spectrum.amplitude[k] == pytest.approx(1 / np.sqrt(2))
     assert np.any(np.abs(np.angle(spectrum.data[1:])) > 0.1)
+
+
+@pytest.mark.parametrize("causal", [False, True])
+def test_spectrum_filter_equals_record_filter(causal):
+    """
+    Spectrum.filter is the filter of Record.filter.
+
+    Before, the zero-phase spectrum filter was |H| (-3 dB) against
+    |H|^2 (-6 dB) of the record, and the band-pass was the product of
+    two analog filters, not the digital band-pass of the record.
+    """
+    record = _noise(20000, seed=3)
+    expected = record.copy()
+    expected.filter(highpass=0.5, lowpass=10.0, causal=causal)
+
+    spectrum = record.to_spectrum()
+    spectrum.filter(highpass=0.5, lowpass=10.0, causal=causal)
+    filtered = spectrum.to_samples()
+    middle = slice(3000, 17000)
+
+    np.testing.assert_allclose(
+        filtered[middle], expected.data[middle], rtol=0, atol=1e-10
+    )
 
 
 def test_spectrum_filter_sharp_and_errors():
@@ -212,6 +238,36 @@ def test_spectrum_filter_sharp_and_errors():
         spectrum.filter()
     with pytest.raises(ValueError):
         spectrum.filter(lowpass=1.0, method="chebyshev")
+
+
+@pytest.mark.parametrize("method", ["butterworth", "sharp"])
+def test_spectrum_filter_validation(method):
+    """Corners are validated as in Record.filter; options by name."""
+    spectrum = Spectrum(np.ones(501), delta=0.01, nsamp=1000)
+
+    with pytest.raises(ValueError):
+        spectrum.copy().filter(lowpass=80.0, method=method)
+    with pytest.raises(ValueError):
+        spectrum.copy().filter(highpass=10.0, lowpass=5.0, method=method)
+    with pytest.raises(ValueError):
+        spectrum.copy().filter(lowpass=-1.0, method=method)
+    with pytest.raises(TypeError):
+        spectrum.copy().filter(lowpass="5", method=method)
+    with pytest.raises(TypeError):
+        spectrum.copy().filter(5.0)
+    with pytest.raises(ValueError):
+        Spectrum(np.ones(501)).filter(lowpass=5.0, method=method)
+
+
+def test_spectrum_filter_sharp_rejects_causal():
+    """An ideal filter has zero phase: causal=True is an error."""
+    spectrum = Spectrum(np.ones(501), delta=0.01, nsamp=1000)
+
+    with pytest.raises(ValueError, match="causal"):
+        spectrum.filter(lowpass=10.0, method="sharp", causal=True)
+    with pytest.raises(TypeError):
+        spectrum.filter(lowpass=10.0, method="sharp", causal=1)
+    assert np.all(spectrum.data == 1.0)
 
 
 def test_spectrum_filter_matches_record_band():
