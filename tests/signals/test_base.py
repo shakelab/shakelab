@@ -1483,8 +1483,7 @@ def test_record_correlate_lags():
 def test_record_spectrum_round_trip():
     """Record to Spectrum and back restores data and metadata."""
     record = _sine()
-    restored = Record()
-    restored.from_spectrum(record.to_spectrum())
+    restored = Record.from_spectrum(record.to_spectrum())
 
     np.testing.assert_allclose(restored.data, record.data, atol=1e-12)
     assert restored.delta == record.delta
@@ -2399,6 +2398,67 @@ def test_record_and_stream_write(mode, tmp_path):
     assert reader(str(tmp_path / "z.mseed")).nsamp == record.nsamp
     with pytest.raises(FileExistsError):
         record.write(tmp_path / "z.sac")
+
+
+def test_container_response_methods(mode, mode_response):
+    """convolve_response and remove_sensitivity follow the record."""
+    corrected = mode / mode_response
+    record = corrected["IV.MODE..HNN"][0].copy()
+    record.convolve_response(mode_response)
+
+    stream = corrected["IV.MODE..HNN"].copy()
+    stream.convolve_response(mode_response)
+    collection = corrected.copy()
+    collection.convolve_response(mode_response)
+    np.testing.assert_array_equal(stream[0].data, record.data)
+    np.testing.assert_array_equal(
+        collection["IV.MODE..HNN"][0].data, record.data
+    )
+
+    record = mode["IV.MODE..HNZ"][0].copy()
+    record.remove_sensitivity(mode_response)
+    stream = mode["IV.MODE..HNZ"].copy()
+    stream.remove_sensitivity(mode_response)
+    collection = mode.copy()
+    collection.remove_sensitivity(mode_response)
+    np.testing.assert_array_equal(stream[0].data, record.data)
+    np.testing.assert_array_equal(
+        collection["IV.MODE..HNZ"][0].data, record.data
+    )
+    assert collection["IV.MODE..HNZ"][0].head.units == record.head.units
+
+
+def test_container_reflected_operators(mode):
+    """Numbers on the left and subtraction on both containers."""
+    stream = mode["IV.MODE..HNE"]
+    record = stream[0]
+
+    for result, expected in (
+        (2.5 + stream, record + 2.5),
+        (2.5 + mode, record + 2.5),
+        (mode - 2, record - 2),
+        (2 - mode, 2 - record),
+        (2 - stream, 2 - record),
+    ):
+        if isinstance(result, StreamCollection):
+            result = result["IV.MODE..HNE"]
+        np.testing.assert_array_equal(result[0].data, expected.data)
+
+    with pytest.raises(TypeError):
+        "a" - mode
+    with pytest.raises(TypeError):
+        "a" + stream
+
+
+def test_collection_write(mode, tmp_path):
+    """StreamCollection.write delegates to io.writer."""
+    mode.write(tmp_path / "all.mseed")
+    read = reader(str(tmp_path / "all.mseed"))
+
+    assert read.sid == mode.sid and read.nsamp == mode.nsamp
+    with pytest.raises(FileExistsError):
+        mode.write(tmp_path / "all.mseed")
+    mode.write(tmp_path / "all.mseed", owrite=True)
 
 
 def test_collection_max_duration_validation():

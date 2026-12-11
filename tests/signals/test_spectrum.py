@@ -100,9 +100,34 @@ def test_record_round_trip(nsamp):
     assert restored.head.units == "m/s"
     assert restored.head._parent is restored
 
-    other = Record()
-    other.from_spectrum(spectrum)
+    other = Record.from_spectrum(spectrum)
     np.testing.assert_allclose(other.data, record.data, atol=1e-12)
+    assert other.sid == record.sid and other.head._parent is other
+
+
+def test_record_from_spectrum_builds_a_record():
+    """
+    Record.from_spectrum is a classmethod that builds a record.
+
+    It replaced the samples and the header of an existing record, and
+    accepted any object with a to_record method.
+    """
+    spectrum = _noise().to_spectrum()
+    record = Record.from_spectrum(spectrum)
+
+    assert isinstance(record, Record)
+    np.testing.assert_array_equal(record.data, spectrum.to_record().data)
+
+    class Other:
+        def to_record(self):
+            return Record(data=[1.0, 2.0], delta=0.1)
+
+    with pytest.raises(TypeError):
+        Record.from_spectrum(Other())
+    with pytest.raises(TypeError):
+        Record.from_spectrum(spectrum.data)
+    with pytest.raises(ValueError):
+        Record.from_spectrum(Spectrum(np.ones(5)))
 
 
 def test_from_record_copies_metadata_without_parent():
@@ -139,6 +164,52 @@ def test_copy_and_text(capsys):
     assert "501 frequencies" in capsys.readouterr().out
 
 
+def test_spectrum_summary_line():
+    """
+    The description follows the line of a Record.
+
+    It read "source identifier ..., frequency step ... Hz, time series
+    of ... samples at ... s".
+    """
+    spectrum = _noise(1000).to_spectrum()
+
+    assert spectrum.summary() == (
+        "Spectrum XX.STA..HHZ: 501 frequencies, 0 - 50 Hz, step 0.1 Hz, "
+        "from 1000 samples at 100 Hz, units m/s (time series)"
+    )
+    assert str(spectrum) == spectrum.summary()
+    assert Spectrum(np.ones(5)).summary() == (
+        "Spectrum None: 5 frequencies, from 8 samples, no sampling rate"
+    )
+
+    odd = _noise(1001).to_spectrum()
+    odd.head.eid = "ev1"
+    assert odd.summary().endswith(
+        "0 - 49.95 Hz, step 0.0999 Hz, from 1001 samples at 100 Hz, "
+        "units m/s (time series), event ev1"
+    )
+
+
+def test_spectrum_indexing():
+    """
+    Integers give values; slices and arrays raise TypeError.
+
+    A slice returned an array: a part of a spectrum is not a spectrum.
+    """
+    spectrum = _noise().to_spectrum()
+
+    assert spectrum[3] == spectrum.data[3]
+    assert spectrum[-1] == spectrum.data[-1]
+    assert spectrum[np.int64(2)] == spectrum.data[2]
+    assert list(spectrum) == list(spectrum.data)
+
+    for key in (slice(1, 3), [1, 2], np.array([1, 2]), 1.0, True):
+        with pytest.raises(TypeError, match="spectrum.data"):
+            spectrum[key]
+    with pytest.raises(IndexError):
+        spectrum[501]
+
+
 # ----------------------------------------------------------------------------
 # Arithmetic
 # ----------------------------------------------------------------------------
@@ -157,16 +228,69 @@ def test_spectrum_arithmetic():
     np.testing.assert_allclose(ratio.data, 1.0)
 
 
+def test_spectrum_addition_and_subtraction():
+    """
+    + and - combine numbers and spectra on the same axis.
+
+    The spectrum of a sum of records is the sum of their spectra.
+    """
+    first = _noise(seed=1)
+    second = _noise(seed=2)
+    a, b = first.to_spectrum(), second.to_spectrum()
+
+    total = a + b
+    np.testing.assert_allclose(
+        total.data, (first + second).to_spectrum().data, atol=1e-12
+    )
+    assert total.head.sid == a.head.sid and total is not a
+    np.testing.assert_allclose((a - b).data, a.data - b.data)
+    np.testing.assert_allclose((a + 1).data, a.data + 1)
+    np.testing.assert_allclose((1 + a).data, a.data + 1)
+    np.testing.assert_allclose((a - 1j).data, a.data - 1j)
+    np.testing.assert_allclose((1 - a).data, 1 - a.data)
+    np.testing.assert_allclose(sum([a, b, a]).data, 2 * a.data + b.data)
+
+    without_delta = Spectrum(np.ones(5))
+    np.testing.assert_allclose((without_delta + without_delta).data, 2.0)
+
+
+def test_spectrum_numpy_operands():
+    """
+    NumPy numbers keep the Spectrum; NumPy functions raise TypeError.
+
+    np.float64(2) * spectrum returned an array of values.
+    """
+    spectrum = _noise().to_spectrum()
+
+    assert isinstance(np.float64(2.0) * spectrum, Spectrum)
+    assert isinstance(np.float32(1.0) + spectrum, Spectrum)
+    with pytest.raises(TypeError):
+        np.abs(spectrum)
+    np.testing.assert_array_equal(np.asarray(spectrum), spectrum.data)
+
+
 def test_spectrum_arithmetic_errors():
     """Incompatible axes, zero and unsupported operands are rejected."""
     spectrum = _noise(1000).to_spectrum()
 
     with pytest.raises(ValueError):
         spectrum / _noise(500).to_spectrum()
+    with pytest.raises(ValueError):
+        spectrum + _noise(1000, delta=0.02).to_spectrum()
+    with pytest.raises(ValueError):
+        spectrum - Spectrum(spectrum.data, nsamp=spectrum.nsamp)
     with pytest.raises(ZeroDivisionError):
         spectrum / 0
     with pytest.raises(TypeError):
         spectrum * "2"
+    with pytest.raises(TypeError):
+        spectrum + "2"
+    with pytest.raises(TypeError):
+        2 / spectrum
+    with pytest.raises(TypeError):
+        spectrum * _noise(1000)
+    with pytest.raises(TypeError):
+        spectrum + True
 
 
 # ----------------------------------------------------------------------------
@@ -313,12 +437,12 @@ def test_spectrum_invert_defaults():
 
 
 @pytest.mark.parametrize("method", ["gaussian", "konno-ohmachi"])
-def test_spectrum_logsmooth(method):
+def test_spectrum_smooth(method):
     """Smoothing reduces the scatter of a noise spectrum."""
     spectrum = _noise(4096).to_spectrum()
     original = spectrum.copy()
 
-    spectrum.logsmooth(method=method)
+    spectrum.smooth(method=method)
 
     band = slice(400, 2000)
     assert np.std(np.log(spectrum.amplitude[band])) < 0.5 * np.std(
@@ -327,12 +451,39 @@ def test_spectrum_logsmooth(method):
     assert spectrum.data[0] == pytest.approx(original.data[0])
 
 
-def test_spectrum_logsmooth_amplitude_only():
+def test_spectrum_smooth_options():
+    """
+    smooth (formerly logsmooth) takes its options by name.
+
+    The options of the other method raise TypeError: logsmooth(0.1,
+    method="konno-ohmachi") ignored sigma.
+    """
+    from shakelab.signals import fourier
+
+    spectrum = _noise(1024).to_spectrum()
+    expected = spectrum.copy()
+    expected.data = fourier.smooth_amplitude_phase(
+        spectrum.frequency, spectrum.data, method="konno-ohmachi",
+        bandwidth=20.0,
+    )
+    spectrum.smooth(method="konno-ohmachi", bandwidth=20.0)
+    np.testing.assert_array_equal(spectrum.data, expected.data)
+
+    with pytest.raises(TypeError):
+        spectrum.smooth(0.1)
+    with pytest.raises(TypeError, match="gaussian"):
+        spectrum.smooth(method="konno-ohmachi", sigma=0.1)
+    with pytest.raises(TypeError, match="konno-ohmachi"):
+        spectrum.smooth(bandwidth=40.0, phase=False)
+    assert not hasattr(spectrum, "logsmooth")
+
+
+def test_spectrum_smooth_amplitude_only():
     """With phase=False the phase is kept."""
     spectrum = _noise(1024).to_spectrum()
     original = spectrum.copy()
 
-    spectrum.logsmooth(phase=False)
+    spectrum.smooth(phase=False)
 
     np.testing.assert_allclose(
         np.angle(spectrum.data[1:]), np.angle(original.data[1:]),

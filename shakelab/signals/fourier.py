@@ -765,11 +765,12 @@ def inverse_spectrum(
 def smooth(
     freq: np.ndarray,
     values: np.ndarray,
+    *,
     method: str = "gaussian",
     center: Optional[np.ndarray] = None,
-    sigma: float = 0.2,
-    truncation: float = 3.0,
-    bandwidth: float = 40.0,
+    sigma: Optional[float] = None,
+    truncation: Optional[float] = None,
+    bandwidth: Optional[float] = None,
 ) -> np.ndarray:
     """
     Smooth real values defined on a frequency axis.
@@ -798,12 +799,14 @@ def smooth(
         is ``freq``.
     sigma : float, optional
         Standard deviation of the Gaussian kernel, in natural-log
-        frequency units.
+        frequency units (``"gaussian"`` only). Default is 0.2.
     truncation : float, optional
-        Truncation of the Gaussian kernel, in units of ``sigma``.
+        Truncation of the Gaussian kernel, in units of ``sigma``
+        (``"gaussian"`` only). Default is 3.
     bandwidth : float, optional
-        Bandwidth coefficient ``b`` of the Konno-Ohmachi window (larger
-        values give a narrower window).
+        Bandwidth coefficient ``b`` of the Konno-Ohmachi window
+        (``"konno-ohmachi"`` only; larger values give a narrower
+        window). Default is 40.
 
     Returns
     -------
@@ -814,8 +817,14 @@ def smooth(
 
     Raises
     ------
+    TypeError
+        If an option of the other method is given.
     ValueError
         If the method or the kernel parameters are invalid.
+
+    Notes
+    -----
+    All the options are passed by name.
 
     References
     ----------
@@ -831,9 +840,21 @@ def smooth(
         raise ValueError("freq and values must be 1-D arrays of equal size")
 
     if method == "gaussian":
+        if bandwidth is not None:
+            raise TypeError(
+                "bandwidth is an option of the 'konno-ohmachi' method"
+            )
+        sigma = 0.2 if sigma is None else sigma
+        truncation = 3.0 if truncation is None else truncation
         if sigma <= 0.0 or truncation <= 0.0:
             raise ValueError("sigma and truncation must be positive")
     elif method == "konno-ohmachi":
+        if sigma is not None or truncation is not None:
+            raise TypeError(
+                "sigma and truncation are options of the 'gaussian' "
+                "method"
+            )
+        bandwidth = 40.0 if bandwidth is None else bandwidth
         if bandwidth <= 0.0:
             raise ValueError("bandwidth must be positive")
     else:
@@ -879,6 +900,7 @@ def smooth(
 def smooth_amplitude(
     freq: np.ndarray,
     spectrum: np.ndarray,
+    *,
     method: str = "gaussian",
     log: bool = True,
     **options,
@@ -913,10 +935,11 @@ def smooth_amplitude(
     if log:
         with np.errstate(divide="ignore"):
             smoothed = np.exp(
-                smooth(freq, np.log(amplitude), method, **options)
+                smooth(freq, np.log(amplitude), method=method,
+                       **options)
             )
     else:
-        smoothed = smooth(freq, amplitude, method, **options)
+        smoothed = smooth(freq, amplitude, method=method, **options)
 
     return smoothed * np.exp(1j * phase)
 
@@ -924,6 +947,7 @@ def smooth_amplitude(
 def smooth_amplitude_phase(
     freq: np.ndarray,
     spectrum: np.ndarray,
+    *,
     method: str = "gaussian",
     **options,
 ) -> np.ndarray:
@@ -956,8 +980,8 @@ def smooth_amplitude_phase(
     phase = np.unwrap(np.angle(spectrum))
 
     smoothed = (
-        smooth(freq, log_amplitude, method, **options)
-        + 1j * smooth(freq, phase, method, **options)
+        smooth(freq, log_amplitude, method=method, **options)
+        + 1j * smooth(freq, phase, method=method, **options)
     )
 
     return np.exp(smoothed)

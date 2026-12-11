@@ -944,8 +944,7 @@ the default options (§6.6).
 spectrum = ground.to_spectrum()        # Spectrum with a copy of the header
 print(spectrum.nfreq, spectrum.dfreq)      # 9001 frequencies, 0.0056 Hz
 
-x = Record()
-x.from_spectrum(spectrum)           # inverse transform, in place
+x = Record.from_spectrum(spectrum)  # inverse transform, a new record
 gram = ground.spectrogram("wft", window=2.0)   # or "cwt", "st"
 ```
 
@@ -1678,7 +1677,7 @@ velocity and displacement of ESM (grey).*
 ## 14. Validation
 
 The containers are covered by the tests of `tests/signals/test_base.py`
-(139 tests: header, construction, indexing, times, windows on and off
+(142 tests: header, construction, indexing, times, windows on and off
 the grid, joining with gaps, overlaps and rounded time stamps,
 metadata, operators, processing, response correction, streams,
 collections, selection, descriptions, views and copies) and `tests/signals/test_circular.py` (11 tests). The

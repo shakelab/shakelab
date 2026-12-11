@@ -395,7 +395,9 @@ def test_smooth_preserves_constants(method):
     freq = np.linspace(0.0, 10.0, 200)
     values = np.full(freq.size, 3.0)
 
-    np.testing.assert_allclose(fourier.smooth(freq, values, method), 3.0)
+    np.testing.assert_allclose(
+        fourier.smooth(freq, values, method=method), 3.0
+    )
 
 
 @pytest.mark.parametrize("method", ["gaussian", "konno-ohmachi"])
@@ -405,7 +407,7 @@ def test_smooth_reduces_noise_and_keeps_zero_frequency(method):
     freq = np.linspace(0.0, 50.0, 2001)
     values = 1.0 + 0.5 * rng.standard_normal(freq.size)
 
-    smoothed = fourier.smooth(freq, values, method)
+    smoothed = fourier.smooth(freq, values, method=method)
 
     assert smoothed[0] == values[0]
     assert np.std(smoothed[200:]) < 0.25 * np.std(values[200:])
@@ -425,7 +427,7 @@ def test_konno_ohmachi_window():
     values = np.array([1.0, 0.0])
 
     smoothed = fourier.smooth(
-        freq, values, "konno-ohmachi", center=[fc], bandwidth=b
+        freq, values, method="konno-ohmachi", center=[fc], bandwidth=b
     )
     weight = (2.0 / np.pi) ** 4
 
@@ -436,7 +438,7 @@ def test_smooth_at_center_frequencies():
     """Smoothed values can be computed at chosen frequencies."""
     freq = np.linspace(0.0, 10.0, 501)
     smoothed = fourier.smooth(
-        freq, freq ** 0, "konno-ohmachi", center=[0.0, 1.0, 5.0]
+        freq, freq ** 0, method="konno-ohmachi", center=[0.0, 1.0, 5.0]
     )
 
     assert np.isnan(smoothed[0])
@@ -448,11 +450,46 @@ def test_smooth_errors():
     freq = np.linspace(0.0, 1.0, 5)
 
     with pytest.raises(ValueError):
-        fourier.smooth(freq, freq, "boxcar")
+        fourier.smooth(freq, freq, method="boxcar")
     with pytest.raises(ValueError):
         fourier.smooth(freq, freq, sigma=0.0)
     with pytest.raises(ValueError):
+        fourier.smooth(freq, freq, method="konno-ohmachi", bandwidth=0.0)
+    with pytest.raises(ValueError):
         fourier.smooth(freq, freq[:3])
+
+
+def test_smooth_options_of_the_method_by_name():
+    """
+    Options go by name and belong to the method.
+
+    sigma was accepted and ignored by Konno-Ohmachi, and the method
+    could be the third positional argument.
+    """
+    freq = np.linspace(0.0, 1.0, 5)
+
+    with pytest.raises(TypeError, match="gaussian"):
+        fourier.smooth(freq, freq, method="konno-ohmachi", sigma=0.1)
+    with pytest.raises(TypeError, match="gaussian"):
+        fourier.smooth(freq, freq, method="konno-ohmachi", truncation=2.0)
+    with pytest.raises(TypeError, match="konno-ohmachi"):
+        fourier.smooth(freq, freq, bandwidth=40.0)
+    with pytest.raises(TypeError):
+        fourier.smooth(freq, freq, "gaussian")
+    with pytest.raises(TypeError):
+        fourier.smooth_amplitude(freq, freq, "gaussian")
+    with pytest.raises(TypeError, match="gaussian"):
+        fourier.smooth_amplitude_phase(
+            freq, freq + 1j, method="konno-ohmachi", sigma=0.1
+        )
+    np.testing.assert_array_equal(
+        fourier.smooth(freq, freq),
+        fourier.smooth(freq, freq, sigma=0.2, truncation=3.0),
+    )
+    np.testing.assert_array_equal(
+        fourier.smooth(freq, freq, method="konno-ohmachi"),
+        fourier.smooth(freq, freq, method="konno-ohmachi", bandwidth=40.0),
+    )
 
 
 def test_smooth_amplitude_keeps_phase():

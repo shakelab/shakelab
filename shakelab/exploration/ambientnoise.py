@@ -91,7 +91,7 @@ def average_spectral_ratio(numerator, denominator,
     mean_spec.data = np.exp(logmean)
 
     if logsmooth_sigma is not None:
-        mean_spec.logsmooth(sigma=logsmooth_sigma)
+        mean_spec.smooth(sigma=logsmooth_sigma)
 
     if return_individual:
         return mean_spec, np.exp(logstd), spectra
@@ -160,7 +160,7 @@ def spectral_ratio(numerator, denominator,
         ratio.data = spec1.data * inv
 
     if logsmooth_sigma is not None:
-        ratio.logsmooth(sigma=logsmooth_sigma)
+        ratio.smooth(sigma=logsmooth_sigma)
 
     return ratio
 

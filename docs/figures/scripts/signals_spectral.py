@@ -77,9 +77,9 @@ def smoothing() -> Path:
     acc = _acc()
     spectrum = acc.to_spectrum()
     ko = spectrum.copy()
-    ko.logsmooth(method="konno-ohmachi", bandwidth=40.0, phase=False)
+    ko.smooth(method="konno-ohmachi", bandwidth=40.0, phase=False)
     gauss = spectrum.copy()
-    gauss.logsmooth(sigma=0.2, phase=False)
+    gauss.smooth(sigma=0.2, phase=False)
     f = spectrum.frequency
     fig, ax = style.figure(1, 1, height=3.0)
     ax.loglog(f[1:], spectrum.amplitude[1:], color=style.REFERENCE,

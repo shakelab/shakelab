@@ -67,6 +67,41 @@ corrections. The format follows
 
 ### Changed
 
+- `Spectrum` operators follow those of `Record`: `+` and `-` with
+  numbers and with spectra on the same frequency axis (the spectrum of
+  the sum of the time series; they raised `TypeError`), `*` and `/`
+  with an instrumental response (a stage, a `StageSet`, a
+  `ChannelEpoch` or a `MetadataCollection`), applied or removed as by
+  `convolve_response` and `deconvolve_response` with their defaults.
+  NumPy numbers on the left keep the `Spectrum` (`np.float64(2) *
+  spectrum` returned an array of values), and NumPy functions applied
+  to a spectrum raise `TypeError` (apply them to `spectrum.data`). A
+  number divided by a spectrum stays undefined (use `invert`).
+- `Spectrum.logsmooth` is renamed `Spectrum.smooth`, as the
+  primitive `fourier.smooth`, and its options are passed by name:
+  `smooth(*, method="gaussian", sigma=None, truncation=None,
+  bandwidth=None, phase=True)`. `sigma` and `truncation` (defaults 0.2
+  and 3) belong to the Gaussian kernel and `bandwidth` (default 40) to
+  the Konno-Ohmachi window: an option of the other method raises
+  `TypeError` (it was ignored; `logsmooth(0.1,
+  method="konno-ohmachi")` did not use the 0.1). The same applies to
+  `fourier.smooth`, `smooth_amplitude` and `smooth_amplitude_phase`,
+  whose `method` and options are now passed by name.
+- `Spectrum` indices are integers: `spectrum[k]` is the value at the
+  frequency index `k` and iteration goes over the values; slices,
+  lists and masks raise `TypeError` (they returned arrays of values:
+  a part of a spectrum is not a spectrum, its frequency axis starts at
+  0 Hz). Use `spectrum.data[...]`.
+- `Spectrum.summary()` (and `str`, `info()`) gives one line in the
+  form of `Record.summary()`: `Spectrum <sid>: <n> frequencies, 0 -
+  <fmax> Hz, step <df> Hz, from <n> samples at <rate> Hz[, units ...
+  (time series)][, event ...]` (it read `source identifier ...,
+  frequency step ... Hz, time series of ... samples at ... s`).
+- `Record.from_spectrum(spectrum)` is a classmethod that builds a new
+  record, as `Spectrum.from_record`: it replaced the samples and the
+  header of the record it was called on and accepted any object with a
+  `to_record` method. Write `record = Record.from_spectrum(spectrum)`
+  (or `spectrum.to_record()`); other objects raise `TypeError`.
 - `Spectrum.filter` applies the filter of `Record.filter`: the digital
   Butterworth filter at the sampling rate of the spectrum, `|H|^2`
   with zero phase (-6 dB at the corners, as the forward-backward

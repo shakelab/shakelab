@@ -332,14 +332,16 @@ from samples; both keep the scaling of §1:
 
 ```python
 import numpy as np
+from shakelab.signals.base import Record
 from shakelab.signals.io import reader
 from shakelab.signals.spectrum import Spectrum
 
 acc = reader("acceleration.asc")[0][0]      # 200 Hz, 40000 samples, cm/s**2
 spectrum = acc.to_spectrum()        # or Spectrum.from_record(acc)
 spectrum.info()
-# source identifier IV.MODE..HNZ, 20001 frequencies, frequency step
-# 0.005 Hz, time series of 40000 samples at 0.005 s
+# Spectrum IV.MODE..HNZ: 20001 frequencies, 0 - 100 Hz, step 0.005 Hz,
+# from 40000 samples at 200 Hz, units CM/S**2 (time series), event
+# IT-2012-0008
 
 padded = Spectrum.from_samples(acc.data, acc.delta, 65536)  # zero padding
 ```
@@ -367,12 +369,14 @@ domain:
 
 ```python
 record = spectrum.to_record()       # new Record with the header
+record = Record.from_spectrum(spectrum)     # the same, from the class
 samples = spectrum.to_samples()     # the samples only
-acc.from_spectrum(spectrum)         # replaces the samples of acc, in place
 ```
 
-`to_record()` returns a new record; `Record.from_spectrum` changes the
-record it is called on (§14).
+`to_record()` and the classmethod `Record.from_spectrum` build a new
+record, as `to_spectrum()` and `Spectrum.from_record` build a new
+spectrum; `Record.from_spectrum` takes only a `Spectrum` (a
+`TypeError` otherwise).
 
 ### 6.2 Attributes, indexing, operators
 
@@ -384,24 +388,51 @@ spectrum.amplitude                  # |X| in cm/s**2 * s = cm/s
 spectrum.phase                      # radians, (-pi, pi]
 spectrum.phase_unwrap               # unwrapped along frequency
 spectrum.data                       # complex values
-spectrum[10], spectrum[100:200]     # values (NumPy indexing of data)
+spectrum[10], spectrum[-1]          # values at the frequency indices 10, 20000
+spectrum.data[100:200]              # several values: index the array
+spectrum[100:200]                   # TypeError: a part is not a spectrum
 len(spectrum)                       # 20001
 spectrum.head.units                 # 'CM/S**2', the units of the record
 ```
 
-The units of the header remain those of the time series; the
-spectrum is in those units times seconds. The operators `*` and `/`
-combine a spectrum with a number or with a spectrum on the same
-frequency axis (same `nsamp` and `delta`), returning a new spectrum:
+An integer gives the value at that frequency index, and iteration
+goes over the values; a slice, a list or a mask raises a `TypeError`,
+since a part of the spectrum (a band that does not start at 0 Hz) is
+not a `Spectrum`: index `spectrum.data` instead. The units of the
+header remain those of the time series; the
+spectrum is in those units times seconds. The operators combine a
+spectrum with a number, with a spectrum on the same frequency axis
+(same `nsamp` and `delta`), value by value, or with an instrumental
+response, as on records, and return a new spectrum with the header of
+the spectrum on the left:
 
 ```python
 filtered = spectrum * lowpass       # multiply by a transfer function
 ratio = spectrum / spectrum         # 1 everywhere (spectral ratio)
 half = spectrum / 2
+total = spectrum + spectrum         # the spectrum of acc + acc
+residual = spectrum - spectrum      # zeros
+mean = sum([spectrum, half]) / 2    # sum starts from 0
+
+raw = reader("waveforms.mseed", metadata="station.xml")["IV.MODE..HNZ"][0]
+raw.detrend()
+raw.taper(5.0)
+counts = raw.to_spectrum()
+ground = counts / raw.response      # response removed (deconvolve_response)
+back = ground * raw.response        # response applied (convolve_response)
+2 / spectrum                        # TypeError: no implicit inverse
 ```
 
-Spectra on different axes raise a `ValueError`, other operands a
-`TypeError`, and division by zero a `ZeroDivisionError`.
+`+` and `-` are linear: the sum of two spectra is the spectrum of the
+sum of the time series. A response is a stage, a `StageSet`, a
+`ChannelEpoch` or a `MetadataCollection`; `/` removes it with the
+default options of `deconvolve_response` (water level 60 dB, §6.3),
+`*` applies it. A number divided by a spectrum is not defined (the
+inverse needs a regularization: `invert`, §6.3). Spectra on different
+axes raise a `ValueError`, other operands a `TypeError`, and division
+by zero a `ZeroDivisionError`. NumPy numbers behave as Python numbers
+(`np.float64(2) * spectrum` is a spectrum); NumPy functions applied to
+a spectrum raise a `TypeError`: apply them to `spectrum.data`.
 
 ### 6.3 Processing
 
@@ -416,10 +447,11 @@ x = spectrum.copy()
 x.filter(highpass=0.5, lowpass=10.0, method="sharp")  # zero outside the band
 x.filter(lowpass=10.0, method="sharp", causal=True)   # ValueError: zero phase only
 
-smooth = spectrum.copy()
-smooth.logsmooth()                  # Gaussian, sigma 0.2, phase smoothed too
+gauss = spectrum.copy()
+gauss.smooth()                      # Gaussian, sigma 0.2, phase smoothed too
 ko = spectrum.copy()
-ko.logsmooth(method="konno-ohmachi", bandwidth=40.0, phase=False)
+ko.smooth(method="konno-ohmachi", bandwidth=40.0, phase=False)
+ko.smooth(method="konno-ohmachi", sigma=0.1)  # TypeError: an option of "gaussian"
 
 values = spectrum.interpolate([1.0, 2.5])   # complex values at any frequency
 inverse = spectrum.copy()
@@ -440,9 +472,12 @@ agree within $`10^{-13}`$ away from the first and last 30 s).
 band to zero; it has zero phase only and does not use `order`. The
 corners are validated as on records (below the Nyquist frequency,
 `highpass < lowpass`), and all the options are passed by name.
-`logsmooth(sigma, truncation,
-method, bandwidth, phase)` smooths in logarithmic frequency (§2);
-with `phase=False` the phase is kept as it is. `interpolate` raises a
+`smooth(*, method, sigma, truncation, bandwidth, phase)` smooths in
+logarithmic frequency (§2), with options by name: `sigma` and
+`truncation` (default 0.2 and 3) belong to the Gaussian kernel,
+`bandwidth` (default 40) to the Konno-Ohmachi window, and an option of
+the other method raises a `TypeError`; with `phase=False` the phase is
+kept as it is. `interpolate` raises a
 `ValueError` outside the frequency axis.
 
 The response methods of [`response.md`](response.md) exist on spectra
@@ -494,11 +529,12 @@ order)` designs the digital filter of `Record.filter` and
 `Spectrum.filter` as second-order sections, and
 `butterworth_response(freq, sample_rate, *, highpass, lowpass, order,
 causal)` gives its response at any frequency, $`|H|^2`$ or $`H`$.
-`smooth(freq, values, method, center, sigma, truncation, bandwidth)`
-smooths real values and can compute them at other centre frequencies
+`smooth(freq, values, *, method, center, sigma, truncation,
+bandwidth)` smooths real values and can compute them at other centre frequencies
 (`center`), for example on a logarithmic grid; `smooth_amplitude`
 keeps the phase, `smooth_amplitude_phase` smooths the log-amplitude
-and the unwrapped phase (the method used by `Spectrum.logsmooth`).
+and the unwrapped phase (the method used by `Spectrum.smooth`); their
+options go by name, with the same rule on the options of each method.
 
 ## 8. Spectrogram
 
@@ -707,7 +743,7 @@ proper is its modulus divided by the mean of the diagonal.
 ```python
 acc = reader("acceleration.asc")[0][0]
 fas = acc.to_spectrum()
-fas.logsmooth(method="konno-ohmachi", bandwidth=40.0, phase=False)
+fas.smooth(method="konno-ohmachi", bandwidth=40.0, phase=False)
 band = (fas.frequency >= 0.1) & (fas.frequency <= 25.0)
 peak = fas.frequency[band][np.argmax(fas.amplitude[band])]
 print(round(peak, 2), "Hz")         # largest smoothed amplitude: 2.22 Hz
@@ -791,7 +827,7 @@ record the same waves and low where incoherent noise dominates.
 ## 13. Validation
 
 The modules are covered by the tests of `tests/signals/`
-(`test_fourier.py`, 30 tests; `test_spectrum.py`, 21;
+(`test_fourier.py`, 31 tests; `test_spectrum.py`, 27;
 `test_spectrogram.py`, 25; `test_windowing.py`, 23;
 `test_crossspectral.py`, 20). The main checks:
 
@@ -828,13 +864,9 @@ The modules are covered by the tests of `tests/signals/`
 - **Stockwell transform.** Memory and time grow with the square of the
   number of samples when all the frequencies are computed; requested
   frequencies are rounded to the DFT grid and merged without notice.
-- **Interface asymmetries** (under review): `Spectrum` has `*` and `/`
-  with numbers and spectra, but not with responses (unlike records) and
-  no `+` or `-`; `wft_transform` returns times and the other transforms
-  do not; `Record.from_spectrum` works in place while
-  `Spectrum.to_record` returns a new record; `split_record` returns a
-  list, not a stream; `Spectrum.logsmooth` corresponds to
-  `fourier.smooth`.
+- **Interface asymmetries** (under review): `wft_transform` returns
+  times and the other transforms do not; `split_record` returns a
+  list, not a stream.
 
 ## 15. References
 

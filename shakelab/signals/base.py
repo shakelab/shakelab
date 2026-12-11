@@ -2302,41 +2302,41 @@ class Record:
 
         return Spectrogram.from_record(self, method, **options)
 
-    def from_spectrum(self, spectrum: Spectrum) -> None:
+    @classmethod
+    def from_spectrum(cls, spectrum: Spectrum) -> Record:
         """
-        Replace the record with the inverse transform of a spectrum.
+        Return the record of a spectrum (the inverse transform).
 
         Parameters
         ----------
-        spectrum : object
-            Object exposing a callable ``to_record()`` method.
+        spectrum : Spectrum
+            Spectrum with a sampling interval.
+
+        Returns
+        -------
+        Record
+            New record with ``spectrum.nsamp`` samples and a copy of the
+            header of the spectrum.
 
         Raises
         ------
         TypeError
-            If the supplied object does not expose ``to_record()`` or if
-            the conversion does not return a Record.
+            If ``spectrum`` is not a Spectrum.
+        ValueError
+            If the spectrum has no sampling interval.
 
         Notes
         -----
-        The operation is performed in place. The converted header is
-        copied so that its parent always refers to the current Record.
+        The same as :meth:`shakelab.signals.spectrum.Spectrum.to_record`;
+        :meth:`to_spectrum` is the inverse.
         """
-        to_record = getattr(spectrum, "to_record", None)
+        # Spectrum sits above Record in the import hierarchy.
+        from shakelab.signals.spectrum import Spectrum
 
-        if not callable(to_record):
-            raise TypeError(
-                "spectrum must expose a callable to_record() method"
-            )
+        if not isinstance(spectrum, Spectrum):
+            raise TypeError("spectrum must be a Spectrum")
 
-        record = to_record()
-
-        if not isinstance(record, Record):
-            raise TypeError(
-                "spectrum.to_record() must return a Record"
-            )
-
-        self._replace_from_record(record)
+        return spectrum.to_record()
 
     def convolve(
         self,

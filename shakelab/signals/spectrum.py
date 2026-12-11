@@ -44,15 +44,15 @@ Conventions
 
 from __future__ import annotations
 
-from numbers import Number
-from typing import Any, Optional
+from numbers import Integral, Number
+from typing import Any, Iterator, Optional
 
 import numpy as np
 
 from shakelab.signals import fourier
 from shakelab.signals import metadata
 from shakelab.signals import response
-from shakelab.signals.base import Record, _check_units
+from shakelab.signals.base import Record, _check_units, _response_types
 from shakelab.signals.header import Header
 
 __all__ = ["Spectrum"]
@@ -264,8 +264,42 @@ class Spectrum:
     def __len__(self) -> int:
         return self.nfreq
 
-    def __getitem__(self, item: Any) -> Any:
+    def __getitem__(self, item: Any) -> complex:
+        """
+        Return the value at a frequency index.
+
+        Parameters
+        ----------
+        item : int
+            Index of the frequency (negative from the end).
+
+        Returns
+        -------
+        complex
+            Spectral value.
+
+        Raises
+        ------
+        TypeError
+            If ``item`` is not an integer: a part of the spectrum is not
+            a spectrum (the frequency axis starts at 0 Hz); use
+            ``spectrum.data[...]`` for slices and arrays of values.
+        IndexError
+            If the index is out of range.
+        """
+        if not isinstance(item, Integral) or isinstance(
+            item, (bool, np.bool_)
+        ):
+            raise TypeError(
+                "spectrum indices must be integers; use "
+                "spectrum.data[...] for slices and arrays"
+            )
+
         return self.data[item]
+
+    def __iter__(self) -> Iterator[complex]:
+        """Iterate over the spectral values."""
+        return iter(self.data)
 
     def __repr__(self) -> str:
         return (
@@ -283,13 +317,30 @@ class Spectrum:
         Returns
         -------
         str
-            Source identifier, frequencies and time series.
+            One line, as for a Record: source identifier, number of
+            frequencies, frequency range and step, number of samples and
+            sampling rate of the time series, and its units and event
+            identifier when they are known.
         """
-        return (
-            f"source identifier {self.head.sid}, {self.nfreq} "
-            f"frequencies, frequency step {self.dfreq} Hz, time series "
-            f"of {self.nsamp} samples at {self.delta} s"
-        )
+        nfreq = self.nfreq
+        parts = [f"{nfreq} frequenc{'y' if nfreq == 1 else 'ies'}"]
+        samples = f"{self.nsamp} sample" + ("" if self.nsamp == 1 else "s")
+
+        if self.delta is None:
+            parts.append(f"from {samples}, no sampling rate")
+        else:
+            if nfreq:
+                parts.append(f"0 - {self.frequency[-1]:g} Hz")
+            parts.append(f"step {self.dfreq:.4g} Hz")
+            parts.append(f"from {samples} at {1.0 / self.delta:g} Hz")
+
+        if self.head.units is not None:
+            parts.append(f"units {self.head.units} (time series)")
+
+        if self.head.eid is not None:
+            parts.append(f"event {self.head.eid}")
+
+        return f"Spectrum {self.head.sid}: " + ", ".join(parts)
 
     def info(self) -> None:
         """Print the description of the spectrum (see :meth:`summary`)."""
@@ -340,41 +391,212 @@ class Spectrum:
 
     # -- arithmetic -----------------------------------------------------
 
-    def _operand(self, value: Any, name: str) -> Any:
-        """Return the array or scalar to combine with the data."""
-        if isinstance(value, Number) and not isinstance(value, bool):
+    # NumPy defers to the operators of the spectrum: ``np.float64(2) *
+    # spectrum`` is a Spectrum, and NumPy functions applied to a
+    # spectrum raise TypeError (apply them to ``spectrum.data``).
+    __array_ufunc__ = None
+
+    def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:
+        """
+        Return the spectral values as an array (``numpy.asarray``).
+        """
+        if copy is False and dtype is not None and (
+            np.dtype(dtype) != self.data.dtype
+        ):
+            raise ValueError(
+                "a copy is needed to convert the values to that type"
+            )
+
+        array = self.data if dtype is None else self.data.astype(dtype)
+
+        return array.copy() if copy else array
+
+    def _operand(self, value: Any) -> Any:
+        """
+        Return the number or the values to combine with the data.
+
+        None is returned for unsupported operands.
+        """
+        if isinstance(value, Number) and not isinstance(
+            value, (bool, np.bool_)
+        ):
             return value
 
         if isinstance(value, Spectrum):
-            if value.nsamp != self.nsamp or not np.isclose(
-                value.delta, self.delta, rtol=1e-9, atol=0.0
+            if value.nsamp != self.nsamp or (
+                (value.delta is None) != (self.delta is None)
+            ) or (
+                self.delta is not None
+                and not np.isclose(value.delta, self.delta, rtol=1e-9,
+                                   atol=0.0)
             ):
                 raise ValueError(
                     "spectra have different frequency axes"
                 )
             return value.data
 
-        raise TypeError(
-            f"unsupported operand type for Spectrum {name}: "
-            f"{type(value).__name__}"
-        )
+        return None
 
-    def __mul__(self, value: Any) -> Spectrum:
+    def _combined(self, values: Any) -> Spectrum:
+        """
+        Return a copy of the spectrum with other values.
+        """
         result = self.copy()
-        result.data = self.data * self._operand(value, "multiplication")
+        result.data = np.asarray(values, dtype=complex)
         return result
 
-    __rmul__ = __mul__
+    def __add__(self, value: Any) -> Spectrum:
+        """
+        Return the sum with a number or a spectrum.
+
+        Parameters
+        ----------
+        value : Number or Spectrum
+            A number added to every value, or a spectrum on the same
+            frequency axis (same ``nsamp`` and ``delta``), added value
+            by value: the spectrum of the sum of the time series.
+
+        Returns
+        -------
+        Spectrum
+            New spectrum, with the header of this spectrum.
+
+        Raises
+        ------
+        TypeError
+            If the operand is unsupported.
+        ValueError
+            If the spectra have different frequency axes.
+        """
+        operand = self._operand(value)
+
+        if operand is None:
+            return NotImplemented
+
+        return self._combined(self.data + operand)
+
+    def __radd__(self, value: Any) -> Spectrum:
+        """
+        Return a number plus the spectrum (also ``sum`` of spectra).
+        """
+        if isinstance(value, Spectrum):
+            return NotImplemented
+
+        return self.__add__(value)
+
+    def __sub__(self, value: Any) -> Spectrum:
+        """
+        Return the difference with a number or a spectrum.
+
+        See :meth:`__add__` for the operands.
+        """
+        operand = self._operand(value)
+
+        if operand is None:
+            return NotImplemented
+
+        return self._combined(self.data - operand)
+
+    def __rsub__(self, value: Any) -> Spectrum:
+        """
+        Return a number minus the spectrum.
+        """
+        operand = self._operand(value)
+
+        if operand is None or isinstance(value, Spectrum):
+            return NotImplemented
+
+        return self._combined(operand - self.data)
+
+    def __mul__(self, value: Any) -> Spectrum:
+        """
+        Return the product with a number, a spectrum or a response.
+
+        Parameters
+        ----------
+        value : Number, Spectrum or response
+            A number; a spectrum on the same frequency axis (e.g. a
+            transfer function), multiplied value by value; or an
+            instrumental response, i.e. a stage, a stage set, a channel
+            epoch or a metadata collection, applied as by
+            :meth:`convolve_response`.
+
+        Returns
+        -------
+        Spectrum
+            New spectrum, with the header of this spectrum.
+
+        Raises
+        ------
+        TypeError
+            If the operand is unsupported.
+        ValueError
+            If the spectra have different frequency axes, or as
+            :meth:`convolve_response`.
+        """
+        if isinstance(value, _response_types()):
+            result = self.copy()
+            result.convolve_response(value)
+            return result
+
+        operand = self._operand(value)
+
+        if operand is None:
+            return NotImplemented
+
+        return self._combined(self.data * operand)
+
+    def __rmul__(self, value: Any) -> Spectrum:
+        """
+        Return a number or a response times the spectrum.
+        """
+        if isinstance(value, Spectrum):
+            return NotImplemented
+
+        return self.__mul__(value)
 
     def __truediv__(self, value: Any) -> Spectrum:
-        operand = self._operand(value, "division")
+        """
+        Return the quotient by a number, a spectrum or a response.
+
+        Parameters
+        ----------
+        value : Number, Spectrum or response
+            A number; a spectrum on the same frequency axis, divided
+            value by value (exact, e.g. a spectral ratio); or an
+            instrumental response (a stage, a stage set, a channel
+            epoch or a metadata collection), removed as by
+            :meth:`deconvolve_response` with its defaults.
+
+        Returns
+        -------
+        Spectrum
+            New spectrum, with the header of this spectrum.
+
+        Raises
+        ------
+        TypeError
+            If the operand is unsupported.
+        ValueError
+            If the spectra have different frequency axes, or as
+            :meth:`deconvolve_response`.
+        ZeroDivisionError
+            If the numerical divisor is zero.
+        """
+        if isinstance(value, _response_types()):
+            result = self.copy()
+            result.deconvolve_response(value)
+            return result
+
+        operand = self._operand(value)
+
+        if operand is None:
+            return NotImplemented
 
         if isinstance(operand, Number) and operand == 0:
             raise ZeroDivisionError("cannot divide a Spectrum by zero")
 
-        result = self.copy()
-        result.data = self.data / operand
-        return result
+        return self._combined(self.data / operand)
 
     # -- processing -----------------------------------------------------
 
@@ -657,12 +879,13 @@ class Spectrum:
         if sens.input_units:
             self.head.units = sens.input_units
 
-    def logsmooth(
+    def smooth(
         self,
-        sigma: float = 0.2,
-        truncation: float = 3.0,
+        *,
         method: str = "gaussian",
-        bandwidth: float = 40.0,
+        sigma: Optional[float] = None,
+        truncation: Optional[float] = None,
+        bandwidth: Optional[float] = None,
         phase: bool = True,
     ) -> None:
         """
@@ -670,37 +893,53 @@ class Spectrum:
 
         Parameters
         ----------
-        sigma, truncation : float, optional
-            Width and truncation of the Gaussian kernel (natural-log
-            frequency units).
         method : str, optional
             ``"gaussian"`` (default) or ``"konno-ohmachi"``.
+        sigma, truncation : float, optional
+            Width (natural-log frequency units, default 0.2) and
+            truncation (in units of ``sigma``, default 3) of the
+            Gaussian kernel; ``"gaussian"`` only.
         bandwidth : float, optional
-            Bandwidth coefficient of the Konno-Ohmachi window.
+            Bandwidth coefficient of the Konno-Ohmachi window (default
+            40; larger values give a narrower window);
+            ``"konno-ohmachi"`` only.
         phase : bool, optional
             If True (default), smooth log-amplitude and unwrapped phase
             (:func:`~shakelab.signals.fourier.smooth_amplitude_phase`);
             otherwise smooth only the log-amplitude and keep the phase
             (:func:`~shakelab.signals.fourier.smooth_amplitude`).
 
+        Raises
+        ------
+        TypeError
+            If an option of the other method is given, or an option is
+            passed by position.
+        ValueError
+            If the method or the kernel parameters are invalid.
+
         Notes
         -----
-        The zero-frequency value is not smoothed.
+        The zero-frequency value is not smoothed. Both kernels work in
+        logarithmic frequency (see
+        :func:`shakelab.signals.fourier.smooth`).
         """
-        options = dict(
-            method=method,
-            sigma=sigma,
-            truncation=truncation,
-            bandwidth=bandwidth,
-        )
+        options = {
+            name: value
+            for name, value in (
+                ("sigma", sigma),
+                ("truncation", truncation),
+                ("bandwidth", bandwidth),
+            )
+            if value is not None
+        }
 
         if phase:
             self.data = fourier.smooth_amplitude_phase(
-                self.frequency, self.data, **options
+                self.frequency, self.data, method=method, **options
             )
         else:
             self.data = fourier.smooth_amplitude(
-                self.frequency, self.data, **options
+                self.frequency, self.data, method=method, **options
             )
 
     def _require_delta(self) -> None:

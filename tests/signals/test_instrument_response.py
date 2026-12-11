@@ -647,6 +647,32 @@ def test_spectrum_response_round_trip():
     )
 
 
+def test_spectrum_response_operators():
+    """
+    * and / with a response apply and remove it, as on records.
+
+    They raised TypeError on spectra.
+    """
+    spectrum = _record().to_spectrum()
+    epoch = _velocimeter()
+
+    applied = spectrum * epoch
+    expected = spectrum.copy()
+    expected.convolve_response(epoch)
+    np.testing.assert_array_equal(applied.data, expected.data)
+    np.testing.assert_array_equal((epoch * spectrum).data, applied.data)
+    np.testing.assert_array_equal(
+        (spectrum * epoch.response).data, applied.data
+    )
+
+    removed = applied / epoch
+    expected = applied.copy()
+    expected.deconvolve_response(epoch)
+    np.testing.assert_array_equal(removed.data, expected.data)
+    assert applied.head.units == "V" and removed.head.units == "m/s"
+    assert spectrum.head.units == _record().head.units
+
+
 def test_record_response_round_trip():
     """Convolution and deconvolution of a record restore the signal."""
     record = _record()
