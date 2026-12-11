@@ -21,7 +21,9 @@ Frequency-domain representation of waveforms.
 This module provides :class:`Spectrum`, the frequency-domain
 counterpart of :class:`~shakelab.signals.base.Record`: a one-sided
 complex spectrum together with the metadata of the corresponding time
-series.
+series; and :class:`SpectrumCollection`, a sequence of spectra (the
+channels of an event, the windows of a noise recording) with selection,
+processing and statistics across spectra.
 
 Design choices
 --------------
@@ -44,18 +46,27 @@ Conventions
 
 from __future__ import annotations
 
-from numbers import Integral, Number
-from typing import Any, Iterator, Optional
+from numbers import Integral, Number, Real
+from typing import Any, Iterable, Iterator, Optional, Sequence
 
 import numpy as np
 
 from shakelab.signals import fourier
 from shakelab.signals import metadata
 from shakelab.signals import response
-from shakelab.signals.base import Record, _check_units, _response_types
+from shakelab.signals.base import (
+    Record,
+    StreamCollection,
+    _check_units,
+    _eid_matches,
+    _eid_patterns,
+    _response_types,
+    _sid_patterns,
+    _time_bounds,
+)
 from shakelab.signals.header import Header
 
-__all__ = ["Spectrum"]
+__all__ = ["Spectrum", "SpectrumCollection"]
 
 
 # ----------------------------------------------------------------------------
@@ -378,6 +389,11 @@ class Spectrum:
     def amplitude(self) -> np.ndarray:
         """Amplitude (modulus) of the spectrum."""
         return np.abs(self.data)
+
+    @property
+    def power(self) -> np.ndarray:
+        """Squared modulus of the spectrum."""
+        return np.abs(self.data) ** 2
 
     @property
     def phase(self) -> np.ndarray:
@@ -945,3 +961,755 @@ class Spectrum:
     def _require_delta(self) -> None:
         if self.delta is None:
             raise ValueError("the sampling interval is not defined")
+
+
+# ----------------------------------------------------------------------------
+# SpectrumCollection
+# ----------------------------------------------------------------------------
+
+
+class SpectrumCollection:
+    """
+    Sequence of spectra.
+
+    A collection holds the spectra of several channels, of several
+    windows of one channel, or both: each spectrum keeps the header of
+    its time series (source identifier, event, start time). It follows
+    the rule of the waveform containers: an integer gives a spectrum, a
+    slice a new collection, and the processing methods and operators
+    of :class:`Spectrum` apply to every spectrum.
+
+    Parameters
+    ----------
+    spectra : iterable of Spectrum, optional
+        Initial spectra; copies are stored.
+
+    Attributes
+    ----------
+    spectrum : list of Spectrum
+        The spectra, in order.
+
+    Raises
+    ------
+    TypeError
+        If an item is not a Spectrum.
+
+    Examples
+    --------
+    >>> windows = data.split(60.0, overlap=0.5)
+    >>> spectra = windows.to_spectrum()
+    >>> z = spectra.select("*.HNZ")
+    >>> mean = z.mean(average="geometric")
+    """
+
+    def __init__(self, spectra: Optional[Iterable[Spectrum]] = None) -> None:
+        self.spectrum: list[Spectrum] = []
+
+        if spectra is not None:
+            for item in spectra:
+                if not isinstance(item, Spectrum):
+                    raise TypeError(
+                        "a SpectrumCollection holds Spectrum objects"
+                    )
+                self.spectrum.append(item.copy())
+
+    @classmethod
+    def _from_spectra(cls, spectra: Iterable[Spectrum]) -> SpectrumCollection:
+        """
+        Return a collection that stores the given spectra (no copies).
+        """
+        collection = cls()
+        collection.spectrum = list(spectra)
+        return collection
+
+    # -- sequence -----------------------------------------------------
+
+    def __len__(self) -> int:
+        return len(self.spectrum)
+
+    def __iter__(self) -> Iterator[Spectrum]:
+        return iter(self.spectrum)
+
+    def __getitem__(self, item: Any) -> Any:
+        """
+        Return a stored spectrum or a new collection.
+
+        Parameters
+        ----------
+        item : int or slice
+            Position of a spectrum, or a slice.
+
+        Returns
+        -------
+        Spectrum or SpectrumCollection
+            The stored spectrum for an integer; a new collection of
+            copies for a slice.
+
+        Raises
+        ------
+        TypeError
+            If ``item`` is neither an integer nor a slice (use
+            :meth:`select` for channels and times).
+        IndexError
+            If the position is out of range.
+        """
+        if isinstance(item, slice):
+            return SpectrumCollection(self.spectrum[item])
+
+        if isinstance(item, Integral) and not isinstance(
+            item, (bool, np.bool_)
+        ):
+            return self.spectrum[item]
+
+        raise TypeError(
+            "collection indices must be integers or slices; use "
+            "select() for channels and times"
+        )
+
+    def __contains__(self, item: Any) -> bool:
+        """
+        Tell whether a spectrum is stored in the collection (identity).
+
+        Raises
+        ------
+        TypeError
+            If ``item`` is not a Spectrum.
+        """
+        if not isinstance(item, Spectrum):
+            raise TypeError("only a Spectrum can be in a SpectrumCollection")
+
+        return any(item is spectrum for spectrum in self.spectrum)
+
+    def __repr__(self) -> str:
+        return f"SpectrumCollection(nspectra={len(self)}, sid={self.sid!r})"
+
+    def __str__(self) -> str:
+        return self.summary()
+
+    def append(self, item: Any) -> None:
+        """
+        Append a copy of a spectrum, or of the spectra of a collection.
+
+        Parameters
+        ----------
+        item : Spectrum or SpectrumCollection
+            Spectrum or spectra to append.
+
+        Raises
+        ------
+        TypeError
+            If ``item`` is of another type.
+        """
+        if isinstance(item, Spectrum):
+            self.spectrum.append(item.copy())
+        elif isinstance(item, SpectrumCollection):
+            self.spectrum.extend(spectrum.copy() for spectrum in item)
+        else:
+            raise TypeError(
+                "only a Spectrum or a SpectrumCollection can be appended"
+            )
+
+    def copy(self) -> SpectrumCollection:
+        """Return an independent copy of the collection."""
+        return SpectrumCollection(self.spectrum)
+
+    # -- description ----------------------------------------------------
+
+    def summary(self) -> str:
+        """
+        Return a description of the collection as text.
+
+        Returns
+        -------
+        str
+            A first line with the number of spectra and channels and the
+            time span of their time series, then one line per spectrum:
+            position, source identifier, start time of the time series,
+            number of frequencies and frequency step.
+        """
+        if not self.spectrum:
+            return "SpectrumCollection: no spectra"
+
+        count = len(self.spectrum)
+        channels = len(self.sid)
+        head = (
+            f"SpectrumCollection: {count} spectr{'um' if count == 1 else 'a'}"
+            f", {channels} channel{'' if channels == 1 else 's'}"
+        )
+        start, end = self.starttime, self.endtime
+
+        if start is not None and end is not None:
+            head += f", {start} - {end}"
+
+        lines = [head]
+        index_width = len(str(count - 1))
+        sid_width = max(len(str(spectrum.head.sid)) for spectrum in self)
+
+        for index, spectrum in enumerate(self.spectrum):
+            time = spectrum.head.time
+            step = spectrum.dfreq
+            lines.append(
+                f"  {index:>{index_width}}  "
+                f"{str(spectrum.head.sid):<{sid_width}}  "
+                f"{'no start time' if time is None else time}, "
+                f"{spectrum.nfreq} frequencies"
+                + ("" if step is None else f", step {step:.4g} Hz")
+            )
+
+        return "\n".join(lines)
+
+    def info(self) -> None:
+        """Print the description of the collection (see :meth:`summary`)."""
+        print(self.summary())
+
+    # -- properties -----------------------------------------------------
+
+    @property
+    def sid(self) -> list:
+        """Source identifiers of the spectra, without repetitions."""
+        identifiers = []
+
+        for spectrum in self.spectrum:
+            if spectrum.head.sid not in identifiers:
+                identifiers.append(spectrum.head.sid)
+
+        return identifiers
+
+    @property
+    def starttime(self) -> Any:
+        """
+        Earliest start time of the time series, or None.
+
+        None if the collection is empty or a spectrum has no start time.
+        """
+        spans = [_span(spectrum) for spectrum in self.spectrum]
+
+        if not spans or any(span is None for span in spans):
+            return None
+
+        return min(span[0] for span in spans)
+
+    @property
+    def endtime(self) -> Any:
+        """
+        Latest time of the last sample of the time series, or None.
+
+        None if the collection is empty or a spectrum has no start time.
+        """
+        spans = [_span(spectrum) for spectrum in self.spectrum]
+
+        if not spans or any(span is None for span in spans):
+            return None
+
+        return max(span[1] for span in spans)
+
+    @property
+    def frequency(self) -> np.ndarray:
+        """
+        Common frequency axis, in Hz.
+
+        Raises
+        ------
+        ValueError
+            If the collection is empty or the spectra have different
+            frequency axes.
+        """
+        return self._common().frequency
+
+    @property
+    def data(self) -> np.ndarray:
+        """
+        Spectral values, one row per spectrum (a new array).
+
+        Raises
+        ------
+        ValueError
+            If the collection is empty or the spectra have different
+            frequency axes.
+        """
+        self._common()
+        return np.vstack([spectrum.data for spectrum in self.spectrum])
+
+    @property
+    def amplitude(self) -> np.ndarray:
+        """Amplitudes, one row per spectrum (see :attr:`data`)."""
+        return np.abs(self.data)
+
+    # -- selection -----------------------------------------------------
+
+    def select(
+        self,
+        sid: Any = None,
+        starttime: Any = None,
+        endtime: Any = None,
+        *,
+        eid: Any = None,
+        duration: Optional[Real] = None,
+    ) -> SpectrumCollection:
+        """
+        Return the spectra of some channels, events or times.
+
+        Parameters
+        ----------
+        sid : str or list of str, optional
+            Channel pattern (``NET.STA.LOC.CHA`` with ``*``, ``?``,
+            ``[...]``, ``{A,B}``) or list of patterns. Default: all.
+        starttime, endtime : Date or str, optional
+            Absolute time window: a spectrum is selected if its time
+            series has a sample within the window (bounds included).
+        eid : str or list of str, optional
+            Event identifier or pattern with ``*`` and ``?``. Passed by
+            name.
+        duration : float, optional
+            Seconds after ``starttime``, instead of ``endtime``. Passed
+            by name.
+
+        Returns
+        -------
+        SpectrumCollection
+            New collection of copies, in the original order.
+
+        Raises
+        ------
+        TypeError
+            If a pattern or a window bound has the wrong type.
+        ValueError
+            If a pattern or the window is invalid, or a time window is
+            given and a spectrum has no start time.
+
+        Notes
+        -----
+        The rules are those of ``StreamCollection.select``; the spectra
+        are not cut (a spectrum describes its whole time series).
+        """
+        patterns = None if sid is None else _sid_patterns(sid, "sid")
+        events = _eid_patterns(eid)
+        start, end = _time_bounds(starttime, endtime, duration,
+                                  collection=True)
+        kept = []
+
+        for spectrum in self.spectrum:
+            head = spectrum.head
+
+            if patterns is not None and not any(
+                pattern.matches(head.sid) for pattern in patterns
+            ):
+                continue
+
+            if events is not None and not _eid_matches(head.eid, events):
+                continue
+
+            if start is not None or end is not None:
+                span = _span(spectrum)
+
+                if span is None:
+                    raise ValueError(
+                        f"{head.sid}: a spectrum without start time cannot "
+                        "be selected by time"
+                    )
+
+                if (start is not None and span[1] < start) or (
+                    end is not None and span[0] > end
+                ):
+                    continue
+
+            kept.append(spectrum.copy())
+
+        return SpectrumCollection._from_spectra(kept)
+
+    # -- processing ----------------------------------------------------
+
+    def filter(
+        self,
+        *,
+        highpass: Optional[float] = None,
+        lowpass: Optional[float] = None,
+        order: int = 4,
+        causal: bool = False,
+        method: str = "butterworth",
+    ) -> None:
+        """Filter every spectrum (see :meth:`Spectrum.filter`)."""
+        for spectrum in self.spectrum:
+            spectrum.filter(
+                highpass=highpass,
+                lowpass=lowpass,
+                order=order,
+                causal=causal,
+                method=method,
+            )
+
+    def smooth(
+        self,
+        *,
+        method: str = "gaussian",
+        sigma: Optional[float] = None,
+        truncation: Optional[float] = None,
+        bandwidth: Optional[float] = None,
+        phase: bool = True,
+    ) -> None:
+        """Smooth every spectrum (see :meth:`Spectrum.smooth`)."""
+        for spectrum in self.spectrum:
+            spectrum.smooth(
+                method=method,
+                sigma=sigma,
+                truncation=truncation,
+                bandwidth=bandwidth,
+                phase=phase,
+            )
+
+    def invert(
+        self, waterlevel: float = 60.0, method: str = "water"
+    ) -> None:
+        """Invert every spectrum (see :meth:`Spectrum.invert`)."""
+        for spectrum in self.spectrum:
+            spectrum.invert(waterlevel=waterlevel, method=method)
+
+    def convolve_response(
+        self, resp: Any = None, stages: Any = None
+    ) -> None:
+        """
+        Apply a response to every spectrum.
+
+        See :meth:`Spectrum.convolve_response`; without ``resp`` each
+        spectrum uses the metadata of its header.
+        """
+        for spectrum in self.spectrum:
+            spectrum.convolve_response(resp, stages=stages)
+
+    def deconvolve_response(
+        self,
+        resp: Any = None,
+        waterlevel: float = 60.0,
+        method: str = "water",
+        stages: Any = None,
+        prefilter: Optional[tuple] = None,
+    ) -> None:
+        """
+        Remove a response from every spectrum.
+
+        See :meth:`Spectrum.deconvolve_response`; without ``resp`` each
+        spectrum uses the metadata of its header.
+        """
+        for spectrum in self.spectrum:
+            spectrum.deconvolve_response(
+                resp,
+                waterlevel=waterlevel,
+                method=method,
+                stages=stages,
+                prefilter=prefilter,
+            )
+
+    def remove_sensitivity(self, resp: Any = None) -> None:
+        """
+        Divide every spectrum by its sensitivity.
+
+        See :meth:`Spectrum.remove_sensitivity`.
+        """
+        for spectrum in self.spectrum:
+            spectrum.remove_sensitivity(resp)
+
+    # -- arithmetic -----------------------------------------------------
+
+    def _arithmetic(self, value: Any, operation: Any, response: bool):
+        """
+        Apply a spectrum operator with a number (or a response) operand.
+        """
+        if (
+            isinstance(value, Number)
+            and not isinstance(value, (bool, np.bool_))
+        ) or (response and isinstance(value, _response_types())):
+            return SpectrumCollection._from_spectra(
+                operation(spectrum, value) for spectrum in self.spectrum
+            )
+
+        return NotImplemented
+
+    def __add__(self, value: Any) -> SpectrumCollection:
+        """Return a new collection with a number added to every value."""
+        return self._arithmetic(value, lambda s, v: s + v, False)
+
+    def __radd__(self, value: Any) -> SpectrumCollection:
+        """Return a number plus every value."""
+        return self._arithmetic(value, lambda s, v: v + s, False)
+
+    def __sub__(self, value: Any) -> SpectrumCollection:
+        """Return a new collection with a number subtracted."""
+        return self._arithmetic(value, lambda s, v: s - v, False)
+
+    def __rsub__(self, value: Any) -> SpectrumCollection:
+        """Return a number minus every value."""
+        return self._arithmetic(value, lambda s, v: v - s, False)
+
+    def __mul__(self, value: Any) -> SpectrumCollection:
+        """Return a new collection scaled by a number or a response."""
+        return self._arithmetic(value, lambda s, v: s * v, True)
+
+    def __rmul__(self, value: Any) -> SpectrumCollection:
+        """Return a number or a response times every spectrum."""
+        return self._arithmetic(value, lambda s, v: v * s, True)
+
+    def __truediv__(self, value: Any) -> SpectrumCollection:
+        """Return a new collection divided by a number or a response."""
+        return self._arithmetic(value, lambda s, v: s / v, True)
+
+    __array_ufunc__ = None
+
+    # -- statistics -----------------------------------------------------
+
+    def mean(
+        self,
+        *,
+        quantity: str = "amplitude",
+        average: str = "arithmetic",
+    ) -> Spectrum:
+        """
+        Return the mean across the spectra, frequency by frequency.
+
+        Parameters
+        ----------
+        quantity : {"amplitude", "power", "complex"}, optional
+            Averaged quantity: the amplitude ``|X|`` (default), the
+            power ``|X|**2``, or the complex values (a coherent mean,
+            arithmetic only).
+        average : {"arithmetic", "geometric"}, optional
+            Arithmetic mean (default) or geometric mean (the
+            exponential of the mean logarithm, used for spectral ratios
+            such as H/V).
+
+        Returns
+        -------
+        Spectrum
+            New spectrum with the header of the first spectrum. With
+            ``"amplitude"`` its values are the mean amplitudes; with
+            ``"power"`` they are the square roots of the mean powers,
+            so that its ``power`` attribute is the mean power; with
+            ``"complex"`` the mean complex values.
+
+        Raises
+        ------
+        ValueError
+            If the collection is empty, the spectra belong to several
+            channels (use :meth:`select`) or have different frequency
+            axes, or an option is invalid.
+
+        Notes
+        -----
+        The mean power is not normalized as a power spectral density
+        (no taper correction, no factor for a one-sided density); a
+        spectrum that is zero at a frequency makes the geometric mean
+        zero there.
+        """
+        if quantity not in ("amplitude", "power", "complex"):
+            raise ValueError(
+                "quantity must be 'amplitude', 'power' or 'complex'"
+            )
+
+        values = self._statistics_values(average)
+
+        if quantity == "complex":
+            if average != "arithmetic":
+                raise ValueError(
+                    "the mean of complex values is arithmetic only"
+                )
+            return self._statistics_result(values.mean(axis=0))
+
+        values = np.abs(values)
+
+        if quantity == "power":
+            values = values ** 2
+
+        if average == "geometric":
+            with np.errstate(divide="ignore"):
+                result = np.exp(np.log(values).mean(axis=0))
+        else:
+            result = values.mean(axis=0)
+
+        if quantity == "power":
+            result = np.sqrt(result)
+
+        return self._statistics_result(result)
+
+    def std(self, *, average: str = "arithmetic") -> Spectrum:
+        """
+        Return the standard deviation of the amplitudes.
+
+        Parameters
+        ----------
+        average : {"arithmetic", "geometric"}, optional
+            ``"arithmetic"`` (default): the sample standard deviation of
+            ``|X|``, in the units of the amplitudes. ``"geometric"``:
+            the exponential of the sample standard deviation of
+            ``log|X|``, a dimensionless factor (the mean times and
+            divided by it gives the range of one standard deviation).
+
+        Returns
+        -------
+        Spectrum
+            New spectrum (real values) with the header of the first
+            spectrum.
+
+        Raises
+        ------
+        ValueError
+            If there are fewer than two spectra, or as :meth:`mean`.
+
+        Notes
+        -----
+        The sample standard deviation divides by ``n - 1``.
+        """
+        values = np.abs(self._statistics_values(average))
+
+        if len(values) < 2:
+            raise ValueError(
+                "the standard deviation needs at least two spectra"
+            )
+
+        if average == "geometric":
+            with np.errstate(divide="ignore", invalid="ignore"):
+                result = np.exp(np.log(values).std(axis=0, ddof=1))
+        else:
+            result = values.std(axis=0, ddof=1)
+
+        return self._statistics_result(result)
+
+    def median(self) -> Spectrum:
+        """
+        Return the median of the amplitudes.
+
+        Returns
+        -------
+        Spectrum
+            New spectrum (real values) with the header of the first
+            spectrum; the median of the powers is its square.
+
+        Raises
+        ------
+        ValueError
+            As :meth:`mean`.
+        """
+        values = np.abs(self._statistics_values("arithmetic"))
+        return self._statistics_result(np.median(values, axis=0))
+
+    def percentile(self, q: Any) -> Any:
+        """
+        Return percentiles of the amplitudes.
+
+        Parameters
+        ----------
+        q : float or sequence of float
+            Percentile or percentiles, in ``[0, 100]``.
+
+        Returns
+        -------
+        Spectrum or tuple of Spectrum
+            One spectrum (real values, header of the first spectrum)
+            for a number, a tuple for a sequence.
+
+        Raises
+        ------
+        ValueError
+            If a percentile is outside ``[0, 100]``, or as :meth:`mean`.
+        """
+        values = np.abs(self._statistics_values("arithmetic"))
+        levels = np.asarray(q, dtype=float)
+
+        if levels.ndim > 1 or np.any((levels < 0) | (levels > 100)) or (
+            not np.all(np.isfinite(levels))
+        ):
+            raise ValueError("percentiles must be numbers in [0, 100]")
+
+        result = np.percentile(values, levels, axis=0)
+
+        if levels.ndim == 0:
+            return self._statistics_result(result)
+
+        return tuple(self._statistics_result(row) for row in result)
+
+    # -- conversion -----------------------------------------------------
+
+    def to_stream_collection(self) -> StreamCollection:
+        """
+        Return the time series of the spectra.
+
+        Returns
+        -------
+        StreamCollection
+            New collection with the record of every spectrum (see
+            :meth:`Spectrum.to_record`), grouped by channel.
+
+        Raises
+        ------
+        ValueError
+            If a spectrum has no sampling interval, or a record cannot
+            be stored (e.g. no source identifier).
+        """
+        collection = StreamCollection()
+
+        for spectrum in self.spectrum:
+            collection.append(spectrum.to_record())
+
+        return collection
+
+    # -- helpers --------------------------------------------------------
+
+    def _common(self) -> Spectrum:
+        """
+        Return the first spectrum, checking a common frequency axis.
+        """
+        if not self.spectrum:
+            raise ValueError("the collection is empty")
+
+        first = self.spectrum[0]
+
+        for spectrum in self.spectrum[1:]:
+            if spectrum.nsamp != first.nsamp or (
+                (spectrum.delta is None) != (first.delta is None)
+            ) or (
+                first.delta is not None
+                and not np.isclose(spectrum.delta, first.delta,
+                                   rtol=1e-9, atol=0.0)
+            ):
+                raise ValueError("spectra have different frequency axes")
+
+        return first
+
+    def _statistics_values(self, average: str) -> np.ndarray:
+        """
+        Return the values of the spectra of one channel, one row each.
+        """
+        if average not in ("arithmetic", "geometric"):
+            raise ValueError("average must be 'arithmetic' or 'geometric'")
+
+        if len(self.sid) > 1:
+            raise ValueError(
+                "statistics need the spectra of one channel; select one "
+                f"of {self.sid}"
+            )
+
+        return self.data
+
+    def _statistics_result(self, values: np.ndarray) -> Spectrum:
+        """
+        Return a copy of the first spectrum with other values.
+        """
+        result = self.spectrum[0].copy()
+        result.data = np.asarray(values, dtype=complex)
+        return result
+
+
+def _span(spectrum: Spectrum) -> Optional[tuple]:
+    """
+    Return the times of the first and last sample of the time series.
+
+    None if the spectrum has no start time; a spectrum without sampling
+    interval spans its start time only.
+    """
+    time = spectrum.head.time
+
+    if time is None:
+        return None
+
+    if spectrum.delta is None or spectrum.nsamp == 0:
+        return time, time
+
+    return time, time + (spectrum.nsamp - 1) * spectrum.delta

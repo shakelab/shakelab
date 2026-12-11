@@ -14,7 +14,7 @@ before the code changes.
 | Item | Value |
 | --- | --- |
 | Branch | `feature/signals-review`, from develop; used by the maintainer with Claude only, integrated into develop and master after review |
-| Last code revision | the commit that records this checkpoint (group 4b-ii, windows as streams) |
+| Last code revision | the commit that records this checkpoint (group 4b-ii, collection of spectra) |
 | Previous code revisions | [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
 
 ## Implemented
@@ -86,22 +86,32 @@ before the code changes.
   collection of streams), replacing `windowing.split_record`, which
   returned a list; `windowing` keeps the array primitives used by
   YARRAY and no longer imports `base`.
+- Group 4b-ii, collection of spectra: `SpectrumCollection`, a sequence
+  of spectra (channels, windows) with indexing, `select`, the
+  processing methods and operators of `Spectrum`, and statistics
+  across the spectra of one channel (`mean` of amplitude, power or
+  complex values, arithmetic or geometric; `std`, `median`,
+  `percentile`); `to_spectrum` on streams and collections;
+  `Spectrum.power`.
 
 User-visible changes and migration guidance are in the
 [changelog](../../CHANGELOG.md) (Unreleased). The guides of
 [`docs/signals/`](signals.md) describe the current behavior.
 
-Known limitations carried to later groups: `to_spectrum` and
-`spectrogram` exist only on records (a collection of spectra, a
-sequence of spectra for channels and noise windows, is the next
-commit); `circular` is experimental.
+Known limitations carried to later groups: `spectrogram` exists only
+on records; the mean power of a collection is not a power spectral
+density (group 5); `circular` is experimental.
 
 ## Verification
 
-- Group 4b-ii, windows, before the commit: full `tests/` in the Linux
-  container (as below), 3100 passed and 35 skipped; the 3 new tests
-  fail on 9b32e77. Maintainer local suite: run on the following commit
-  (collection of spectra), which contains this one.
+- Group 4b-ii, collection of spectra, before the commit: full `tests/`
+  in the Linux container (as below), 3110 passed and 35 skipped; the
+  10 new tests fail on the previous commit (windows). Maintainer local
+  suite (macOS, Python 3.14, with cymseed3): 3213 passed.
+- Group 4b-ii, windows (previous commit): full `tests/` in the Linux
+  container, 3100 passed and 35 skipped; the 3 new tests fail on
+  9b32e77. Maintainer local suite: run on the following commit, which
+  contains this one.
 - 9b32e77 (group 4b-i, with e2ffca9): GitHub Actions run
   [48877921516](https://github.com/shakelab/shakelab/actions/runs/48877921516),
   11/11 jobs passed.
@@ -164,11 +174,11 @@ commit); `circular` is experimental.
 
 ## Pending and next action
 
-1. Group 4, spectra and time-frequency: 4b-ii, the collection of
-   spectra (`SpectrumCollection`, `to_spectrum` on the containers,
-   statistics across spectra), approved by the maintainer
-   (2026-12-11); then 4c (time-frequency transforms, cross-spectra).
-   **Next bounded action**: implement the collection.
+1. Group 4, spectra and time-frequency: 4c, time-frequency transforms
+   (`Spectrogram.cut` with `cut`/`extract`, outputs and frequencies of
+   the transforms) and cross-spectra with stream collections.
+   **Next bounded action**: present the current behavior and the
+   alternatives to the maintainer.
 2. Group 5, power spectral density with an object interface.
 3. Group 6, input and output (`libio`, `io`), including the findings
    of the [architecture audit](../ARCHITECTURE_AUDIT.md): the two

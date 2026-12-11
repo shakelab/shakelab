@@ -484,6 +484,82 @@ The response methods of [`response.md`](response.md) exist on spectra
 too: `convolve_response`, `deconvolve_response` (without `padding`)
 and `remove_sensitivity`, with the metadata of the header.
 
+### 6.4 Collections of spectra
+
+A `SpectrumCollection` is a sequence of spectra: the channels of an
+event, the windows of a noise recording, or both. Streams and
+collections of records give one spectrum per record with
+`to_spectrum()`, so the windows of `split` ([`waveforms.md`](waveforms.md)
+§6.4) become a collection of spectra in one step:
+
+```python
+from shakelab.signals.spectrum import SpectrumCollection
+
+noise = reader("waveforms.mseed", metadata="station.xml")
+noise.cut(*noise.common_window)     # the same span on every channel
+noise.detrend()
+
+segments = noise.split(60.0, overlap=0.5)   # one stream of windows each
+segments.taper(5.0)
+windowed = segments.to_spectrum()   # SpectrumCollection of 15 spectra
+windowed.info()
+# SpectrumCollection: 15 spectra, 3 channels, 2012-05-20T02:03:23.000000Z
+#   - 2012-05-20T02:06:22.990000Z
+#    0  IV.MODE..HNE  2012-05-20T02:03:23.000000Z, 3001 frequencies, step 0.01667 Hz
+#   ...
+
+windowed.deconvolve_response()      # each spectrum with its metadata
+windowed.smooth(method="konno-ohmachi", bandwidth=40.0)
+
+z = windowed.select("*.*.*.HNZ")    # 5 spectra of one channel
+late = windowed.select("*.*.*.HNZ", "2012-05-20T02:05:00", duration=30.0)
+z[0], z[1:3], len(z)                # Spectrum, SpectrumCollection, 5
+z["IV.MODE..HNZ"]                   # TypeError: use select
+
+level = z.mean()                    # mean amplitude, a Spectrum
+geo = z.mean(average="geometric")   # exp of the mean log-amplitude
+spread = z.std(average="geometric")  # multiplicative factor
+median = z.median()
+p16, p84 = z.percentile([16, 84])   # a Spectrum for each level
+power = z.mean(quantity="power")    # power.power: mean |X|**2
+coherent = z.mean(quantity="complex")   # mean of the complex values
+windowed.mean()                     # ValueError: spectra of one channel
+
+amplitudes = z.amplitude            # array (5, 3001); data, frequency
+scaled = z * 2.0                    # operators as on a spectrum
+records = windowed.to_stream_collection()   # back to the windows
+```
+
+An integer gives the stored spectrum and a slice a new collection of
+copies; channels and times are chosen with `select(sid, starttime,
+endtime, *, eid, duration)`, with the patterns and rules of
+`StreamCollection.select` ([`waveforms.md`](waveforms.md) §7): a
+spectrum is selected when its time series has a sample in the window,
+and spectra are never cut. `append` adds copies of spectra or of the
+spectra of a collection. The processing methods of `Spectrum`
+(`filter`, `smooth`, `invert` and the response methods) apply to every
+spectrum, and the operators with numbers and responses return new
+collections; there are no operators between collections, since
+pairing their spectra by position would be fragile: ratios window by
+window (H/V, spectral ratios between stations) are computed by the
+methods built on the collection.
+
+The statistics work frequency by frequency across the spectra of one
+channel on a common frequency axis (a `ValueError` otherwise: use
+`select`), and return a `Spectrum` with the header of the first
+spectrum. `mean` averages the amplitude (default), the power, whose
+square root is returned so that the `power` attribute of the result
+is the mean power, or the complex values (a coherent average, which
+cancels the random phases of noise); `average="geometric"` is the
+exponential of the mean logarithm, the usual average of spectral
+ratios, and `std(average="geometric")` the corresponding
+multiplicative spread (the mean times or divided by it spans one
+standard deviation). `std` is the sample standard deviation (divided
+by $`n - 1`$); `median` and `percentile` work on the amplitudes, and
+give the same spectra for the powers squared. The mean power is not a
+power spectral density: it has no normalization for the taper and the
+one-sided density (§3, §14).
+
 ## 7. Fourier primitives
 
 `shakelab.signals.fourier` holds the functions on arrays on which the
@@ -829,7 +905,7 @@ record the same waves and low where incoherent noise dominates.
 ## 13. Validation
 
 The modules are covered by the tests of `tests/signals/`
-(`test_fourier.py`, 31 tests; `test_spectrum.py`, 27;
+(`test_fourier.py`, 31 tests; `test_spectrum.py`, 36;
 `test_spectrogram.py`, 25; `test_windowing.py`, 21;
 `test_crossspectral.py`, 20). The main checks:
 
@@ -861,8 +937,8 @@ The modules are covered by the tests of `tests/signals/`
 - **Cross-spectra on arrays.** `coefficients` and `CrossSpectra` take
   synchronized arrays, not collections of records: the caller aligns
   the channels (see [`waveforms.md`](waveforms.md) §12.3).
-- **One record at a time.** Spectra and spectrograms are computed for a
-  single record; there is no collection of spectra.
+- **Spectrograms of one record.** Spectrograms are computed for a
+  single record; there is no collection of spectrograms.
 - **Stockwell transform.** Memory and time grow with the square of the
   number of samples when all the frequencies are computed; requested
   frequencies are rounded to the DFT grid and merged without notice.

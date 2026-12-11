@@ -322,7 +322,7 @@ below it:
 | `metadata` | `MetadataCollection`, `ChannelEpoch`, `StationEpoch` | channel and station metadata |
 | `header` | `Header` | metadata of a record: sampling, times, identifiers, channel epoch |
 | `base` | `Record`, `Stream`, `StreamCollection` | waveform containers and processing |
-| `spectrum` | `Spectrum` | Fourier spectrum of a record |
+| `spectrum` | `Spectrum`, `SpectrumCollection` | Fourier spectrum of a record; sequences of spectra and statistics across them |
 | `spectrogram` | `Spectrogram` | time-frequency representations |
 | `crossspectral` | `CrossSpectra` | Fourier coefficients of windows and cross-spectral matrices |
 | `wavenumber` | | frequency-wavenumber transforms of DAS data |

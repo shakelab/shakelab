@@ -489,3 +489,277 @@ def test_spectrum_smooth_amplitude_only():
         np.angle(spectrum.data[1:]), np.angle(original.data[1:]),
         atol=1e-12,
     )
+
+
+# ----------------------------------------------------------------------------
+# SpectrumCollection
+# ----------------------------------------------------------------------------
+
+
+def _windows():
+    """Stream collection of two channels split into 4 windows each."""
+    from shakelab.signals.base import StreamCollection
+
+    collection = StreamCollection()
+    for seed, sid in ((1, "XX.STA..HHN"), (2, "XX.STA..HHZ")):
+        record = _noise(2000, seed=seed)
+        record.sid = sid
+        collection.append(record)
+
+    return collection.split(5.0, overlap=0.5)
+
+
+def _spectra(values, sid="XX.STA..HHZ"):
+    """Collection of spectra with given values (one row each)."""
+    from shakelab.signals.spectrum import SpectrumCollection
+
+    spectra = []
+    for row in values:
+        spectrum = Spectrum(np.asarray(row, dtype=complex), delta=0.1)
+        spectrum.head.sid = sid
+        spectra.append(spectrum)
+
+    return SpectrumCollection(spectra)
+
+
+def test_spectrum_power():
+    """The power is the squared modulus."""
+    spectrum = Spectrum(np.array([3 + 4j, 1j]), delta=0.1)
+
+    np.testing.assert_allclose(spectrum.power, [25.0, 1.0])
+
+
+def test_containers_to_spectrum():
+    """
+    Streams and collections give one spectrum per record.
+
+    to_spectrum existed only on records.
+    """
+    from shakelab.signals.spectrum import SpectrumCollection
+
+    windows = _windows()
+    spectra = windows.to_spectrum()
+    stream_spectra = windows["XX.STA..HHZ"].to_spectrum()
+
+    assert isinstance(spectra, SpectrumCollection)
+    assert isinstance(stream_spectra, SpectrumCollection)
+    assert len(spectra) == 14 and len(stream_spectra) == 7
+    assert spectra.sid == ["XX.STA..HHN", "XX.STA..HHZ"]
+
+    records = [record for stream in windows for record in stream]
+    for spectrum, record in zip(spectra, records):
+        np.testing.assert_array_equal(
+            spectrum.data, record.to_spectrum().data
+        )
+        assert spectrum.head.time == record.time
+
+    assert spectra[7].head.time == Date(START)
+    assert spectra[8].head.time == Date(START) + 2.5
+
+
+def test_collection_sequence():
+    """Integers give stored spectra, slices new collections of copies."""
+    from shakelab.signals.spectrum import SpectrumCollection
+
+    spectra = _windows().to_spectrum()
+    first = spectra[0]
+
+    assert spectra[0] is first and spectra[-1] is spectra.spectrum[-1]
+    part = spectra[2:5]
+    assert isinstance(part, SpectrumCollection) and len(part) == 3
+    assert part[0] is not spectra[2]
+    np.testing.assert_array_equal(part[0].data, spectra[2].data)
+    assert list(spectra) == spectra.spectrum
+    assert first in spectra and first.copy() not in spectra
+
+    for key in ("XX.STA..HHZ", 1.0, [0, 1]):
+        with pytest.raises(TypeError):
+            spectra[key]
+    with pytest.raises(TypeError):
+        "XX.STA..HHZ" in spectra
+
+    collection = SpectrumCollection([first])
+    assert collection[0] is not first
+    collection.append(first)
+    collection.append(part)
+    assert len(collection) == 5 and collection[1] is not first
+    with pytest.raises(TypeError):
+        collection.append(_noise())
+    with pytest.raises(TypeError):
+        SpectrumCollection([_noise()])
+    copy = collection.copy()
+    assert len(copy) == 5 and copy[0] is not collection[0]
+
+
+def test_collection_select():
+    """Channels, events and windows follow StreamCollection.select."""
+    spectra = _windows().to_spectrum()
+    spectra[0].head.eid = "ev1"
+
+    z = spectra.select("XX.STA..HHZ")
+    assert len(z) == 7 and z.sid == ["XX.STA..HHZ"]
+    assert len(spectra.select("*.*.*.HH?")) == 14
+    assert len(spectra.select(["XX.STA..HHN", "XX.STA..HHZ"])) == 14
+    assert len(spectra.select(eid="ev*")) == 1
+
+    # windows of 5 s every 2.5 s: [0, 5), [2.5, 7.5), ... (last sample
+    # at 4.99 s); a window that touches one sample is selected
+    start = Date(START)
+    chosen = z.select(None, start + 7.5, start + 9.0)
+    assert [s.head.time - start for s in chosen] == [5.0, 7.5]
+    chosen = z.select(starttime=start + 4.99, duration=0.0)
+    assert [s.head.time - start for s in chosen] == [0.0, 2.5]
+    assert chosen[0] is not z[0]
+
+    with pytest.raises(TypeError):
+        z.select(None, 1.0, 2.0)
+    no_time = _spectra([[1.0, 2.0]])
+    assert len(no_time.select("XX.STA..HHZ")) == 1
+    with pytest.raises(ValueError):
+        no_time.select(starttime=START)
+
+
+def test_collection_processing():
+    """The processing methods apply to every spectrum."""
+    spectra = _windows().to_spectrum()
+    expected = [spectrum.copy() for spectrum in spectra]
+
+    spectra.filter(highpass=1.0, lowpass=10.0)
+    spectra.smooth(method="konno-ohmachi", bandwidth=20.0, phase=False)
+    spectra.invert(waterlevel=40.0)
+
+    for spectrum, reference in zip(spectra, expected):
+        reference.filter(highpass=1.0, lowpass=10.0)
+        reference.smooth(method="konno-ohmachi", bandwidth=20.0,
+                         phase=False)
+        reference.invert(waterlevel=40.0)
+        np.testing.assert_array_equal(spectrum.data, reference.data)
+
+    with pytest.raises(TypeError):
+        spectra.filter(1.0)
+
+
+def test_collection_operators():
+    """Numbers and responses on every spectrum; no collection operands."""
+    from shakelab.signals.spectrum import SpectrumCollection
+
+    spectra = _spectra([[1.0, 2.0], [3.0, 4.0]])
+
+    for result, expected in (
+        (spectra + 1, [[2, 3], [4, 5]]),
+        (1 + spectra, [[2, 3], [4, 5]]),
+        (spectra - 1, [[0, 1], [2, 3]]),
+        (10 - spectra, [[9, 8], [7, 6]]),
+        (spectra * 2, [[2, 4], [6, 8]]),
+        (np.float64(2.0) * spectra, [[2, 4], [6, 8]]),
+        (spectra / 2, [[0.5, 1], [1.5, 2]]),
+    ):
+        assert isinstance(result, SpectrumCollection)
+        np.testing.assert_allclose(result.data, expected)
+
+    np.testing.assert_array_equal(spectra.data, [[1, 2], [3, 4]])
+    for operand in (spectra, spectra[0], "a", True):
+        with pytest.raises(TypeError):
+            spectra + operand
+    with pytest.raises(ZeroDivisionError):
+        spectra / 0
+
+
+def test_collection_statistics():
+    """Means, spread, median and percentiles across spectra."""
+    spectra = _spectra([[1.0, -2.0], [4.0, 8j], [16.0, 2.0]])
+
+    np.testing.assert_allclose(spectra.mean().data, [7.0, 4.0])
+    np.testing.assert_allclose(
+        spectra.mean(average="geometric").data, [4.0, 4 ** (1 / 3) * 2]
+    )
+    power = spectra.mean(quantity="power")
+    np.testing.assert_allclose(power.power, [91.0, 24.0])
+    np.testing.assert_allclose(
+        spectra.mean(quantity="power", average="geometric").power,
+        [16.0, 32 ** (2 / 3)],
+    )
+    np.testing.assert_allclose(
+        spectra.mean(quantity="complex").data, [7.0, (8j) / 3]
+    )
+    np.testing.assert_allclose(
+        spectra.std().data, np.std([[1, 2], [4, 8], [16, 2]], axis=0,
+                                   ddof=1)
+    )
+    np.testing.assert_allclose(
+        spectra.std(average="geometric").data,
+        np.exp(np.std(np.log([[1, 2], [4, 8], [16, 2]]), axis=0,
+                      ddof=1)),
+    )
+    np.testing.assert_allclose(spectra.median().data, [4.0, 2.0])
+    np.testing.assert_allclose(spectra.percentile(50).data, [4.0, 2.0])
+    low, high = spectra.percentile([0, 100])
+    np.testing.assert_allclose(low.data, [1.0, 2.0])
+    np.testing.assert_allclose(high.data, [16.0, 8.0])
+
+    result = spectra.mean()
+    assert result.head.sid == "XX.STA..HHZ" and result is not spectra[0]
+    np.testing.assert_array_equal(spectra[0].data, [1.0, -2.0])
+
+
+def test_collection_statistics_errors():
+    """Several channels, axes, sizes and options are checked."""
+    from shakelab.signals.spectrum import SpectrumCollection
+
+    spectra = _spectra([[1.0, 2.0], [3.0, 4.0]])
+    mixed = spectra.copy()
+    mixed.append(_spectra([[1.0, 2.0]], sid="XX.STA..HHN"))
+
+    with pytest.raises(ValueError, match="one channel"):
+        mixed.mean()
+    with pytest.raises(ValueError):
+        SpectrumCollection().mean()
+    with pytest.raises(ValueError):
+        spectra[:1].std()
+    with pytest.raises(ValueError):
+        spectra.mean(quantity="phase")
+    with pytest.raises(ValueError):
+        spectra.mean(average="harmonic")
+    with pytest.raises(ValueError):
+        spectra.mean(quantity="complex", average="geometric")
+    with pytest.raises(ValueError):
+        spectra.percentile(101)
+    with pytest.raises(ValueError):
+        spectra.percentile([[50]])
+
+    other = spectra.copy()
+    other.append(_spectra([[1.0, 2.0, 3.0]]))
+    with pytest.raises(ValueError, match="frequency axes"):
+        other.mean()
+    with pytest.raises(ValueError, match="frequency axes"):
+        other.frequency
+
+
+def test_collection_description_and_conversion():
+    """summary, properties and the way back to the time domain."""
+    windows = _windows()
+    spectra = windows.to_spectrum()
+    lines = spectra.summary().splitlines()
+
+    assert lines[0] == (
+        "SpectrumCollection: 14 spectra, 2 channels, "
+        f"{Date(START)} - {Date(START) + 19.99}"
+    )
+    assert lines[1] == (
+        f"   0  XX.STA..HHN  {Date(START)}, 251 frequencies, step 0.2 Hz"
+    )
+    assert str(spectra) == spectra.summary()
+    assert type(spectra).__name__ in repr(spectra)
+    assert _spectra([]).summary() == "SpectrumCollection: no spectra"
+    assert _spectra([[1.0]]).starttime is None
+
+    assert spectra.frequency.shape == (251,)
+    assert spectra.data.shape == (14, 251)
+    np.testing.assert_array_equal(spectra.amplitude, np.abs(spectra.data))
+
+    back = spectra.to_stream_collection()
+    assert back.sid == windows.sid
+    for stream, original in zip(back, windows):
+        for record, window in zip(stream, original):
+            np.testing.assert_allclose(record.data, window.data,
+                                       atol=1e-12)

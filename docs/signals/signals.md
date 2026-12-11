@@ -40,7 +40,10 @@ optional band-pass window ([response guide](response.md)).
 **Spectral representations.** A record is turned into a `Spectrum`,
 whose coefficients are scaled to approximate the continuous Fourier
 transform (a record in m/s gives a spectrum in m/s·s), or into a `Spectrogram` by a windowed
-Fourier, a continuous wavelet or a Stockwell transform. Underneath,
+Fourier, a continuous wavelet or a Stockwell transform; the spectra
+of many records, the channels of an event or the windows of a noise
+recording, form a `SpectrumCollection` with statistics across them.
+Underneath,
 the division of records into windows and the estimation of
 cross-spectral matrices between channels are the building blocks of
 the multichannel methods, such as the array processing of YARRAY

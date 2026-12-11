@@ -85,7 +85,7 @@ if TYPE_CHECKING:
     # Annotations only: spectrogram and spectrum sit above this module.
     from shakelab.libutils.geodeticN import WgsPoint
     from shakelab.signals.spectrogram import Spectrogram
-    from shakelab.signals.spectrum import Spectrum
+    from shakelab.signals.spectrum import Spectrum, SpectrumCollection
 
 __all__ = [
     "MERGE_TOLERANCE",
@@ -3722,6 +3722,24 @@ class Stream:
 
         return stream
 
+    def to_spectrum(self) -> SpectrumCollection:
+        """
+        Return the spectra of the records.
+
+        Returns
+        -------
+        SpectrumCollection
+            New collection with the spectrum of every record (see
+            :meth:`Record.to_spectrum`), in the order of the records: a
+            stream with gaps gives one spectrum per segment.
+        """
+        # Spectrum sits above Record in the import hierarchy.
+        from shakelab.signals.spectrum import SpectrumCollection
+
+        return SpectrumCollection._from_spectra(
+            record.to_spectrum() for record in self.record
+        )
+
     def split(
         self,
         duration: Real,
@@ -5037,6 +5055,26 @@ class StreamCollection:
         return collection
 
     # -- processing applied to every stream -----------------------------
+
+    def to_spectrum(self) -> SpectrumCollection:
+        """
+        Return the spectra of the records of every stream.
+
+        Returns
+        -------
+        SpectrumCollection
+            New collection with the spectrum of every record (see
+            :meth:`Record.to_spectrum`), stream by stream in the order
+            of the collection, then record by record.
+        """
+        # Spectrum sits above Record in the import hierarchy.
+        from shakelab.signals.spectrum import SpectrumCollection
+
+        return SpectrumCollection._from_spectra(
+            record.to_spectrum()
+            for stream in self.stream
+            for record in stream.record
+        )
 
     def split(
         self,

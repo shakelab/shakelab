@@ -1090,7 +1090,7 @@ print(problems or "consistent")
 ## 16. Validation
 
 The response model and the readers are covered by the tests of
-`tests/signals/` (`test_instrument_response.py`, 51 tests;
+`tests/signals/` (`test_instrument_response.py`, 52 tests;
 `test_metadata.py`, 35; `test_stationxml.py`, 16; `test_respfile.py`,
 33; `test_stationtext.py`, 7). The main checks:
 

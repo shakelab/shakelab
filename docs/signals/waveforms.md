@@ -1430,11 +1430,12 @@ safe.taper(1.0)                     # the collection is not touched
 | `set_metadata` | ✓ | ✓ | ✓ |
 | `extract`, `append`, `copy`, `records`, `info` | ✓ | ✓ | ✓ |
 | `cut`, `split`, `zero_padding`, `convolve`, `deconvolve` | ✓ | ✓ | ✓ |
+| `to_spectrum` (a `Spectrum`; a `SpectrumCollection` on containers) | ✓ | ✓ | ✓ |
 | `overlaps`, `peak`, `duration`, `write` | ✓ | ✓ | ✓ |
 | `starttime`, `endtime`, `nsamp`, `summary` | ✓ | ✓ | ✓ |
 | `+`, `-`, `*`, `/` with numbers; `*`, `/` with a response | ✓ | ✓ | ✓ |
 | `correlate`, `time_axis` | ✓ | | |
-| `to_spectrum`, `from_spectrum`, `spectrogram` | ✓ | | |
+| `from_spectrum`, `spectrogram` | ✓ | | |
 | `+`, `-` of records (stack), `*` with a kernel | ✓ | | |
 | `sort`, `remove` | | ✓ | ✓ |
 | `read`, `common_window` | | | ✓ |
@@ -1442,8 +1443,9 @@ safe.taper(1.0)                     # the collection is not touched
 A method of the record exists on the containers, applied to every
 record, unless its result on a container has no single meaning: the
 time axis is one per record, a correlation works on a pair of signals,
-and spectra and spectrograms of many records will need collections of
-their own. The methods of streams and collections have the same
+and the spectrograms of many records would need a collection of their
+own. The spectra of a stream or a collection, one per record, form a
+`SpectrumCollection` ([`spectral.md`](spectral.md) §6.4). The methods of streams and collections have the same
 arguments as those of the record and call them record by record: the
 implementation is in `Record`, and the containers delegate (§13). An
 error in one record stops the loop and leaves the records already

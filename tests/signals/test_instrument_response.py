@@ -673,6 +673,35 @@ def test_spectrum_response_operators():
     assert spectrum.head.units == _record().head.units
 
 
+def test_spectrum_collection_responses():
+    """A collection applies and removes responses spectrum by spectrum."""
+    epoch = _velocimeter()
+    spectra = (_record() * epoch).split(2.0).to_spectrum()
+    assert len(spectra) > 1
+
+    removed = spectra / epoch
+    in_place = spectra.copy()
+    in_place.deconvolve_response(epoch, waterlevel=60.0)
+    applied = removed * epoch
+
+    for index, spectrum in enumerate(spectra):
+        expected = spectrum / epoch
+        np.testing.assert_array_equal(removed[index].data, expected.data)
+        np.testing.assert_array_equal(in_place[index].data, expected.data)
+        np.testing.assert_array_equal(
+            applied[index].data, (expected * epoch).data
+        )
+    assert removed[0].head.units == "m/s"
+
+    counts = _record().split(2.0).to_spectrum()
+    sensitivity = counts.copy()
+    sensitivity.remove_sensitivity(_consistent())
+    for spectrum, reference in zip(sensitivity, counts):
+        reference.remove_sensitivity(_consistent())
+        np.testing.assert_array_equal(spectrum.data, reference.data)
+        assert spectrum.head.units == "m/s**2"
+
+
 def test_record_response_round_trip():
     """Convolution and deconvolution of a record restore the signal."""
     record = _record()

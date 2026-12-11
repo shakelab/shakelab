@@ -9,6 +9,19 @@ corrections. The format follows
 
 ### Added
 
+- `signals.spectrum.SpectrumCollection`: a sequence of spectra (the
+  channels of an event, the windows of a noise recording) with the
+  rule of the containers (an integer gives a spectrum, a slice a new
+  collection, `append` of copies), `select(sid, starttime, endtime, *,
+  eid, duration)` as `StreamCollection.select` (spectra are not cut),
+  the processing methods and operators of `Spectrum` applied to every
+  spectrum, `frequency`, `data` and `amplitude` as arrays, statistics
+  across the spectra of one channel (`mean` of amplitude, power or
+  complex values, arithmetic or geometric; `std`, `median`,
+  `percentile` of the amplitudes) and `to_stream_collection()`.
+  `Stream.to_spectrum()` and `StreamCollection.to_spectrum()` return
+  one, with the spectrum of every record. `Spectrum.power` gives the
+  squared modulus.
 - End-to-end scientific regression of opt-in source trace export through
   GMPE, impact and JSON artifact serialization, confirming unchanged
   ground motion and damage outputs.
