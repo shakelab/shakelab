@@ -662,6 +662,26 @@ enlarged when the bounds come from times rounded more coarsely than
 the sampling. The options after the window (`duration`,
 `snap_tolerance`) are given by name.
 
+`split(duration, *, overlap=None)` divides a record into windows of
+equal duration, the first step of averaged spectral estimates
+([`spectral.md`](spectral.md) §9), and returns them as a stream:
+
+```python
+pieces = z.split(30.0, overlap=0.5)  # Stream of 11 records of 30 s
+pieces[1].starttime                 # 15 s after the start of z
+z.split(30.0)                       # 6 windows, no overlap
+z.split(30.0, 0.5)                  # TypeError: overlap by name
+```
+
+The windows are copies, with the header of the record and the time of
+their first sample; only complete windows are kept (the samples after
+the last one are left out), and overlapping windows stay separate
+records of the stream. A stream is split record by record, and a
+collection stream by stream (§10); records that start at the same time
+with the same sampling interval give windows at the same times, so
+the channels of a collection are cut to a common window first
+(`data.cut(*data.common_window)`).
+
 ### 6.5 Joining records: append
 
 `a.append(b)` joins `b` to the end of `a` in place, following the
@@ -1409,7 +1429,7 @@ safe.taper(1.0)                     # the collection is not touched
 | `convolve_response`, `deconvolve_response`, `remove_sensitivity` | ✓ | ✓ | ✓ |
 | `set_metadata` | ✓ | ✓ | ✓ |
 | `extract`, `append`, `copy`, `records`, `info` | ✓ | ✓ | ✓ |
-| `cut`, `zero_padding`, `convolve`, `deconvolve` | ✓ | ✓ | ✓ |
+| `cut`, `split`, `zero_padding`, `convolve`, `deconvolve` | ✓ | ✓ | ✓ |
 | `overlaps`, `peak`, `duration`, `write` | ✓ | ✓ | ✓ |
 | `starttime`, `endtime`, `nsamp`, `summary` | ✓ | ✓ | ✓ |
 | `+`, `-`, `*`, `/` with numbers; `*`, `/` with a response | ✓ | ✓ | ✓ |
@@ -1677,7 +1697,7 @@ velocity and displacement of ESM (grey).*
 ## 14. Validation
 
 The containers are covered by the tests of `tests/signals/test_base.py`
-(142 tests: header, construction, indexing, times, windows on and off
+(145 tests: header, construction, indexing, times, windows on and off
 the grid, joining with gaps, overlaps and rounded time stamps,
 metadata, operators, processing, response correction, streams,
 collections, selection, descriptions, views and copies) and `tests/signals/test_circular.py` (11 tests). The

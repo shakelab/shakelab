@@ -30,18 +30,13 @@ import numpy as np
 import pytest
 from scipy import signal
 
-from shakelab.libutils.timeN import Date
-from shakelab.signals.base import Record
 from shakelab.signals.windowing import (
     effective_realizations,
     segments,
-    split_record,
     taper,
     window_size,
     window_starts,
 )
-
-START = "2026-01-01T00:00:00"
 
 
 # ----------------------------------------------------------------------------
@@ -301,39 +296,3 @@ def test_effective_realizations_invalid():
         effective_realizations(np.ones(8), 4, 0)
     with pytest.raises(TypeError):
         effective_realizations(np.ones(8), 4.0, 2)
-
-
-# ----------------------------------------------------------------------------
-# split_record
-# ----------------------------------------------------------------------------
-
-
-def test_split_record():
-    """Windows are independent records with the right start times."""
-    record = Record(
-        data=np.arange(1000.0), delta=0.01, time=START,
-        sid="XX.STA..HHZ", units="m/s",
-    )
-
-    pieces = split_record(record, 2.0, overlap=0.5)
-
-    assert len(pieces) == 9
-    assert pieces[3].starttime == Date(START) + 3.0
-    assert pieces[3].sid == "XX.STA..HHZ"
-    assert pieces[3].head.units == "m/s"
-    np.testing.assert_array_equal(pieces[3].data, np.arange(300, 500))
-
-    pieces[0].data[0] = -1.0
-    assert record.data[0] == 0.0
-
-
-def test_split_record_short_or_invalid():
-    """Short records give no windows; invalid inputs are rejected."""
-    record = Record(data=np.zeros(10), delta=0.1, time=START)
-
-    assert split_record(record, 2.0) == []
-
-    with pytest.raises(TypeError):
-        split_record(np.zeros(10), 1.0)
-    with pytest.raises(ValueError):
-        split_record(Record(data=np.zeros(10)), 1.0)

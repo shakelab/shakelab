@@ -78,6 +78,7 @@ from shakelab.signals import fourier
 from shakelab.signals import metadata
 from shakelab.signals.codes import SidPattern, parse_sid_pattern
 from shakelab.signals import response
+from shakelab.signals import windowing
 from shakelab.signals.header import Header
 
 if TYPE_CHECKING:
@@ -1504,6 +1505,57 @@ class Record:
         )
 
         return self[index_start:index_end + 1]
+
+    def split(
+        self,
+        duration: Real,
+        *,
+        overlap: Optional[Real] = None,
+    ) -> Stream:
+        """
+        Return the windows of the record as a Stream.
+
+        Parameters
+        ----------
+        duration : float
+            Duration of each window, in seconds (rounded to a number of
+            samples, see :func:`shakelab.signals.windowing.window_size`).
+        overlap : float, optional
+            Fractional overlap between consecutive windows, in
+            ``[0, 1)``. Default is no overlap. Passed by name.
+
+        Returns
+        -------
+        Stream
+            New stream with one record per complete window: copies of
+            the samples, with the header of the record and the time of
+            their first sample. Empty if the record is shorter than one
+            window; the samples after the last complete window are left
+            out.
+
+        Raises
+        ------
+        ValueError
+            If the record has no sampling interval, or the window
+            arguments are invalid.
+
+        Notes
+        -----
+        Windows that overlap are kept as separate records of the stream.
+        Records that start at the same time with the same sampling
+        interval give windows at the same times.
+        """
+        if self.delta is None:
+            raise ValueError("sampling interval is required to split")
+
+        size = windowing.window_size(self.delta, duration=duration)
+        starts = windowing.window_starts(self.nsamp, size, overlap=overlap)
+        stream = Stream(self.sid)
+        stream._replace_records(
+            self[int(start):int(start) + size] for start in starts
+        )
+
+        return stream
 
     def remove_mean(self) -> None:
         """
@@ -3670,6 +3722,30 @@ class Stream:
 
         return stream
 
+    def split(
+        self,
+        duration: Real,
+        *,
+        overlap: Optional[Real] = None,
+    ) -> Stream:
+        """
+        Return the windows of every record (see :meth:`Record.split`).
+
+        Returns
+        -------
+        Stream
+            New stream with the windows of the records, in the order of
+            the records.
+        """
+        stream = Stream(self.sid)
+        stream._replace_records(
+            window
+            for record in self.record
+            for window in record.split(duration, overlap=overlap)
+        )
+
+        return stream
+
     def select(
         self,
         sid: Any = None,
@@ -4961,6 +5037,39 @@ class StreamCollection:
         return collection
 
     # -- processing applied to every stream -----------------------------
+
+    def split(
+        self,
+        duration: Real,
+        *,
+        overlap: Optional[Real] = None,
+    ) -> StreamCollection:
+        """
+        Return the windows of every stream (see :meth:`Record.split`).
+
+        Returns
+        -------
+        StreamCollection
+            New collection with one stream of windows per channel;
+            streams without complete windows are left out.
+
+        Notes
+        -----
+        Each record is split from its own first sample. To have windows
+        at the same times on every channel, cut the collection to the
+        common window first: ``collection.cut(*collection.common_window)``.
+        """
+        collection = StreamCollection()
+        collection.stream = [
+            stream
+            for stream in (
+                stream.split(duration, overlap=overlap)
+                for stream in self.stream
+            )
+            if len(stream)
+        ]
+
+        return collection
 
     def remove_mean(self) -> None:
         """

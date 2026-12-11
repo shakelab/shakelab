@@ -14,8 +14,8 @@ before the code changes.
 | Item | Value |
 | --- | --- |
 | Branch | `feature/signals-review`, from develop; used by the maintainer with Claude only, integrated into develop and master after review |
-| Last code revision | the commit that records this checkpoint (group 4b-i, the `Spectrum` object) |
-| Previous code revisions | [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
+| Last code revision | the commit that records this checkpoint (group 4b-ii, windows as streams) |
+| Previous code revisions | [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
 
 ## Implemented
 
@@ -81,19 +81,30 @@ before the code changes.
   form of the record line. Tests added for the container methods
   `convolve_response`, `remove_sensitivity`, reflected operators and
   `StreamCollection.write`.
+- Group 4b-ii, windows: `split(duration, *, overlap)` on records,
+  streams and collections returns the windows as a stream (a
+  collection of streams), replacing `windowing.split_record`, which
+  returned a list; `windowing` keeps the array primitives used by
+  YARRAY and no longer imports `base`.
 
 User-visible changes and migration guidance are in the
 [changelog](../../CHANGELOG.md) (Unreleased). The guides of
 [`docs/signals/`](signals.md) describe the current behavior.
 
 Known limitations carried to later groups: `to_spectrum` and
-`spectrogram` exist only on records (a collection of spectra, as a
-sequence of spectra for channels and noise windows, is planned with
-the windowing of 4c and the Welch estimate of group 5); `circular` is
-experimental.
+`spectrogram` exist only on records (a collection of spectra, a
+sequence of spectra for channels and noise windows, is the next
+commit); `circular` is experimental.
 
 ## Verification
 
+- Group 4b-ii, windows, before the commit: full `tests/` in the Linux
+  container (as below), 3100 passed and 35 skipped; the 3 new tests
+  fail on 9b32e77. Maintainer local suite: run on the following commit
+  (collection of spectra), which contains this one.
+- 9b32e77 (group 4b-i, with e2ffca9): GitHub Actions run
+  [48877921516](https://github.com/shakelab/shakelab/actions/runs/48877921516),
+  11/11 jobs passed.
 - Group 4b-i, before the commit: full `tests/` in the Linux container
   (as below), 3099 passed and 35 skipped; the 15 new or changed tests
   that check the changes fail on e2ffca9 (the tests of the container
@@ -101,8 +112,7 @@ experimental.
   regenerates identical. Maintainer local suite (macOS, Python 3.14,
   with cymseed3): 3202 passed.
 - e2ffca9 (group 4a): maintainer local suite 3191 passed (with
-  cymseed3); GitHub Actions not run yet (not pushed when this
-  checkpoint was written).
+  cymseed3); pushed with 9b32e77 (CI above).
 - Group 4a, before the commit: full `tests/` in a Linux container
   (Python 3.13, NumPy 2.5, SciPy 1.18; pure-Python MiniSEED backend,
   without cymseed3), 3088 passed and 35 skipped; the 17 new or changed
@@ -150,17 +160,15 @@ experimental.
   the scientific tests keep their cited references. Block 4a changes
   the filter of spectra and the deconvolution between signals,
   checked as above against the record filter and synthetic data;
-  block 4b-i changes interfaces only.
+  blocks 4b-i and 4b-ii change interfaces only.
 
 ## Pending and next action
 
-1. Group 4, spectra and time-frequency: 4b-ii, a collection of spectra
-   (a sequence of spectra with identifier and start time, for channels
-   and noise windows), designed with 4c (time-frequency transforms,
-   cross-spectra, `split_record` returning a stream) and group 5
-   (Welch). **Next bounded action**: present a complete usage example
-   to the maintainer; YARRAY uses only the windowing and cross-spectral
-   primitives, which stay as they are.
+1. Group 4, spectra and time-frequency: 4b-ii, the collection of
+   spectra (`SpectrumCollection`, `to_spectrum` on the containers,
+   statistics across spectra), approved by the maintainer
+   (2026-12-11); then 4c (time-frequency transforms, cross-spectra).
+   **Next bounded action**: implement the collection.
 2. Group 5, power spectral density with an object interface.
 3. Group 6, input and output (`libio`, `io`), including the findings
    of the [architecture audit](../ARCHITECTURE_AUDIT.md): the two

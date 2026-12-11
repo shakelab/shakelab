@@ -992,6 +992,74 @@ def test_record_append_to_empty_record():
 # ----------------------------------------------------------------------------
 
 
+def test_record_split():
+    """
+    Windows are a Stream of independent records with their times.
+
+    They were a list, from windowing.split_record.
+    """
+    record = Record(
+        data=np.arange(1000.0), delta=0.01, time=START,
+        sid="XX.STA..HHZ", units="m/s",
+    )
+
+    windows = record.split(2.0, overlap=0.5)
+
+    assert isinstance(windows, Stream) and len(windows) == 9
+    assert windows.sid == "XX.STA..HHZ"
+    assert windows[3].starttime == Date(START) + 3.0
+    assert windows[3].head.units == "m/s"
+    np.testing.assert_array_equal(windows[3].data, np.arange(300, 500))
+    assert [w.nsamp for w in record.split(3.0)] == [300, 300, 300]
+
+    windows[0].data[0] = -1.0
+    assert record.data[0] == 0.0
+
+
+def test_record_split_short_or_invalid():
+    """Short records give an empty Stream; invalid inputs raise."""
+    record = Record(data=np.zeros(10), delta=0.1, time=START)
+
+    assert len(record.split(2.0)) == 0
+    assert len(Record(data=[], delta=0.1).split(1.0)) == 0
+
+    with pytest.raises(ValueError):
+        Record(data=np.zeros(10)).split(1.0)
+    with pytest.raises(ValueError):
+        record.split(0.5, overlap=1.0)
+    with pytest.raises(TypeError):
+        record.split(0.5, 0.5)
+
+
+def test_stream_and_collection_split(mode):
+    """Every record is split; the collection keeps one stream each."""
+    record = mode["IV.MODE..HNZ"][0]
+    first = record.extract(0.0, 50.0)
+    second = record.extract(100.0, 130.0)
+    stream = Stream()
+    stream.append(first)
+    stream.append(second)
+
+    windows = stream.split(20.0, overlap=0.5)
+    assert len(windows) == 4 + 2
+    assert windows[4].starttime == second.starttime
+    assert windows.sid == stream.sid
+
+    collection = mode.copy()
+    collection.cut(*collection.common_window)
+    split = collection.split(60.0, overlap=0.5)
+    assert isinstance(split, StreamCollection)
+    assert split.sid == collection.sid
+    times = {
+        tuple(w.starttime for w in split[sid]) for sid in split.sid
+    }
+    assert len(times) == 1 and len(split["IV.MODE..HNZ"]) == 5
+
+    assert len(collection.split(1000.0)) == 0
+    with pytest.raises(TypeError):
+        collection.split(60.0, 0.5)
+
+
 def test_record_extract_on_grid(mode):
     """Bounds on samples are both included."""
     raw = mode["IV.MODE..HNZ"][0]

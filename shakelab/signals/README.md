@@ -317,13 +317,13 @@ below it:
 |---|---|---|
 | `fourier` | | Fourier primitives on arrays: frequency axes, scaled transforms, Butterworth filters, smoothing |
 | `codes` | `SidPattern` | source identifiers and channel patterns |
+| `windowing` | | division of series into windows and blocks |
 | `response` | `StageSet`, `StagePoleZero`, `StageCoefficients`... | instrument response model |
 | `metadata` | `MetadataCollection`, `ChannelEpoch`, `StationEpoch` | channel and station metadata |
 | `header` | `Header` | metadata of a record: sampling, times, identifiers, channel epoch |
 | `base` | `Record`, `Stream`, `StreamCollection` | waveform containers and processing |
 | `spectrum` | `Spectrum` | Fourier spectrum of a record |
 | `spectrogram` | `Spectrogram` | time-frequency representations |
-| `windowing` | | division of series into windows and blocks |
 | `crossspectral` | `CrossSpectra` | Fourier coefficients of windows and cross-spectral matrices |
 | `wavenumber` | | frequency-wavenumber transforms of DAS data |
 | `circular` | `CircularStream` | time-limited streams for real-time buffers (experimental) |

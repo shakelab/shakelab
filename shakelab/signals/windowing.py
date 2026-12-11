@@ -33,9 +33,10 @@ operations in one place:
 - :func:`segments`: the windows of an array, as a view without copies;
 - :func:`taper`: a taper, optionally normalized;
 - :func:`effective_realizations`: the number of independent windows
-  equivalent to a set of overlapping tapered windows;
-- :func:`split_record`: the windows of a
-  :class:`~shakelab.signals.base.Record`, as new records.
+  equivalent to a set of overlapping tapered windows.
+
+The windows of a :class:`~shakelab.signals.base.Record` as new records
+are given by ``Record.split``, which uses these functions.
 
 Conventions
 -----------
@@ -65,12 +66,9 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from scipy import signal
 
-from shakelab.signals.base import Record
-
 __all__ = [
     "effective_realizations",
     "segments",
-    "split_record",
     "taper",
     "window_size",
     "window_starts",
@@ -526,63 +524,3 @@ def effective_realizations(
 
     return count / denominator
 
-
-# ----------------------------------------------------------------------------
-# Records
-# ----------------------------------------------------------------------------
-
-
-def split_record(
-    record: Record,
-    duration: float,
-    overlap: Optional[float] = None,
-) -> list[Record]:
-    """
-    Split a record into windows of equal duration.
-
-    Parameters
-    ----------
-    record : Record
-        Record to split; it is not modified.
-    duration : float
-        Duration of each window, in seconds (see :func:`window_size`).
-    overlap : float, optional
-        Fractional overlap between consecutive windows, in ``[0, 1)``.
-        Default is no overlap.
-
-    Returns
-    -------
-    list of Record
-        Independent records, one per complete window, with the header
-        of ``record`` and the start time of their first sample. Empty if
-        the record is shorter than one window.
-
-    Raises
-    ------
-    TypeError
-        If ``record`` is not a Record.
-    ValueError
-        If the record has no sampling interval, or the window arguments
-        are invalid.
-    """
-    if not isinstance(record, Record):
-        raise TypeError("record must be a Record")
-
-    if record.delta is None:
-        raise ValueError("the record has no sampling interval")
-
-    size = window_size(record.delta, duration=duration)
-    starts = window_starts(record.nsamp, size, overlap=overlap)
-    pieces = []
-
-    for start in starts:
-        piece = Record()
-        piece.head = record.head.copy(parent=piece)
-        piece.data = record.data[start:start + size]
-
-        if record.time is not None:
-            piece.time = record.time + int(start) * record.delta
-
-        pieces.append(piece)
-
-    return pieces

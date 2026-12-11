@@ -652,7 +652,7 @@ starts = windowing.window_starts(z.nsamp, size, overlap=0.5)    # 0, 500, ...
 windows = windowing.segments(z.data, size, overlap=0.5)         # (35, 1000)
 hann = windowing.taper(size, "hann", norm="rms")    # or ("tukey", 0.1), "sum"
 windowing.effective_realizations(hann, 500, 35)     # 33.2 of 35
-pieces = windowing.split_record(z, 30.0, overlap=0.5)  # list of 11 Records
+pieces = z.split(30.0, overlap=0.5)  # Stream of 11 Records
 ```
 
 `segments` returns a view on the data (no copy: do not modify it);
@@ -660,8 +660,10 @@ pieces = windowing.split_record(z, 30.0, overlap=0.5)  # list of 11 Records
 gives the first window of each block of 5). `taper` normalizes to unit
 mean square (`"rms"`, which preserves the power of a stationary
 signal) or unit sum (`"sum"`, which gives a sinusoid of amplitude
-$`A`$ a DFT of modulus $`A/2`$). `split_record` returns new records with
-their start times.
+$`A`$ a DFT of modulus $`A/2`$). `split`, a method of records, streams
+and collections ([`waveforms.md`](waveforms.md) §6.4), uses
+`window_size` and `window_starts` and returns the windows as new
+records with their start times.
 
 ## 10. Cross-spectra
 
@@ -828,7 +830,7 @@ record the same waves and low where incoherent noise dominates.
 
 The modules are covered by the tests of `tests/signals/`
 (`test_fourier.py`, 31 tests; `test_spectrum.py`, 27;
-`test_spectrogram.py`, 25; `test_windowing.py`, 23;
+`test_spectrogram.py`, 25; `test_windowing.py`, 21;
 `test_crossspectral.py`, 20). The main checks:
 
 | Check | Result |
@@ -865,8 +867,7 @@ The modules are covered by the tests of `tests/signals/`
   number of samples when all the frequencies are computed; requested
   frequencies are rounded to the DFT grid and merged without notice.
 - **Interface asymmetries** (under review): `wft_transform` returns
-  times and the other transforms do not; `split_record` returns a
-  list, not a stream.
+  times and the other transforms do not.
 
 ## 15. References
 

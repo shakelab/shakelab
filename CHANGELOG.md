@@ -67,6 +67,14 @@ corrections. The format follows
 
 ### Changed
 
+- `split(duration, *, overlap=None)` on `Record`, `Stream` and
+  `StreamCollection` returns the windows as new records: a `Stream`
+  for a record or a stream, a `StreamCollection` (one stream of
+  windows per channel) for a collection. It replaces
+  `windowing.split_record(record, duration, overlap)`, which returned a
+  list: write `record.split(duration, overlap=...)` (iterate over the
+  stream, or `list(...)`, where a list is needed). `windowing` keeps
+  the primitives on arrays and no longer imports `base`.
 - `Spectrum` operators follow those of `Record`: `+` and `-` with
   numbers and with spectra on the same frequency axis (the spectrum of
   the sum of the time series; they raised `TypeError`), `*` and `/`
@@ -1019,8 +1027,8 @@ corrections. The format follows
   axis), `taper` (windows of `scipy.signal.get_window`, normalized to
   unit mean square or unit sum), `effective_realizations` (number of
   independent windows equivalent to overlapping tapered windows,
-  Percival and Walden, 1993) and `split_record` (windows of a Record
-  as new records).
+  Percival and Walden, 1993); the windows of a record as new records
+  are given by `Record.split`.
 - `signals.fourier.dft`: scaled Fourier transform at arbitrary
   frequencies (same scaling and kernel as `fft`).
 - `signals.crossspectral` (new): Fourier coefficients of the windows of
@@ -1514,7 +1522,7 @@ corrections. The format follows
 ### Removed
 
 - `exploration.ambientnoise.split_window` and `split_record`: replaced
-  by `signals.windowing.window_starts` and `split_record` (argument
+  by `signals.windowing.window_starts` and `Record.split` (argument
   `overlap` instead of `overlapping`).
 - `signals.fdsnws.FDSNClient`, `FDSNCode`, `get_mseed_module` and
   `get_fdsn_data_center_registry` (replaced by `Client`, the patterns

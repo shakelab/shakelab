@@ -21,8 +21,6 @@
 """
 import numpy as np
 
-from shakelab.signals.windowing import split_record
-
 
 def average_spectral_ratio(numerator, denominator,
                             window_length,
@@ -66,8 +64,10 @@ def average_spectral_ratio(numerator, denominator,
                             order=filter_order)
 
     # Split into time windows
-    num_segments = split_record(num_filtered, window_length, overlap=overlapping)
-    den_segments = split_record(den_filtered, window_length, overlap=overlapping)
+    num_segments = list(num_filtered.split(window_length,
+                                           overlap=overlapping))
+    den_segments = list(den_filtered.split(window_length,
+                                           overlap=overlapping))
 
     if len(num_segments) != len(den_segments):
         raise ValueError("Unequal number of segments")
