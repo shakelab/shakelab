@@ -53,8 +53,9 @@ were not inspected for this integration.
   evidence; promote the reviewed integration to develop and synchronize
   active feature branches. Full CI remains pending.
 - [Signals](signals/STATUS.md): API consolidation on
-  feature/signals-review, synchronized with the reviewed integration
-  (55028000); next, group 3 (metadata and response).
+  feature/signals-review; groups 3 (metadata and response) and 4
+  (spectra and time-frequency) done; next, group 5 (power spectral
+  density).
 - [Architecture audit](ARCHITECTURE_AUDIT.md): static scan and targeted
   source review complete for the inspected baseline. Remaining runtime,
   API, resource and packaging checks are open.

@@ -648,8 +648,20 @@ print(wft.data.shape, cwt.data.shape, st.data.shape)
 
 The wavelet and Stockwell transforms have a coefficient at every
 sample; the windowed transform one per window. The Stockwell
-frequencies are rounded to the DFT grid and duplicates removed, so
-there may be fewer than `nfreq` (§14).
+frequencies are rounded to the DFT grid and duplicates removed: when
+distinct requested frequencies fall on the same DFT frequency (a short
+record, a dense low end of a logarithmic grid) there are fewer than
+`nfreq`, and a warning says how many:
+
+```python
+short = acc.extract(0.0, 2.0)
+st_short = short.spectrogram("st", nfreq=100)   # warning: 100 requested, fewer computed
+```
+
+Spectrograms are computed record by record: streams and collections
+have no `spectrogram` method, since a set of spectrograms has no
+statistics or processing of its own (a loop over the records gives
+them; collections of spectra are in §6.4).
 
 ### 8.2 Attributes and operations
 
@@ -664,13 +676,23 @@ cwt.method, cwt.scaling, cwt.parameters
 cwt.sid, cwt.units, cwt.starttime   # from the header of the record
 cwt.nfreq, cwt.ntime
 
-part = cwt.cut(30.0, 60.0, fmin=1.0, fmax=10.0, inplace=False)
-cwt.cut("2012-05-20T02:03:50", "2012-05-20T02:04:30")   # in place
+part = cwt.extract(30.0, 60.0, fmin=1.0, fmax=10.0)  # a new spectrogram
+part = cwt.extract("2012-05-20T02:03:50", duration=40.0)
+cwt.info()
+# Spectrogram IV.MODE..HNZ: cwt, amplitude, 80 frequencies, 0.2 - 25 Hz,
+# 40000 times, 2012-05-20T02:03:23.000000Z - 2012-05-20T02:06:42.995000Z
+cwt.cut("2012-05-20T02:03:50", "2012-05-20T02:04:30")   # in place, None
+cwt.cut("2012-05-20T02:03:50", 30.0)    # TypeError: use duration
 ```
 
-`cut(starttime, endtime, fmin, fmax, inplace=True)` keeps a time window
-(bounds included, as numbers from the start of the record or as
-times) and a band; `copy()` returns an independent copy. Figures are
+`cut(starttime, endtime, *, duration, fmin, fmax)` keeps, in place, a
+time window (bounds included) and a band, and `extract` with the same
+arguments returns a new spectrogram, as `cut` and `extract` of a
+record ([`waveforms.md`](waveforms.md) §6.4): the bounds are both
+times or both numbers of seconds from the start of the record,
+`duration` is a length after `starttime`, the options after the
+window go by name, and a window without coefficients raises a
+`ValueError`. `copy()` returns an independent copy. Figures are
 drawn from the arrays (`frequency`, `time`, `db()`, `coi_mask`), for
 example with `pcolormesh`; the class has no plotting method.
 
@@ -693,19 +715,20 @@ from shakelab.signals.spectrogram import (
 block = np.vstack([s[0].data for s in reader("waveforms.mseed")])  # (3, nsamp)
 freq, time, coeff = wft_transform(block, 0.01, 500, step=250)
 print(coeff.shape)                  # (251, 3, 73): frequency first
-freq, coeff = cwt_transform(block, 0.01, [0.5, 1.0, 2.0], axis=-1)
-freq, coeff = st_transform(block[0], 0.01, [0.5, 1.0, 2.0])
+freq, time, coeff = cwt_transform(block, 0.01, [0.5, 1.0, 2.0], axis=-1)
+freq, time, coeff = st_transform(block[0], 0.01, [0.5, 1.0, 2.0])
 cwt_coi([0.5, 1.0, 2.0])            # [2.70, 1.35, 0.68] s
 wavelet = morlet_wavelet(101, 10.0) # 101 samples, width 10 samples
 power_to_db(np.abs(coeff) ** 2, floor=80.0)
 ```
 
 `wft_transform(data, delta, window_length, step, window, nfft, centred,
-axis, scaling, power)` takes lengths in samples and returns frequency,
-times and coefficients; `cwt_transform(data, delta, freq, omega0, axis,
-scaling, power)` and `st_transform(data, delta, freq, axis, scaling,
-power)` return frequency and coefficients (§14). `power=True` returns
-the squared modulus.
+axis, scaling, power)` takes lengths in samples, `cwt_transform(data,
+delta, freq, omega0, axis, scaling, power)` and `st_transform(data,
+delta, freq, axis, scaling, power)` frequencies in Hz; all three return
+frequencies, times (in seconds from the first sample: the window
+centres for the windowed transform, the times of the samples for the
+other two) and coefficients. `power=True` returns the squared modulus.
 
 ## 9. Windows
 
@@ -794,8 +817,23 @@ spectra.info()
 #   blocks per frequency: 7 - 7
 ```
 
-The data must be a synchronized array `(n_channels, nsamp)` (§14). At
-each frequency, by index:
+The data must be a synchronized array `(n_channels, nsamp)`.
+`CrossSpectra.from_collection` takes the channels of a stream
+collection instead, with the same options (by name) and the source
+identifiers as channel labels; the channels must be synchronized, one
+record each, with the same sampling interval, start time and number
+of samples, which a common window gives:
+
+```python
+common = data.extract(*data.common_window, merge=True)
+spectra = CrossSpectra.from_collection(common, freq, duration=10.0,
+                                       overlap=0.5, windows_per_block=5)
+spectra.channels                    # ('IV.MODE..HNE', 'IV.MODE..HNN', 'IV.MODE..HNZ')
+CrossSpectra.from_collection(data.split(60.0), freq, duration=10.0)  # ValueError: one record per channel
+```
+
+The times of the blocks are in seconds from the common start. At each
+frequency, by index:
 
 ```python
 spectra.frequency, spectra.nfreq, spectra.nchannels, spectra.channels
@@ -906,8 +944,8 @@ record the same waves and low where incoherent noise dominates.
 
 The modules are covered by the tests of `tests/signals/`
 (`test_fourier.py`, 31 tests; `test_spectrum.py`, 36;
-`test_spectrogram.py`, 25; `test_windowing.py`, 21;
-`test_crossspectral.py`, 20). The main checks:
+`test_spectrogram.py`, 27; `test_windowing.py`, 21;
+`test_crossspectral.py`, 22). The main checks:
 
 | Check | Result |
 |---|---|
@@ -934,16 +972,15 @@ The modules are covered by the tests of `tests/signals/`
   for records and streams (Welch's method with confidence intervals):
   it is obtained from `CrossSpectra` on one channel or from a
   spectrogram with `scaling="psd"` (§11.2).
-- **Cross-spectra on arrays.** `coefficients` and `CrossSpectra` take
-  synchronized arrays, not collections of records: the caller aligns
-  the channels (see [`waveforms.md`](waveforms.md) §12.3).
-- **Spectrograms of one record.** Spectrograms are computed for a
-  single record; there is no collection of spectrograms.
+- **Synchronized channels.** `CrossSpectra.from_collection` does not
+  align the channels: the caller extracts a common window and merges
+  the records (see [`waveforms.md`](waveforms.md) §12.3); records
+  with different sampling must be resampled first.
+- **Spectrograms of one record.** Spectrograms are computed record by
+  record; there is no collection of spectrograms (§8.1).
 - **Stockwell transform.** Memory and time grow with the square of the
   number of samples when all the frequencies are computed; requested
-  frequencies are rounded to the DFT grid and merged without notice.
-- **Interface asymmetries** (under review): `wft_transform` returns
-  times and the other transforms do not.
+  frequencies are rounded to the DFT grid, and merged with a warning.
 
 ## 15. References
 

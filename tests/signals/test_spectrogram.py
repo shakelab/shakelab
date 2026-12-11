@@ -28,6 +28,8 @@ the metadata contract, options, cutting and edge effects.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pytest
 from scipy import signal
@@ -73,8 +75,8 @@ def test_amplitude_scaling_of_a_sinusoid(freq):
     data = _cosine(freq=freq)
     middle = data.size // 2
 
-    _, cwt = cwt_transform(data, DELTA, [freq])
-    _, st = st_transform(data, DELTA, [freq])
+    _, _, cwt = cwt_transform(data, DELTA, [freq])
+    _, _, st = st_transform(data, DELTA, [freq])
     wfreq, wtime, wft = wft_transform(data, DELTA, 400)
     row = np.argmin(np.abs(wfreq - freq))
 
@@ -87,7 +89,7 @@ def test_zero_frequency_is_the_mean():
     """The zero frequency gives the mean (one-sided factor 1)."""
     data = np.full(1000, 3.0)
 
-    _, st = st_transform(data, DELTA, [0.0])
+    _, _, st = st_transform(data, DELTA, [0.0])
     _, _, wft = wft_transform(data, DELTA, 100)
 
     np.testing.assert_allclose(np.abs(st[0]), 3.0)
@@ -102,8 +104,8 @@ def test_phase_is_common_to_the_transforms():
     sample = int(round(time[column] / DELTA))
     expected = np.angle(np.exp(1j * (2 * np.pi * 5.0 * time[column] + 0.7)))
 
-    _, cwt = cwt_transform(data, DELTA, [5.0])
-    _, st = st_transform(data, DELTA, [5.0])
+    _, _, cwt = cwt_transform(data, DELTA, [5.0])
+    _, _, st = st_transform(data, DELTA, [5.0])
 
     assert np.angle(wft[np.argmin(np.abs(freq - 5.0)), column]) == (
         pytest.approx(expected)
@@ -130,7 +132,7 @@ def test_energy_scaling_of_the_wavelet_transform():
     ratio = []
 
     for freq in (2.0, 8.0):
-        _, cwt = cwt_transform(
+        _, _, cwt = cwt_transform(
             _cosine(freq=freq), DELTA, [freq], scaling="energy"
         )
         ratio.append(abs(cwt[0, 2000]))
@@ -209,8 +211,8 @@ def test_impulse_is_localised(nsamp):
     data = np.zeros(nsamp)
     data[300] = 1.0
 
-    _, cwt = cwt_transform(data, DELTA, [2.0, 10.0, 30.0])
-    _, st = st_transform(data, DELTA, [2.0, 10.0, 30.0])
+    _, _, cwt = cwt_transform(data, DELTA, [2.0, 10.0, 30.0])
+    _, _, st = st_transform(data, DELTA, [2.0, 10.0, 30.0])
 
     np.testing.assert_array_equal(np.argmax(np.abs(cwt), axis=1), 300)
     np.testing.assert_array_equal(np.argmax(np.abs(st), axis=1), 300)
@@ -222,7 +224,7 @@ def test_chirp_ridge():
     data = signal.chirp(time, 1.0, time[-1], 20.0)
     freq = np.linspace(0.5, 25.0, 200)
 
-    _, cwt = cwt_transform(data, DELTA, freq)
+    _, _, cwt = cwt_transform(data, DELTA, freq)
 
     for sample in (1000, 2000, 3000):
         expected = 1.0 + 19.0 * time[sample] / time[-1]
@@ -234,18 +236,31 @@ def test_stockwell_sums_to_the_fourier_spectrum():
     """Summed over time, the Stockwell transform is the DFT."""
     data = np.random.default_rng(3).standard_normal(256)
 
-    freq, st = st_transform(data, DELTA, scaling=None)
+    freq, _, st = st_transform(data, DELTA, scaling=None)
 
     np.testing.assert_allclose(freq, np.fft.rfftfreq(256, DELTA))
     np.testing.assert_allclose(st.sum(axis=1), np.fft.rfft(data))
 
 
 def test_stockwell_frequencies_are_dft_frequencies():
-    """Requested frequencies become the nearest DFT frequencies."""
-    freq, st = st_transform(np.zeros(1000), DELTA, [1.04, 1.06, 1.1, 50])
+    """
+    Requested frequencies become the nearest DFT frequencies.
+
+    Merging distinct frequencies gives a warning (it was silent).
+    """
+    with pytest.warns(UserWarning, match="4 frequencies requested, 3"):
+        freq, time, st = st_transform(
+            np.zeros(1000), DELTA, [1.04, 1.06, 1.1, 50]
+        )
 
     np.testing.assert_allclose(freq, [1.0, 1.1, 50.0])
+    np.testing.assert_allclose(time, np.arange(1000) * DELTA)
     assert st.shape == (3, 1000)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        freq, _, _ = st_transform(np.zeros(1000), DELTA, [1.0, 1.0])
+    np.testing.assert_allclose(freq, [1.0])
 
     with pytest.raises(ValueError):
         st_transform(np.zeros(1000), DELTA, [60.0])
@@ -258,8 +273,8 @@ def test_axis_layout(axis):
     moved = np.moveaxis(data, 2, axis)
     position = axis % 3 + 1
 
-    cwt = cwt_transform(moved, DELTA, [5.0, 10.0], axis=axis)[1]
-    st = st_transform(moved, DELTA, [5.0, 10.0], axis=axis)[1]
+    cwt = cwt_transform(moved, DELTA, [5.0, 10.0], axis=axis)[2]
+    st = st_transform(moved, DELTA, [5.0, 10.0], axis=axis)[2]
     wft = wft_transform(moved, DELTA, 64, axis=axis)[2]
 
     expected_shape = list(moved.shape)
@@ -268,7 +283,7 @@ def test_axis_layout(axis):
     expected_shape[axis] = 16
     assert wft.shape == (33,) + tuple(expected_shape)
 
-    single = cwt_transform(data[1, 2], DELTA, [5.0, 10.0])[1]
+    single = cwt_transform(data[1, 2], DELTA, [5.0, 10.0])[2]
     np.testing.assert_allclose(
         np.moveaxis(cwt, position, -1)[:, 1, 2], single
     )
@@ -346,7 +361,14 @@ def test_spectrogram_from_record(method):
     """The spectrogram keeps the metadata and is calibrated."""
     record = _record(_cosine(freq=5.0))
 
-    spec = record.spectrogram(method)
+    if method == "st":
+        # 100 log-spaced frequencies from 0.025 Hz: the lowest fall on
+        # the same DFT frequencies of 40 s.
+        with pytest.warns(UserWarning, match="100 frequencies requested"):
+            spec = record.spectrogram(method)
+        assert spec.nfreq == 79
+    else:
+        spec = record.spectrogram(method)
 
     assert isinstance(spec, Spectrogram)
     assert spec.method == method
@@ -434,9 +456,8 @@ def test_spectrogram_cut():
     record = _record(_cosine())
     spec = record.spectrogram("cwt", fmin=1, fmax=16, nfreq=5)
 
-    cut = spec.cut(
+    cut = spec.extract(
         Date(START) + 10.0, "2026-01-01T00:00:20", fmin=2, fmax=8,
-        inplace=False,
     )
     np.testing.assert_allclose(cut.frequency, [2, 4, 8])
     assert cut.time[0] == pytest.approx(10.0)
@@ -456,6 +477,46 @@ def test_spectrogram_cut():
         spec.cut([1.0])
 
 
+def test_spectrogram_cut_and_extract_follow_records():
+    """
+    cut works in place, extract returns a copy, as on records.
+
+    cut(..., inplace=False) returned a copy; a date and a number could
+    be mixed; there was no duration; fmin and fmax went by position.
+    """
+    spec = _record(_cosine()).spectrogram("cwt", fmin=1, fmax=16, nfreq=5)
+    original = spec.copy()
+
+    part = spec.extract(10.0, duration=5.0, fmax=4.0)
+    assert part.time[0] == pytest.approx(10.0)
+    assert part.time[-1] == pytest.approx(15.0)
+    np.testing.assert_allclose(part.frequency, [1, 2, 4])
+    np.testing.assert_array_equal(spec.data, original.data)
+    assert part.duration == spec.duration
+    assert part.method == spec.method and part.head.sid == spec.head.sid
+
+    dated = spec.extract("2026-01-01T00:00:10", duration=5.0)
+    np.testing.assert_array_equal(dated.time, part.time)
+    head = spec.extract(duration=2.0)
+    assert head.time[0] == 0.0 and head.time[-1] == pytest.approx(2.0)
+
+    with pytest.raises(TypeError):
+        spec.extract("2026-01-01T00:00:10", 20.0)
+    with pytest.raises(TypeError):
+        spec.cut(10.0, 20.0, 1.0, 5.0)
+    with pytest.raises(TypeError):
+        spec.cut(10.0, 20.0, inplace=False)
+    with pytest.raises(ValueError):
+        spec.cut(10.0, 20.0, duration=5.0)
+    with pytest.raises(TypeError):
+        spec.cut(fmin="1")
+    with pytest.raises(ValueError):
+        spec.extract(500.0, 600.0)
+
+    assert spec.cut(10.0, duration=5.0) is None
+    np.testing.assert_array_equal(spec.time, part.time)
+
+
 def test_spectrogram_cone_of_influence():
     """The mask marks the edges of the record, also after a cut."""
     spec = _record(_cosine()).spectrogram("cwt", fmin=1, fmax=4, nfreq=3)
@@ -468,7 +529,7 @@ def test_spectrogram_cone_of_influence():
     # Lower frequencies have wider edges.
     assert mask[0].sum() > mask[-1].sum()
 
-    cut = spec.cut(30.0, 39.99, inplace=False)
+    cut = spec.extract(30.0, 39.99)
     assert cut.coi_mask[:, -1].all()
     assert not cut.coi_mask[:, 0].any()
 
@@ -481,5 +542,29 @@ def test_spectrogram_copy_and_repr():
 
     assert spec.amplitude.max() > 0
     assert "method='st'" in repr(spec)
-    assert "method st" in str(spec)
+    assert str(spec) == spec.summary()
+    assert str(spec).startswith("Spectrogram XX.STA..HNZ: st, amplitude, ")
+
+
+def test_spectrogram_summary_line():
+    """
+    The description follows the record line.
+
+    It read "source identifier ..., method ..., ... times from ...".
+    """
+    spec = _record(_cosine()).spectrogram("cwt", fmin=1, fmax=16, nfreq=5)
+
+    assert spec.summary() == (
+        "Spectrogram XX.STA..HNZ: cwt, amplitude, 5 frequencies, "
+        f"1 - 16 Hz, {spec.ntime} times, {Date(START)} - "
+        f"{Date(START) + float(spec.time[-1])}"
+    )
+    no_time = Spectrogram([[1.0, 2.0]], frequency=[1.0], time=[0.0, 0.5])
+    assert no_time.summary() == (
+        "Spectrogram None: None, None, 1 frequency, 1 - 1 Hz, 2 times, "
+        "0 - 0.5 s"
+    )
+    assert Spectrogram().summary() == (
+        "Spectrogram None: None, None, 0 frequencies, 0 times"
+    )
     assert Spectrogram().nfreq == 0

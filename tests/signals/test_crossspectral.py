@@ -395,3 +395,81 @@ def test_cross_spectra_invalid_construction():
         CrossSpectra([1.0], [np.zeros((1, 2, 3))], [[0.0]], [[1]])
     with pytest.raises(ValueError):
         CrossSpectra([1.0], [np.zeros((1, 2, 2))], [[0.0]], [[0]])
+
+
+def _collection(seed=0, nsamp=4000, time="2026-01-01T00:00:00"):
+    """Three synchronized channels of noise."""
+    from shakelab.signals.base import Record, StreamCollection
+
+    data = _noise((3, nsamp), seed=seed)
+    collection = StreamCollection()
+    for row, component in zip(data, "ENZ"):
+        collection.append(Record(
+            data=row, delta=0.01, time=time, sid=f"XX.STA..HH{component}",
+        ))
+
+    return collection
+
+
+def test_cross_spectra_from_collection():
+    """
+    A synchronized collection gives the matrices of from_data.
+
+    CrossSpectra took only arrays.
+    """
+    collection = _collection()
+    spectra = CrossSpectra.from_collection(
+        collection, [1.0, 5.0], duration=5.0, overlap=0.5,
+        windows_per_block=4,
+    )
+    expected = CrossSpectra.from_data(
+        np.vstack([stream[0].data for stream in collection]), 0.01,
+        [1.0, 5.0], duration=5.0, overlap=0.5, windows_per_block=4,
+    )
+
+    assert spectra.channels == ("XX.STA..HHE", "XX.STA..HHN", "XX.STA..HHZ")
+    for index in range(2):
+        np.testing.assert_array_equal(
+            spectra.matrices(index), expected.matrices(index)
+        )
+        np.testing.assert_array_equal(
+            spectra.times(index), expected.times(index)
+        )
+
+    no_time = _collection(time=None)
+    assert CrossSpectra.from_collection(
+        no_time, [1.0], duration=5.0
+    ).nchannels == 3
+
+
+def test_cross_spectra_from_collection_errors():
+    """The channels must be one synchronized record each."""
+    from shakelab.signals.base import StreamCollection
+
+    with pytest.raises(TypeError):
+        CrossSpectra.from_collection(_noise((3, 100)), [1.0], duration=0.5)
+    with pytest.raises(TypeError):
+        CrossSpectra.from_collection(_collection(), [1.0], 0.5)
+    with pytest.raises(ValueError, match="no streams"):
+        CrossSpectra.from_collection(
+            StreamCollection(), [1.0], duration=0.5
+        )
+    with pytest.raises(ValueError, match="one record per channel"):
+        CrossSpectra.from_collection(
+            _collection().split(10.0), [1.0], duration=5.0
+        )
+
+    shifted = _collection()
+    shifted["XX.STA..HHZ"][0].time = shifted.starttime + 0.01
+    with pytest.raises(ValueError, match="start time"):
+        CrossSpectra.from_collection(shifted, [1.0], duration=5.0)
+
+    shorter = _collection()
+    shorter["XX.STA..HHN"][0].cut(0.0, 30.0)
+    with pytest.raises(ValueError, match="samples"):
+        CrossSpectra.from_collection(shorter, [1.0], duration=5.0)
+
+    resampled = _collection()
+    resampled["XX.STA..HHN"][0].delta = 0.02
+    with pytest.raises(ValueError, match="sampling interval"):
+        CrossSpectra.from_collection(resampled, [1.0], duration=5.0)

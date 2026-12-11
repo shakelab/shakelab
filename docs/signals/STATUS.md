@@ -14,8 +14,8 @@ before the code changes.
 | Item | Value |
 | --- | --- |
 | Branch | `feature/signals-review`, from develop; used by the maintainer with Claude only, integrated into develop and master after review |
-| Last code revision | the commit that records this checkpoint (group 4b-ii, collection of spectra) |
-| Previous code revisions | [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
+| Last code revision | the commit that records this checkpoint (group 4c, time-frequency and cross-spectra) |
+| Previous code revisions | [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
 
 ## Implemented
 
@@ -93,21 +93,39 @@ before the code changes.
   complex values, arithmetic or geometric; `std`, `median`,
   `percentile`); `to_spectrum` on streams and collections;
   `Spectrum.power`.
+- Group 4c, time-frequency and cross-spectra: `Spectrogram.cut` in
+  place and `extract` returning a copy, with the time rules of records
+  (`inplace` removed, `duration`, bounds of one kind, `fmin`/`fmax` by
+  name); `cwt_transform` and `st_transform` return `(freq, time,
+  coeff)` as `wft_transform`; `st_transform` warns when requested
+  frequencies merge on the DFT grid (silent before); `summary()` of
+  spectrograms in the form of the record line;
+  `CrossSpectra.from_collection` for synchronized stream collections.
+  Spectrograms stay record by record (no collection, by design).
 
 User-visible changes and migration guidance are in the
 [changelog](../../CHANGELOG.md) (Unreleased). The guides of
 [`docs/signals/`](signals.md) describe the current behavior.
 
-Known limitations carried to later groups: `spectrogram` exists only
-on records; the mean power of a collection is not a power spectral
-density (group 5); `circular` is experimental.
+Known limitations carried to later groups: the mean power of a
+collection of spectra is not a power spectral density (group 5);
+`circular` is experimental.
 
 ## Verification
 
+- Group 4c, before the commit: full `tests/` in the Linux container
+  (as below), 3114 passed and 35 skipped; the 23 new or changed tests
+  that check the changes fail on d5f3d27; the figures of `spectral.md`
+  with spectrograms and cross-spectra regenerate identical.
+  Maintainer local suite (macOS, Python 3.14, with cymseed3): 3217
+  passed.
 - Group 4b-ii, collection of spectra, before the commit: full `tests/`
   in the Linux container (as below), 3110 passed and 35 skipped; the
   10 new tests fail on the previous commit (windows). Maintainer local
-  suite (macOS, Python 3.14, with cymseed3): 3213 passed.
+  suite (macOS, Python 3.14, with cymseed3): 3213 passed. GitHub
+  Actions run
+  [48883945442](https://github.com/shakelab/shakelab/actions/runs/48883945442)
+  on d5f3d27 (with 2208296): 11/11 jobs passed.
 - Group 4b-ii, windows (previous commit): full `tests/` in the Linux
   container, 3100 passed and 35 skipped; the 3 new tests fail on
   9b32e77. Maintainer local suite: run on the following commit, which
@@ -170,25 +188,22 @@ density (group 5); `circular` is experimental.
   the scientific tests keep their cited references. Block 4a changes
   the filter of spectra and the deconvolution between signals,
   checked as above against the record filter and synthetic data;
-  blocks 4b-i and 4b-ii change interfaces only.
+  blocks 4b-i, 4b-ii and 4c change interfaces only (4c adds a
+  warning to the Stockwell transform, with unchanged results).
 
 ## Pending and next action
 
-1. Group 4, spectra and time-frequency: 4c, time-frequency transforms
-   (`Spectrogram.cut` with `cut`/`extract`, outputs and frequencies of
-   the transforms) and cross-spectra with stream collections.
-   **Next bounded action**: present the current behavior and the
-   alternatives to the maintainer.
-2. Group 5, power spectral density with an object interface.
-3. Group 6, input and output (`libio`, `io`), including the findings
+1. Group 5, power spectral density with an object interface, built on
+   `split` and the collection of spectra (normalization, effective
+   number of windows, confidence intervals). **Next bounded action**:
+   present a usage example to the maintainer.
+2. Group 6, input and output (`libio`, `io`), including the findings
    of the [architecture audit](../ARCHITECTURE_AUDIT.md): the two
    dynamic imports of format modules. The pickle format is planned to
    be removed.
-4. Group 7, FDSN and SeedLink, including the event methods of
+3. Group 7, FDSN and SeedLink, including the event methods of
    `fdsnws` that import `seismicity`.
-5. Cross-domain: YARRAY and the SeedLink client use the private
+4. Cross-domain: YARRAY and the SeedLink client use the private
    helper `_compatible_meta` of `base`; define a public contract.
-6. Closing: `wavenumber.py` (no `__all__`, no tests), the two `Added`
-   headings of the changelog, tests of the container methods not yet
-   covered (`convolve_response`, `remove_sensitivity`, reflected
-   operators, `StreamCollection.write`).
+5. Closing: `wavenumber.py` (no `__all__`, no tests), the two `Added`
+   headings of the changelog.

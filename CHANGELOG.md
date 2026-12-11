@@ -9,6 +9,11 @@ corrections. The format follows
 
 ### Added
 
+- `CrossSpectra.from_collection(collection, freq, *, ...)`: the
+  cross-spectral matrices of the channels of a `StreamCollection`
+  (one synchronized record per stream: same sampling interval, start
+  time and number of samples), with the options of `from_data` and the
+  source identifiers as channel labels.
 - `signals.spectrum.SpectrumCollection`: a sequence of spectra (the
   channels of an event, the windows of a noise recording) with the
   rule of the containers (an integer gives a spectrum, a slice a new
@@ -80,6 +85,25 @@ corrections. The format follows
 
 ### Changed
 
+- `Spectrogram.cut(starttime, endtime, *, duration, fmin, fmax)` cuts
+  in place and returns None, and the new `Spectrogram.extract` with the
+  same arguments returns a cut copy, as `cut` and `extract` of records:
+  `cut(..., inplace=False)` is removed (use `extract`), the two time
+  bounds must both be dates or both seconds from the start of the
+  record (`TypeError`; a number after a date counted from the start of
+  the record), `duration` gives a length after `starttime`, and
+  `fmin`, `fmax` are passed by name.
+- `cwt_transform` and `st_transform` return `(freq, time, coeff)`, as
+  `wft_transform` (they returned `(freq, coeff)`); `time` is the time
+  of the samples, in seconds from the first one. Write `freq, time,
+  coeff = cwt_transform(...)` (or `freq, _, coeff`).
+- `st_transform` (and `Spectrogram` with `"st"`) warns when distinct
+  requested frequencies fall on the same DFT frequency and fewer
+  frequencies are returned (it merged them silently).
+- `Spectrogram.summary()` (and `str`, `info()`) gives one line in the
+  form of `Record.summary()`: `Spectrogram <sid>: <method>, <scaling>,
+  <n> frequencies, <fmin> - <fmax> Hz, <n> times, <first> - <last>`
+  (it read `source identifier ..., method ..., ... times from ...`).
 - `split(duration, *, overlap=None)` on `Record`, `Stream` and
   `StreamCollection` returns the windows as new records: a `Stream`
   for a record or a stream, a `StreamCollection` (one stream of

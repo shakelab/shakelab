@@ -64,7 +64,12 @@ from numpy.lib.stride_tricks import sliding_window_view
 from scipy import signal
 
 from shakelab.libutils.timeN import Date
-from shakelab.signals.base import Record
+from shakelab.libutils.utils import warn_external
+from shakelab.signals.base import (
+    Record,
+    _check_bound_kinds,
+    _window_duration,
+)
 from shakelab.signals.header import Header
 
 __all__ = [
@@ -488,7 +493,7 @@ def cwt_transform(
     axis: int = -1,
     scaling: str = "amplitude",
     power: bool = False,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Compute a continuous wavelet transform with a Morlet wavelet.
 
@@ -518,6 +523,9 @@ def cwt_transform(
     -------
     freq : numpy.ndarray
         Analysed frequencies, in Hz.
+    time : numpy.ndarray
+        Times of the coefficients, in seconds from the first sample
+        (those of the samples).
     transform : numpy.ndarray
         Coefficients with shape ``(n_freq,) + data.shape``.
 
@@ -549,8 +557,9 @@ def cwt_transform(
         data, widths, omega0=omega0, axis=axis, power=power,
         scaling=scaling,
     )
+    nsamp = np.shape(data)[axis]
 
-    return freq, transform
+    return freq, np.arange(nsamp) * delta, transform
 
 
 def cwt_coi(freq: Any, omega0: float = 6.0) -> np.ndarray:
@@ -593,7 +602,7 @@ def st_transform(
     axis: int = -1,
     scaling: Optional[str] = "amplitude",
     power: bool = False,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Compute the Stockwell transform.
 
@@ -606,8 +615,9 @@ def st_transform(
     freq : array-like, optional
         Frequencies to compute, in Hz, from 0 to the Nyquist frequency;
         each is replaced by the nearest DFT frequency ``k / (n *
-        delta)`` and duplicates are removed. Default is every DFT
-        frequency (memory grows as ``n ** 2``).
+        delta)`` and duplicates are removed, with a warning when
+        distinct frequencies fall on the same DFT frequency. Default is
+        every DFT frequency (memory grows as ``n ** 2``).
     axis : int, optional
         Axis along which the transform is computed. Default is the
         last axis.
@@ -623,6 +633,9 @@ def st_transform(
     -------
     freq : numpy.ndarray
         Frequencies of the transform, in Hz.
+    time : numpy.ndarray
+        Times of the coefficients, in seconds from the first sample
+        (those of the samples).
     transform : numpy.ndarray
         Coefficients with shape ``(n_freq,) + data.shape``.
 
@@ -630,6 +643,12 @@ def st_transform(
     ------
     ValueError
         If a frequency is negative or exceeds the Nyquist frequency.
+
+    Warns
+    -----
+    UserWarning
+        If several requested frequencies fall on the same DFT
+        frequency, so that fewer frequencies are returned.
 
     Notes
     -----
@@ -662,6 +681,14 @@ def st_transform(
 
         index = np.unique(np.rint(freq * nsamp * delta).astype(int))
         index = index[index <= nyquist]
+        requested = np.unique(freq).size
+
+        if index.size < requested:
+            warn_external(
+                f"{requested} frequencies requested, {index.size} distinct "
+                f"DFT frequencies computed: the frequency step of "
+                f"{nsamp} samples is {1.0 / (nsamp * delta):g} Hz"
+            )
 
     spectrum = np.fft.fft(moved, axis=-1)
     offset = np.fft.fftfreq(nsamp) * nsamp
@@ -686,7 +713,7 @@ def st_transform(
     if power:
         transform = np.abs(transform) ** 2
 
-    return index / (nsamp * delta), transform
+    return index / (nsamp * delta), np.arange(nsamp) * delta, transform
 
 
 # ----------------------------------------------------------------------------
@@ -1041,7 +1068,7 @@ class Spectrogram:
 
                 fmin = max(fmin, 1.0 / duration)
                 freq = _frequency_grid(fmin, fmax, nfreq, spacing)
-                freq, coeff = cwt_transform(
+                freq, _, coeff = cwt_transform(
                     data, delta, freq, omega0=omega0, scaling=scaling
                 )
                 coi = cwt_coi(freq, omega0)
@@ -1057,7 +1084,7 @@ class Spectrogram:
                 if fmin == 0:
                     freq = np.concatenate(([0.0], freq))
 
-                freq, coeff = st_transform(
+                freq, _, coeff = st_transform(
                     data, delta, freq, scaling=scaling
                 )
 
@@ -1100,20 +1127,34 @@ class Spectrogram:
         Returns
         -------
         str
-            Source identifier, method, scaling, frequencies and times.
+            One line, as for a Record: source identifier, method,
+            scaling, number and range of the frequencies, number of
+            times and times of the first and last coefficient (dates
+            with the start time of the record, seconds otherwise).
         """
-        if self.nfreq:
-            band = (
-                f"{self.frequency.min():g}-{self.frequency.max():g} Hz"
-            )
-        else:
-            band = "no frequency"
-
-        return (
-            f"source identifier {self.head.sid}, method {self.method}, "
-            f"scaling {self.scaling}, {self.nfreq} frequencies "
-            f"({band}), {self.ntime} times from {self.head.time}"
+        parts = [str(self.method), str(self.scaling)]
+        parts.append(
+            f"{self.nfreq} frequenc{'y' if self.nfreq == 1 else 'ies'}"
         )
+
+        if self.nfreq:
+            parts.append(
+                f"{self.frequency.min():g} - {self.frequency.max():g} Hz"
+            )
+
+        parts.append(f"{self.ntime} time{'' if self.ntime == 1 else 's'}")
+
+        if self.ntime:
+            first, last = float(self.time[0]), float(self.time[-1])
+
+            if self.head.time is None:
+                parts.append(f"{first:g} - {last:g} s")
+            else:
+                parts.append(
+                    f"{self.head.time + first} - {self.head.time + last}"
+                )
+
+        return f"Spectrogram {self.head.sid}: " + ", ".join(parts)
 
     def info(self) -> None:
         """Print the description of the spectrogram (see :meth:`summary`)."""
@@ -1207,49 +1248,110 @@ class Spectrogram:
         self,
         starttime: Any = None,
         endtime: Any = None,
+        *,
+        duration: Optional[Real] = None,
         fmin: Optional[float] = None,
         fmax: Optional[float] = None,
-        inplace: bool = True,
-    ) -> Optional[Spectrogram]:
+    ) -> None:
         """
-        Cut the spectrogram to a time window and a frequency band.
+        Cut the spectrogram, in place, to a time window and a band.
 
         Parameters
         ----------
         starttime : Date, str or float, optional
-            Start of the window. Numerical values are seconds from the
-            start of the record. Default is the first time.
+            Start of the window, included. Numerical values are seconds
+            from the start of the record. Default is the first time.
         endtime : Date, str or float, optional
-            End of the window, included. Default is the last time.
-        fmin : float, optional
-            Lowest frequency, in Hz, included. Default is no limit.
-        fmax : float, optional
-            Highest frequency, in Hz, included. Default is no limit.
-        inplace : bool, optional
-            If ``True`` (default), modify the spectrogram; otherwise
-            return a cut copy.
-
-        Returns
-        -------
-        Spectrogram or None
-            The cut spectrogram when ``inplace=False``.
+            End of the window, included; of the same kind as
+            ``starttime``. Default is the last time.
+        duration : float, optional
+            Length of the window in seconds, after ``starttime`` (or
+            after the start of the record), instead of ``endtime``.
+        fmin, fmax : float, optional
+            Band in Hz, bounds included. Default is no limit.
 
         Raises
         ------
         TypeError
-            If ``inplace`` is not a boolean or a time has the wrong
-            type.
+            If a bound has the wrong type, or one time bound is a date
+            and the other a number of seconds.
         ValueError
-            If a bound is reversed or nothing is left.
-        """
-        if not isinstance(inplace, bool):
-            raise TypeError("inplace must be a boolean")
+            If both ``endtime`` and ``duration`` are given, a bound is
+            reversed, a date is given without the start time of the
+            record, or no coefficient is left.
 
+        Notes
+        -----
+        The same window as ``Record.cut``: a date and a number are not
+        mixed (the number would count from the start of the record, not
+        from the date); a length after a date is given by
+        ``duration``. The options after the window are passed by name.
+        See :meth:`extract` for a cut copy.
+        """
+        keep_freq, keep_time = self._window(
+            starttime, endtime, duration, fmin, fmax
+        )
+        self._keep(self, keep_freq, keep_time)
+
+    def extract(
+        self,
+        starttime: Any = None,
+        endtime: Any = None,
+        *,
+        duration: Optional[Real] = None,
+        fmin: Optional[float] = None,
+        fmax: Optional[float] = None,
+    ) -> Spectrogram:
+        """
+        Return a new spectrogram with a time window and a band.
+
+        The arguments and errors are those of :meth:`cut`; the
+        spectrogram is not modified.
+
+        Returns
+        -------
+        Spectrogram
+            Independent spectrogram with the coefficients of the window.
+        """
+        keep_freq, keep_time = self._window(
+            starttime, endtime, duration, fmin, fmax
+        )
+        result = Spectrogram(
+            np.zeros((0, 0)), head=self.head, method=self.method,
+            scaling=self.scaling, duration=self.duration,
+            parameters=self.parameters,
+        )
+        self._keep(result, keep_freq, keep_time)
+
+        return result
+
+    def _window(
+        self,
+        starttime: Any,
+        endtime: Any,
+        duration: Any,
+        fmin: Optional[float],
+        fmax: Optional[float],
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Return the masks of the frequencies and times in a window.
+        """
+        _check_bound_kinds(starttime, endtime, duration)
+        duration = _window_duration(duration)
         start = self._relative_time(starttime, "starttime")
         end = self._relative_time(endtime, "endtime")
 
+        if duration is not None:
+            end = (0.0 if start is None else start) + duration
+
         if start is not None and end is not None and end < start:
             raise ValueError("endtime precedes starttime")
+
+        for name, value in (("fmin", fmin), ("fmax", fmax)):
+            if value is not None and (
+                not isinstance(value, Real) or isinstance(value, bool)
+            ):
+                raise TypeError(f"{name} must be a real number")
 
         if fmin is not None and fmax is not None and fmax < fmin:
             raise ValueError("fmax must not be smaller than fmin")
@@ -1273,15 +1375,21 @@ class Spectrogram:
                 "no coefficient falls within the requested window"
             )
 
-        target = self if inplace else self.copy()
+        return keep_freq, keep_time
+
+    def _keep(
+        self,
+        target: Spectrogram,
+        keep_freq: np.ndarray,
+        keep_time: np.ndarray,
+    ) -> None:
+        """
+        Store in ``target`` the coefficients of this spectrogram kept.
+        """
         target.data = self.data[np.ix_(keep_freq, keep_time)]
         target.frequency = self.frequency[keep_freq]
         target.time = self.time[keep_time]
-
-        if self.coi is not None:
-            target.coi = self.coi[keep_freq]
-
-        return None if inplace else target
+        target.coi = None if self.coi is None else self.coi[keep_freq]
 
     def _relative_time(self, value: Any, name: str) -> Optional[float]:
         """Return a time in seconds from the start of the record."""

@@ -41,7 +41,10 @@ each frequency (a frequency smoothing that adds realizations), with
 windows of fixed duration or of a fixed number of cycles of each
 frequency, and provides the coherence matrices and the decomposition
 in eigenvalues and eigenvectors used by the frequency domain
-decomposition.
+decomposition. It is built from synchronized arrays
+(:meth:`CrossSpectra.from_data`) or from the channels of a
+:class:`~shakelab.signals.base.StreamCollection`
+(:meth:`CrossSpectra.from_collection`).
 
 Scaling
 -------
@@ -83,6 +86,7 @@ from typing import Any, Optional, Union
 import numpy as np
 
 from shakelab.signals import fourier
+from shakelab.signals.base import SNAP_TOLERANCE, StreamCollection
 from shakelab.signals.windowing import (
     segments,
     taper,
@@ -724,6 +728,124 @@ class CrossSpectra:
         return cls(freq, matrices, times, counts, channels=channels)
 
     # -- properties ----------------------------------------------------
+
+    @classmethod
+    def from_collection(
+        cls,
+        collection: StreamCollection,
+        freq: Any,
+        *,
+        duration: Optional[float] = None,
+        cycles: Optional[float] = None,
+        overlap: Optional[float] = None,
+        window: Any = ("tukey", 0.1),
+        windows_per_block: Optional[int] = None,
+        block_overlap: float = 0.0,
+        subfrequencies: int = 1,
+        bandwidth: float = 0.0,
+        scaling: Optional[str] = "psd",
+    ) -> CrossSpectra:
+        """
+        Estimate the matrices of the channels of a stream collection.
+
+        Parameters
+        ----------
+        collection : StreamCollection
+            Synchronized channels: one record per stream, with the same
+            sampling interval, the same start time (within
+            :data:`~shakelab.signals.base.SNAP_TOLERANCE` samples, or
+            none at all) and the same number of samples.
+        freq : float or array-like
+            Frequencies in Hz.
+        duration, cycles, overlap, window, windows_per_block, \
+block_overlap, subfrequencies, bandwidth, scaling
+            As in :meth:`from_data`; passed by name.
+
+        Returns
+        -------
+        CrossSpectra
+            Matrices with the source identifiers as channel labels, in
+            the order of the collection; the times of the blocks are in
+            seconds from the common start time.
+
+        Raises
+        ------
+        TypeError
+            If ``collection`` is not a StreamCollection, or as
+            :meth:`from_data`.
+        ValueError
+            If the collection is empty, a stream does not have exactly
+            one record, the records are not synchronized, or as
+            :meth:`from_data`.
+
+        Notes
+        -----
+        The channels are aligned by the caller, typically with
+        ``collection.extract(*collection.common_window, merge=True)``;
+        the samples are passed to :meth:`from_data`, which holds the
+        estimate.
+        """
+        if not isinstance(collection, StreamCollection):
+            raise TypeError("collection must be a StreamCollection")
+
+        if not len(collection):
+            raise ValueError("the collection has no streams")
+
+        records = []
+
+        for stream in collection:
+            if len(stream) != 1:
+                raise ValueError(
+                    f"{stream.sid}: {len(stream)} records; one record per "
+                    "channel is needed (e.g. collection.extract("
+                    "*collection.common_window, merge=True))"
+                )
+            records.append(stream[0])
+
+        first = records[0]
+
+        if first.delta is None:
+            raise ValueError(f"{first.sid}: no sampling interval")
+
+        for record in records[1:]:
+            if record.delta is None or not np.isclose(
+                record.delta, first.delta, rtol=1e-9, atol=0.0
+            ):
+                raise ValueError(
+                    f"{record.sid}: sampling interval differs from "
+                    f"{first.sid}"
+                )
+
+            if record.nsamp != first.nsamp:
+                raise ValueError(
+                    f"{record.sid}: {record.nsamp} samples, "
+                    f"{first.nsamp} in {first.sid}"
+                )
+
+            if (record.time is None) != (first.time is None) or (
+                first.time is not None
+                and abs(record.time - first.time)
+                > SNAP_TOLERANCE * first.delta
+            ):
+                raise ValueError(
+                    f"{record.sid}: start time differs from {first.sid}"
+                )
+
+        return cls.from_data(
+            np.vstack([record.data for record in records]),
+            first.delta,
+            freq,
+            duration=duration,
+            cycles=cycles,
+            overlap=overlap,
+            window=window,
+            windows_per_block=windows_per_block,
+            block_overlap=block_overlap,
+            subfrequencies=subfrequencies,
+            bandwidth=bandwidth,
+            scaling=scaling,
+            channels=[record.sid for record in records],
+        )
 
     @property
     def frequency(self) -> np.ndarray:

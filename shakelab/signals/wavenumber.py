@@ -547,7 +547,7 @@ def time_cwt(data, dt, freq, omega0=6.0):
         Complex CWT coefficients with shape
         ``(n_freq, n_channels, n_samples)``.
     """
-    _, output = cwt_transform(
+    _, _, output = cwt_transform(
         data,
         delta=dt,
         freq=freq,
