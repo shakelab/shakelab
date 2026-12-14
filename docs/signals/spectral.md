@@ -3,8 +3,8 @@ Spectra and spectrograms
 
 # Spectra and spectrograms
 
-The frequency content of a recording is described in ShakeLab at three
-levels. The **Fourier spectrum** of a record (`Spectrum`, module
+The frequency content of a recording is described in ShakeLab in four
+ways. The **Fourier spectrum** of a record (`Spectrum`, module
 `shakelab.signals.spectrum`) is its one-sided transform, scaled to
 approximate the continuous Fourier transform and carrying the metadata
 of the record. **Spectrograms** (`Spectrogram`, module
@@ -14,6 +14,9 @@ Stockwell transform. **Windows and cross-spectra** (modules
 `windowing` and `crossspectral`) divide records into windows and
 average their products, the basis of power spectral densities,
 coherences and of the multichannel methods of array processing. The
+**power spectral density** of noise (`PSD`, module
+`shakelab.signals.psd`) averages the periodograms of tapered windows
+(Welch's method) and gives its confidence intervals. The
 Fourier primitives on which all of them are built are in
 `shakelab.signals.fourier`.
 
@@ -195,20 +198,41 @@ about $`0.95\,L`$, while doubling the number of windows. The length of
 the windows sets the resolution $`1/(m\Delta)`$; longer windows mean
 fewer of them and a noisier estimate.
 
+The average of the periodograms is distributed as a chi-square
+variable with $`\nu = 2L_{\mathrm{eff}}`$ equivalent degrees of
+freedom ($`\nu = L_{\mathrm{eff}}`$ at zero and at the Nyquist
+frequency, where the periodogram of a window has one degree of
+freedom): $`\nu \hat S(f) / S(f)`$ follows $`\chi^2_\nu`$, so that
+the interval
+
+```math
+\frac{\nu\,\hat S(f)}{\chi^2_{\nu}(1 - \alpha/2)} \leq S(f) \leq
+\frac{\nu\,\hat S(f)}{\chi^2_{\nu}(\alpha/2)} ,
+```
+
+with $`\chi^2_\nu(p)`$ the quantile $`p`$ of the distribution,
+contains the density with probability $`1 - \alpha`$. For thirteen
+Hann windows overlapping by 50% ($`L_{\mathrm{eff}} = 12.4`$,
+$`\nu = 24.7`$) the 95% interval goes from 0.61 to 1.91 times the
+estimate (−2.1 to +2.8 dB). The interval describes the random error
+of a stationary Gaussian series whose density changes little within
+the resolution; it does not include the bias of leakage or of a too
+coarse resolution (§2).
+
 ![Periodogram and Welch average](../figures/signals/spectral_welch.png)
 
 *Figure 4. Power spectral density of 35 s of noise recorded by the
 accelerometer of IV.MODE before the earthquake. The periodogram of a
 single window fluctuates by tens of dB from one frequency to the
-next; averaging thirteen 5 s windows gives a stable estimate, with a
-coarser resolution. The peak near 24 Hz is a narrow-band noise
-source, visible in both.*
+next; averaging thirteen 5 s windows (`psd(5.0)`) gives a stable
+estimate, with a coarser resolution; the band is its 95% confidence
+interval. The peak near 23 Hz is a narrow-band noise source, visible
+in both.*
 
-ShakeLab estimates PSDs today with the tools of the following
-sections: the `"psd"` scaling of the windowed Fourier transform,
-averaged over the windows, and the cross-spectral matrices of one
-channel (§11.2); a dedicated interface for records and streams is not
-yet available (§14).
+Records, streams and collections estimate the PSD with `psd` (§6.5).
+The `"psd"` scaling of the windowed Fourier transform, averaged over
+the windows, and the cross-spectral matrices of one channel give the
+same values from arrays (§11.2).
 
 ## 4. Time-frequency transforms
 
@@ -558,7 +582,85 @@ standard deviation). `std` is the sample standard deviation (divided
 by $`n - 1`$); `median` and `percentile` work on the amplitudes, and
 give the same spectra for the powers squared. The mean power is not a
 power spectral density: it has no normalization for the taper and the
-one-sided density (§3, §14).
+one-sided density (§3); the PSD of the windows is estimated by `psd`
+(§6.5).
+
+### 6.5 Power spectral density
+
+`psd(duration)` estimates the one-sided power spectral density of a
+record with Welch's method (§3): it divides the record into windows
+of `duration` seconds with `split`, removes the mean of each window,
+applies a Hann taper, and averages the power of their spectra,
+normalized for the taper and the one-sided density:
+
+```python
+from shakelab.signals.psd import PSD, PSDCollection
+
+quiet = noise.extract(noise.starttime, duration=35.0)   # before the P wave
+quiet.remove_sensitivity()          # counts to m/s**2
+hnz = quiet["IV.MODE..HNZ"][0]
+
+density = hnz.psd(5.0)              # or PSD.from_record(hnz, 5.0)
+density = hnz.psd(5.0, overlap=0.5, window="hann", detrend="constant")
+density.info()
+# PSD IV.MODE..HNZ: 251 frequencies, 0 - 50 Hz, step 0.2 Hz, 13 windows
+# of 5 s (hann, overlap 0.5, 12.37 effective), 2012-05-20T02:03:23.000000Z
+# - 2012-05-20T02:03:57.990000Z, units m/s**2 (time series)
+
+density.frequency                   # (251,) Hz, DFT grid of the windows
+density.data                        # (m/s**2)**2/Hz
+density.db                          # dB relative to 1 (m/s**2)**2/Hz
+density.windows, density.effective_windows    # 13, 12.37
+density.dof                         # 24.7; 12.4 at 0 Hz and at Nyquist
+low, high = density.confidence(0.95)   # 0.61 and 1.91 times data
+density.duration, density.overlap   # 5.0, 0.5
+density.starttime, density.endtime  # span of the windows used
+
+finer = hnz.psd(10.0)               # step 0.1 Hz, 6 windows: noisier
+tukey = hnz.psd(5.0, overlap=None, window=("tukey", 0.1), detrend="linear")
+hnz.psd(40.0)                       # ValueError: no complete window
+hnz.psd(5.0, 0.5)                   # TypeError: options by name
+
+stream_density = noise["IV.MODE..HNZ"].psd(5.0)   # all the records
+densities = quiet.psd(5.0)          # PSDCollection, one PSD per channel
+densities.info()
+# PSDCollection: 3 PSDs, 3 channels, 2012-05-20T02:03:23.000000Z -
+# 2012-05-20T02:03:57.990000Z
+#   0  IV.MODE..HNE  13 windows of 5 s, 251 frequencies, step 0.2 Hz
+#   ...
+vertical = densities.select("*.*.*.HNZ")[0]   # a PSD
+levels = densities.data             # array (3, 251); frequency, db
+```
+
+The windows are those of `split` ([`waveforms.md`](waveforms.md)
+§6.4): complete windows only, with the step `floor(m (1 - overlap))`
+samples. Each window is detrended (`"constant"`, the mean, by default;
+`"linear"` or None), tapered with a window of
+`shakelab.signals.windowing.taper` (a name, a tuple with parameters or
+an array of values) and transformed; the mean power of the window
+spectra is multiplied by $`2/(\Delta \sum_k w_k^2)`$ (by
+$`1/(\Delta \sum_k w_k^2)`$ at zero and at the Nyquist frequency). The
+defaults (Hann, 50% overlap, mean removed) are those of the usual
+Welch estimate, and of `scipy.signal.welch`. The duration sets the
+frequency step `1 / duration` and, through the number of windows, the
+variance: `effective_windows` and `dof` give the effective number of
+independent windows and the degrees of freedom, and `confidence` the
+interval of §3 at any level, as two arrays. The densities are in the
+units of the data squared per Hz: correct the instrument response of
+the records before the estimate, as above, or the result is in counts
+squared per Hz. The header is that of the first window.
+
+A stream is one channel: `Stream.psd` averages the windows of all its
+records (the segments between gaps), whose effective numbers add up,
+since windows of different records do not overlap; segments shorter
+than a window do not contribute. `StreamCollection.psd` gives a
+`PSDCollection` with one PSD per stream, and leaves out with a warning
+the channels without a complete window. The collection follows the
+rules of `SpectrumCollection` (§6.4): an integer gives a PSD, a slice a
+new collection of copies, `select(sid, starttime, endtime, *, eid,
+duration)` chooses channels and times (a PSD is selected when the
+span of its windows meets the window), `append` adds copies;
+`frequency`, `data` and `db` need a common frequency axis.
 
 ## 7. Fourier primitives
 
@@ -869,18 +971,28 @@ print(round(peak, 2), "Hz")         # largest smoothed amplitude: 2.22 Hz
 
 ```python
 noise = data["IV.MODE..HNZ"][0].extract(0.0, 35.0)  # before the P wave
-grid = fourier.frequency_range(0.2, 40.0, 100)
-welch = CrossSpectra.from_data(noise.data[np.newaxis], noise.delta, grid,
-                               duration=5.0, overlap=0.5)
-psd = welch.mean()[:, 0, 0].real    # (m/s**2)**2/Hz
-psd_db = 10 * np.log10(psd)         # dB relative to 1 (m/s**2)**2/Hz
+psd = noise.psd(5.0)                # Hann windows, 50% overlap
+psd_db = psd.db                     # dB relative to 1 (m/s**2)**2/Hz
+lower, upper = psd.confidence(0.95)
 
-gram = noise.spectrogram("wft", window=5.0, scaling="psd")
-estimate = gram.power[:, 1:-1].mean(axis=1)   # without the padded ends
+# The same densities from arrays, with the windows not detrended:
+plain = noise.psd(5.0, detrend=None)
+welch = CrossSpectra.from_data(noise.data[np.newaxis], noise.delta,
+                               plain.frequency[1:-1], duration=5.0,
+                               overlap=0.5, window="hann")
+cross_psd = welch.mean()[:, 0, 0].real         # plain.data[1:-1]
+_, _, coeff = wft_transform(noise.data, noise.delta, 500, step=250,
+                            window="hann", scaling="psd", centred=False)
+wft_psd = (np.abs(coeff) ** 2).mean(axis=1)    # plain.data
 ```
 
-Both give the averaged periodogram of §3 with a Tukey or a Hann taper;
-the spectrogram uses the DFT frequencies of its windows.
+The three estimates are the averaged periodogram of §3. The
+cross-spectral matrices accept any frequencies, also between the DFT
+frequencies of the windows, and are the tool of the multichannel
+methods; the spectrogram with `centred=True` (the default of
+`Record.spectrogram`) adds two windows padded with zeros at the ends,
+whose average is about 5% lower here: only the windows inside the
+record (`centred=False`) give the PSD.
 
 ### 11.3 Comparing time-frequency transforms
 
@@ -898,6 +1010,7 @@ for method in ("wft", "cwt", "st"):
 ### 11.4 Coherence between components
 
 ```python
+grid = fourier.frequency_range(0.2, 40.0, 100)
 spectra = CrossSpectra.from_data(channels, 0.01, grid, cycles=20,
                                  overlap=0.5, channels=data.sid)
 average = spectra.mean()
@@ -937,6 +1050,13 @@ record the same waves and low where incoherent noise dominates.
   or structures: it estimates matrices of any set of channels, on
   which YARRAY builds beamforming and the frequency domain
   decomposition.
+- **One PSD estimate, on the windows.** `psd` is built on the
+  windows of `split` and on the mean power of their spectra
+  (`SpectrumCollection.mean(quantity="power")`), normalized for the
+  taper and for the one-sided density; the `"psd"` scalings of the
+  windowed Fourier transform and of the cross-spectra give the same
+  values and remain the tools on arrays. The uncertainty goes with the
+  estimate (effective windows, degrees of freedom, intervals).
 - **No plotting in the classes.** Figures are drawn from the arrays of
   the objects (`shakelab.graphics`, or matplotlib directly).
 
@@ -945,7 +1065,7 @@ record the same waves and low where incoherent noise dominates.
 The modules are covered by the tests of `tests/signals/`
 (`test_fourier.py`, 31 tests; `test_spectrum.py`, 36;
 `test_spectrogram.py`, 27; `test_windowing.py`, 21;
-`test_crossspectral.py`, 22). The main checks:
+`test_crossspectral.py`, 22; `test_psd.py`, 19). The main checks:
 
 | Check | Result |
 |---|---|
@@ -962,16 +1082,22 @@ The modules are covered by the tests of `tests/signals/`
 | `dft` at the DFT frequencies | equal to `fft` |
 | Effective realizations of Hann windows overlapping by 50% | 0.95 times the number of windows (Percival and Walden) |
 | PSD of `coefficients` against the `"psd"` scaling of `wft_transform` | equal |
+| `psd` against `scipy.signal.welch` (four tapers, overlaps and trends) | densities within 1e-10 |
+| `psd` of white noise of variance $`\sigma^2`$ (200000 samples) | $`2\sigma^2\Delta`$ within 1% |
+| Integral of the PSD (Parseval) | mean power of the tapered windows |
+| 95% intervals of `psd` on white noise (150 series, 249 frequencies) | coverage 0.95 within 0.01 |
+| `psd` against the diagonal of `CrossSpectra` and the averaged `wft_transform` | equal |
 | Cross-spectrum of a delayed copy of a signal | phase $`2\pi f \tau`$ |
 | Cross-spectral matrices of mixed white noise | the expected matrices |
 | Rank-one matrices (one source seen by all channels) | one non-zero eigenvalue, eigenvector proportional to the gains |
 
 ## 14. Current limitations
 
-- **Power spectral density.** There is no dedicated estimate of the PSD
-  for records and streams (Welch's method with confidence intervals):
-  it is obtained from `CrossSpectra` on one channel or from a
-  spectrogram with `scaling="psd"` (§11.2).
+- **Power spectral density.** Welch's method only (no multitaper);
+  the instrument response is corrected on the records before the
+  estimate (a PSD has no response methods); no smoothing of PSDs and
+  no statistics of the periodograms of the windows (probability
+  density functions of the PSD, comparison with noise models).
 - **Synchronized channels.** `CrossSpectra.from_collection` does not
   align the channels: the caller extracts a common window and merges
   the records (see [`waveforms.md`](waveforms.md) §12.3); records

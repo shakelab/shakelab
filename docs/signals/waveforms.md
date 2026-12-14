@@ -1393,7 +1393,7 @@ the container), or new and independent data. The channel metadata
 | `record.copy()`, `record.extract()` | new Record | no |
 | `cut()` on records, streams and collections, processing methods | None (changed in place) | — |
 | `record + x`, `record * x`, `record / response` | new Record | no |
-| `record.to_spectrum()`, `record.spectrogram()` | new object, copy of the header | no |
+| `record.to_spectrum()`, `record.spectrogram()`, `record.psd()` | new object, copy of the header | no |
 | `stream[i]`, `stream[eid]`, `stream.get_record()` | stored Record | yes |
 | `stream[i:j]` | new Stream of the stored records | yes |
 | `for record in stream`, `stream.records()` | stored Records | yes |
@@ -1431,6 +1431,7 @@ safe.taper(1.0)                     # the collection is not touched
 | `extract`, `append`, `copy`, `records`, `info` | ✓ | ✓ | ✓ |
 | `cut`, `split`, `zero_padding`, `convolve`, `deconvolve` | ✓ | ✓ | ✓ |
 | `to_spectrum` (a `Spectrum`; a `SpectrumCollection` on containers) | ✓ | ✓ | ✓ |
+| `psd` (a `PSD`; a `PSDCollection` on a collection) | ✓ | ✓ | ✓ |
 | `overlaps`, `peak`, `duration`, `write` | ✓ | ✓ | ✓ |
 | `starttime`, `endtime`, `nsamp`, `summary` | ✓ | ✓ | ✓ |
 | `+`, `-`, `*`, `/` with numbers; `*`, `/` with a response | ✓ | ✓ | ✓ |

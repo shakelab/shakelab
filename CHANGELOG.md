@@ -9,6 +9,19 @@ corrections. The format follows
 
 ### Added
 
+- `signals.psd`: the power spectral density by Welch's method.
+  `Record.psd(duration, *, overlap=0.5, window="hann",
+  detrend="constant")` and `Stream.psd(...)` return a `PSD`, the
+  one-sided density in the units of the data squared per Hz on the DFT
+  grid of the windows, averaged over the tapered windows of `split`
+  (the windows of all the records of a stream), with `windows`,
+  `effective_windows`, `dof`, `db` and `confidence(level)` (chi-square
+  intervals with twice the effective number of windows as degrees of
+  freedom); `StreamCollection.psd(...)` returns a `PSDCollection`, one
+  PSD per channel, with the rule of the containers and `select`.
+  Previously the PSD was obtained from `CrossSpectra` on one channel
+  or from a spectrogram with `scaling="psd"`, which give the same
+  values.
 - `CrossSpectra.from_collection(collection, freq, *, ...)`: the
   cross-spectral matrices of the channels of a `StreamCollection`
   (one synchronized record per stream: same sampling interval, start

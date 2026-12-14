@@ -82,8 +82,10 @@ from shakelab.signals import windowing
 from shakelab.signals.header import Header
 
 if TYPE_CHECKING:
-    # Annotations only: spectrogram and spectrum sit above this module.
+    # Annotations only: spectrogram, spectrum and psd sit above this
+    # module.
     from shakelab.libutils.geodeticN import WgsPoint
+    from shakelab.signals.psd import PSD, PSDCollection
     from shakelab.signals.spectrogram import Spectrogram
     from shakelab.signals.spectrum import Spectrum, SpectrumCollection
 
@@ -2330,6 +2332,54 @@ class Record:
 
         return Spectrum.from_record(self)
 
+    def psd(
+        self,
+        duration: Real,
+        *,
+        overlap: Optional[Real] = 0.5,
+        window: Any = "hann",
+        detrend: Optional[str] = "constant",
+    ) -> PSD:
+        """
+        Return the power spectral density of the record (Welch).
+
+        Parameters
+        ----------
+        duration : float
+            Duration of the windows, in seconds: it sets the frequency
+            step ``1 / duration``.
+        overlap : float, optional
+            Fractional overlap between consecutive windows, in
+            ``[0, 1)``; None or 0 for no overlap. Default is 0.5.
+            Passed by name.
+        window : str, tuple or array-like, optional
+            Taper (see :func:`shakelab.signals.windowing.taper`).
+            Default is a Hann window. Passed by name.
+        detrend : {"constant", "linear", None}, optional
+            Trend removed from each window before the taper. Default is
+            the mean. Passed by name.
+
+        Returns
+        -------
+        PSD
+            One-sided density in the units of the record squared per
+            Hz, with the effective number of windows and the confidence
+            intervals.
+
+        Notes
+        -----
+        The estimate is implemented by
+        :meth:`shakelab.signals.psd.PSD.from_record` (``split``,
+        tapered windows, spectra and their mean power).
+        """
+        # The PSD sits above Record in the import hierarchy.
+        from shakelab.signals.psd import PSD
+
+        return PSD.from_record(
+            self, duration, overlap=overlap, window=window,
+            detrend=detrend,
+        )
+
     def spectrogram(self, method: str = "wft", **options: Any) -> Spectrogram:
         """
         Return the time-frequency representation of the record.
@@ -3740,6 +3790,34 @@ class Stream:
             record.to_spectrum() for record in self.record
         )
 
+    def psd(
+        self,
+        duration: Real,
+        *,
+        overlap: Optional[Real] = 0.5,
+        window: Any = "hann",
+        detrend: Optional[str] = "constant",
+    ) -> PSD:
+        """
+        Return the power spectral density of the channel (Welch).
+
+        The windows of every record (the segments between gaps) are
+        averaged in one estimate; the options are those of
+        :meth:`Record.psd`.
+
+        Returns
+        -------
+        PSD
+            Estimate of :meth:`shakelab.signals.psd.PSD.from_stream`.
+        """
+        # The PSD sits above Record in the import hierarchy.
+        from shakelab.signals.psd import PSD
+
+        return PSD.from_stream(
+            self, duration, overlap=overlap, window=window,
+            detrend=detrend,
+        )
+
     def split(
         self,
         duration: Real,
@@ -5074,6 +5152,33 @@ class StreamCollection:
             record.to_spectrum()
             for stream in self.stream
             for record in stream.record
+        )
+
+    def psd(
+        self,
+        duration: Real,
+        *,
+        overlap: Optional[Real] = 0.5,
+        window: Any = "hann",
+        detrend: Optional[str] = "constant",
+    ) -> PSDCollection:
+        """
+        Return the power spectral density of every channel (Welch).
+
+        The options are those of :meth:`Record.psd`.
+
+        Returns
+        -------
+        PSDCollection
+            One PSD per stream (see :meth:`Stream.psd`); streams without
+            a complete window are left out with a warning.
+        """
+        # The PSD sits above Record in the import hierarchy.
+        from shakelab.signals.psd import PSDCollection
+
+        return PSDCollection.from_collection(
+            self, duration, overlap=overlap, window=window,
+            detrend=detrend,
         )
 
     def split(

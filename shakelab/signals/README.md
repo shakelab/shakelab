@@ -43,6 +43,8 @@ the real-time monitors.
 - Fourier spectra (`Spectrum`) and time-frequency representations
   (`Spectrogram`) with the windowed Fourier, Morlet wavelet and
   Stockwell transforms, calibrated in the units of the data.
+- Power spectral densities of noise (`PSD`) by Welch's method, with
+  confidence intervals.
 - FDSN web services client (`fdsnws`): waveforms, also corrected for
   the response, metadata, events and data availability from any data
   center of the FDSN registry.
@@ -224,6 +226,9 @@ frequency, amplitude = spectrum.frequency, spectrum.amplitude
 
 spectrogram = record.spectrogram("cwt", fmin=0.2, fmax=20.0)
 spectrogram.info()
+
+psd = record.psd(5.0)               # Hann windows of 5 s, 50% overlap
+lower, upper = psd.confidence(0.95)
 ```
 
 A `Spectrum` is the one-sided Fourier transform of a record, with its
@@ -234,7 +239,12 @@ holds a time-frequency representation computed with the windowed
 Fourier transform (`"wft"`), the Morlet wavelet transform (`"cwt"`) or
 the Stockwell transform (`"st"`), with amplitude, power, phase and the
 cone of influence of the edge effects; the three methods are
-calibrated in the units of the data, so that they can be compared.
+calibrated in the units of the data, so that they can be compared. A
+`PSD` is the one-sided power spectral density of a record or stream,
+in the units of the data squared per Hz, averaged over tapered
+windows, with the effective number of windows and confidence
+intervals; a stream collection gives one per channel
+(`PSDCollection`).
 
 ### 3.7 Data from FDSN web services
 
@@ -325,6 +335,7 @@ below it:
 | `spectrum` | `Spectrum`, `SpectrumCollection` | Fourier spectrum of a record; sequences of spectra and statistics across them |
 | `spectrogram` | `Spectrogram` | time-frequency representations |
 | `crossspectral` | `CrossSpectra` | Fourier coefficients of windows and cross-spectral matrices |
+| `psd` | `PSD`, `PSDCollection` | power spectral density by Welch's method, with confidence intervals |
 | `wavenumber` | | frequency-wavenumber transforms of DAS data |
 | `circular` | `CircularStream` | time-limited streams for real-time buffers (experimental) |
 | `libio` | | file formats (see its README) |
@@ -342,9 +353,9 @@ the spatial autocorrelation will be. They are part of `signals`
 because they know nothing about arrays.
 
 Modules import only from lower layers; where a lower object returns a
-higher one (`Record.to_spectrum`, `Record.spectrogram`), the import is
-made inside the method. Figures are in `shakelab.graphics`; the
-objects have no plotting methods.
+higher one (`Record.to_spectrum`, `Record.spectrogram`, `Record.psd`),
+the import is made inside the method. Figures are in
+`shakelab.graphics`; the objects have no plotting methods.
 
 ## 7. Conventions
 

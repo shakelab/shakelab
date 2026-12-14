@@ -32,7 +32,6 @@ import numpy as np
 import style
 from shakelab.signals import fourier, windowing
 from shakelab.signals.base import Record
-from shakelab.signals.crossspectral import CrossSpectra
 from shakelab.signals.io import reader
 
 __all__ = ["FIGURES"]
@@ -200,23 +199,24 @@ def welch() -> Path:
     data.detrend()
     data.remove_sensitivity()
     noise = data["IV.MODE..HNZ"][0].extract(0.0, 35.0)
-    grid = fourier.frequency_range(0.3, 40.0, 400)
     fig, ax = style.figure(1, 1, height=3.0)
-    cases = ((34.0, None, style.SERIES[1], 0.9,
-              "one 34 s window (periodogram)"),
-             (5.0, 0.5, style.SERIES[0], 1.6,
-              "5 s windows, 50% overlap: 13 averaged"))
-    for duration, overlap, color, width, label in cases:
-        spectra = CrossSpectra.from_data(
-            noise.data[np.newaxis], noise.delta, grid, duration=duration,
-            overlap=overlap, window="hann")
-        psd = spectra.mean()[:, 0, 0].real
-        ax.semilogx(grid, 10 * np.log10(psd), color=color, lw=width,
-                    label=label)
+    single = noise.psd(34.0, overlap=None)
+    average = noise.psd(5.0)
+    lower, upper = average.confidence(0.95)
+    band = (average.frequency >= 0.3) & (average.frequency <= 40.0)
+    ax.semilogx(single.frequency[1:], single.db[1:], color=style.SERIES[1],
+                lw=0.9, label="one 34 s window (periodogram)")
+    ax.fill_between(average.frequency[band], 10 * np.log10(lower[band]),
+                    10 * np.log10(upper[band]), color=style.SERIES[0],
+                    alpha=0.25, lw=0, label="95% confidence interval")
+    ax.semilogx(average.frequency[band], average.db[band],
+                color=style.SERIES[0], lw=1.6,
+                label="5 s windows, 50% overlap: 13 averaged")
     ax.set_xlim(0.3, 40)
+    ax.set_ylim(-155, -55)
     ax.set_xlabel("frequency (Hz)")
     ax.set_ylabel("PSD (dB re 1 (m/s²)²/Hz)")
-    ax.legend(loc="lower left")
+    ax.legend(loc="upper left")
     ax.set_title("IV.MODE..HNZ, 35 s of noise before the earthquake",
                  loc="left")
     return style.save(fig, "signals/spectral_welch.png")

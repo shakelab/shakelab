@@ -43,6 +43,9 @@ transform (a record in m/s gives a spectrum in m/s·s), or into a `Spectrogram` 
 Fourier, a continuous wavelet or a Stockwell transform; the spectra
 of many records, the channels of an event or the windows of a noise
 recording, form a `SpectrumCollection` with statistics across them.
+The power spectral density of noise (`PSD`) averages the periodograms
+of the windows of records and streams (Welch's method), with the
+effective number of windows and confidence intervals.
 Underneath,
 the division of records into windows and the estimation of
 cross-spectral matrices between channels are the building blocks of
@@ -74,7 +77,7 @@ also available from the command line, as `slab-fdsn` and
 |---|---|
 | build, join, cut, select and process records, streams and collections | [waveforms](waveforms.md) |
 | read metadata, correct the instrument response, check a response | [response](response.md) |
-| compute spectra, spectrograms, windows and cross-spectra | [spectral](spectral.md) |
+| compute spectra, spectrograms, power spectral densities, windows and cross-spectra | [spectral](spectral.md) |
 | read and write files, use a format directly, add a format | [input and output](io.md), [`libio` README](../../shakelab/signals/libio/README.md) |
 | download from data centres | [FDSN web services](fdsnws.md), [`fdsnws` README](../../shakelab/signals/fdsnws/README.md) |
 | acquire data in real time | [SeedLink](seedlink.md), [`seedlink` README](../../shakelab/signals/seedlink/README.md) |

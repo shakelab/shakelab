@@ -2,7 +2,7 @@
 
 [ShakeLab documentation](../README.md) › [Status](../STATUS.md) › Signals
 
-Updated: 2026-12-11.
+Updated: 2026-12-14.
 
 ## Scope and baseline
 
@@ -14,8 +14,8 @@ before the code changes.
 | Item | Value |
 | --- | --- |
 | Branch | `feature/signals-review`, from develop; used by the maintainer with Claude only, integrated into develop and master after review |
-| Last code revision | the commit that records this checkpoint (group 4c, time-frequency and cross-spectra) |
-| Previous code revisions | [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
+| Last code revision | the commit that records this checkpoint (group 5, power spectral density) |
+| Previous code revisions | [f7bc6e4](https://github.com/shakelab/shakelab/commit/f7bc6e4) (group 4c), [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
 
 ## Implemented
 
@@ -102,17 +102,44 @@ before the code changes.
   spectrograms in the form of the record line;
   `CrossSpectra.from_collection` for synchronized stream collections.
   Spectrograms stay record by record (no collection, by design).
+- Group 5, power spectral density: new module `signals.psd`.
+  `Record.psd(duration, *, overlap=0.5, window="hann",
+  detrend="constant")` and `Stream.psd` return a `PSD` (Welch's method
+  on the windows of `split` and the mean power of their spectra,
+  normalized for the taper and the one-sided density; the windows of
+  all the records of a stream averaged together), with the effective
+  number of windows, degrees of freedom and chi-square confidence
+  intervals; `StreamCollection.psd` returns a `PSDCollection`, one PSD
+  per channel (channels without a complete window left out with a
+  warning). The `"psd"` scalings of `wft_transform` and `CrossSpectra`
+  are unchanged and give the same values (documented and tested).
 
 User-visible changes and migration guidance are in the
 [changelog](../../CHANGELOG.md) (Unreleased). The guides of
 [`docs/signals/`](signals.md) describe the current behavior.
 
-Known limitations carried to later groups: the mean power of a
-collection of spectra is not a power spectral density (group 5);
-`circular` is experimental.
+Known limitations carried to later groups: the PSD has Welch's method
+only, without response methods, smoothing or statistics of the window
+periodograms; `circular` is experimental.
 
 ## Verification
 
+- Group 5, before the commit: full `tests/` in the Linux container
+  (as below), 3137 passed and 35 skipped; `tests/signals` with
+  `python -X dev -W error::ResourceWarning` shows only the five known
+  failures (sockets of the SeedLink protocol tests); the 22 new tests
+  fail on f7bc6e4 (no `psd` module). Scientific checks: `psd` against
+  `scipy.signal.welch` with four tapers, overlaps and trends
+  (densities within 1e-10), white noise (`2 sigma^2 delta` within 1%),
+  Parseval's relation, coverage of the 95% intervals on 150 white-noise
+  series (0.95 within 0.01), equality with the diagonal of
+  `CrossSpectra` and the averaged `wft_transform`. The Welch figure of
+  `spectral.md` is regenerated with the new interface and the 95%
+  interval. Maintainer local suite (macOS, Python 3.14, with
+  cymseed3): 3240 passed.
+- f7bc6e4 (group 4c): GitHub Actions run
+  [48889757883](https://github.com/shakelab/shakelab/actions/runs/48889757883),
+  11/11 jobs passed.
 - Group 4c, before the commit: full `tests/` in the Linux container
   (as below), 3114 passed and 35 skipped; the 23 new or changed tests
   that check the changes fail on d5f3d27; the figures of `spectral.md`
@@ -189,21 +216,20 @@ collection of spectra is not a power spectral density (group 5);
   the filter of spectra and the deconvolution between signals,
   checked as above against the record filter and synthetic data;
   blocks 4b-i, 4b-ii and 4c change interfaces only (4c adds a
-  warning to the Stockwell transform, with unchanged results).
+  warning to the Stockwell transform, with unchanged results). Group 5
+  adds an estimate, checked against an independent implementation
+  (`scipy.signal.welch`) and against exact results on synthetic noise.
 
 ## Pending and next action
 
-1. Group 5, power spectral density with an object interface, built on
-   `split` and the collection of spectra (normalization, effective
-   number of windows, confidence intervals). **Next bounded action**:
-   present a usage example to the maintainer.
-2. Group 6, input and output (`libio`, `io`), including the findings
+1. Group 6, input and output (`libio`, `io`), including the findings
    of the [architecture audit](../ARCHITECTURE_AUDIT.md): the two
    dynamic imports of format modules. The pickle format is planned to
-   be removed.
-3. Group 7, FDSN and SeedLink, including the event methods of
+   be removed. **Next bounded action**: present the current behavior,
+   the alternatives and a usage example to the maintainer.
+2. Group 7, FDSN and SeedLink, including the event methods of
    `fdsnws` that import `seismicity`.
-4. Cross-domain: YARRAY and the SeedLink client use the private
+3. Cross-domain: YARRAY and the SeedLink client use the private
    helper `_compatible_meta` of `base`; define a public contract.
-5. Closing: `wavenumber.py` (no `__all__`, no tests), the two `Added`
+4. Closing: `wavenumber.py` (no `__all__`, no tests), the two `Added`
    headings of the changelog.
