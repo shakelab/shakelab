@@ -14,8 +14,8 @@ before the code changes.
 | Item | Value |
 | --- | --- |
 | Branch | `feature/signals-review`, from develop; used by the maintainer with Claude only, integrated into develop and master after review |
-| Last code revision | the commit that records this checkpoint (group 6b, format classes and functions) |
-| Previous code revisions | [9e8c249](https://github.com/shakelab/shakelab/commit/9e8c249) (group 6a), [3e6f371](https://github.com/shakelab/shakelab/commit/3e6f371) (group 5), [f7bc6e4](https://github.com/shakelab/shakelab/commit/f7bc6e4) (group 4c), [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
+| Last code revision | the commit that records this checkpoint (group 6c, recognition of tables and table of formats) |
+| Previous code revisions | [6dc5e54](https://github.com/shakelab/shakelab/commit/6dc5e54) (group 6b), [9e8c249](https://github.com/shakelab/shakelab/commit/9e8c249) (group 6a), [3e6f371](https://github.com/shakelab/shakelab/commit/3e6f371) (group 5), [f7bc6e4](https://github.com/shakelab/shakelab/commit/f7bc6e4) (group 4c), [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
 
 ## Implemented
 
@@ -137,7 +137,16 @@ before the code changes.
   classes of a whole file, the parts of a file (Simple ASCII segments,
   MiniSEED records) read and written by the raw functions
   (`simpleasciirawread`, `simpleasciirawwrite` added);
-  `MSRecord.to_bytes` returns bytes.
+  `MSRecord.to_bytes` returns bytes
+  ([6dc5e54](https://github.com/shakelab/shakelab/commit/6dc5e54)).
+- Group 6c, recognition and table of formats: text tables that
+  describe themselves (a column of times, or the sampling rate or
+  interval in the file) are recognized from their content with any
+  extension (`libio.ascii.is_ascii`, tried last); `io` imports the
+  format modules statically and keeps them in its table (the two
+  dynamic imports of the architecture audit), with only the libmseed
+  backend imported when first used and a clear error without
+  `cymseed3`; a test checks the table. Group 6 is closed.
 
 User-visible changes and migration guidance are in the
 [changelog](../../CHANGELOG.md) (Unreleased). The guides of
@@ -149,6 +158,18 @@ periodograms; `circular` is experimental.
 
 ## Verification
 
+- Group 6c, before the commit: full `tests/` in the Linux container
+  (with cymseed3), 3256 passed; `tests/signals` with `python -X dev -W
+  error::ResourceWarning` shows only the five known failures; the 2
+  new tests and the adapted test of the signatures fail on 6dc5e54
+  (the test module cannot even be imported without `is_ascii`; with
+  the new `ascii.py` and the previous `io.py`, the three fail); the
+  recognition of tables tried on every file of `tests/`: only the two
+  Simple ASCII files with time-sample pairs match, and they are
+  recognized as Simple ASCII first. Guide examples (`io.md`,
+  `waveforms.md`, `spectral.md`) run by the checking scripts.
+  Maintainer local suite (macOS, Python 3.14, with cymseed3): 3256
+  passed, 5 subtests passed.
 - Group 6b, before the commit: full `tests/` in the Linux container,
   now with cymseed3 0.2.1 (installed from PyPI, so that the libmseed
   backend and its tests run: 3247 passed on 9e8c249, as the
@@ -283,17 +304,15 @@ periodograms; `circular` is experimental.
 
 ## Pending and next action
 
-1. Group 6, input and output (`libio`, `io`), decided on 2026-12-14
-   and divided in three blocks; 6a and 6b done. **Next bounded
-   action**: 6c, text tables recognized from their content when they
-   describe themselves, format modules imported statically by `io`
-   (the two dynamic imports of the
-   [architecture audit](../ARCHITECTURE_AUDIT.md)) with a test of the
-   table of formats. The pickle format stays until a native format
-   with metadata exists.
-2. Group 7, FDSN and SeedLink, including the event methods of
-   `fdsnws` that import `seismicity`.
-3. Cross-domain: YARRAY and the SeedLink client use the private
+1. Group 7, FDSN and SeedLink, including the event methods of
+   `fdsnws` that import `seismicity`. **Next bounded action**: present
+   the current behavior, the alternatives and a usage example to the
+   maintainer (`target` and `stream_collection` across the client
+   methods, the options of `slab-fdsn`, the order of the results, the
+   templates of the SeedLink archives, the options of `seedlink.read`,
+   the circular buffer).
+2. Cross-domain: YARRAY and the SeedLink client use the private
    helper `_compatible_meta` of `base`; define a public contract.
-4. Closing: `wavenumber.py` (no `__all__`, no tests), the two `Added`
-   headings of the changelog.
+3. Closing: `wavenumber.py` (no `__all__`, no tests), the two `Added`
+   headings of the changelog, examples of `examples/signals/`. The
+   pickle format stays until a native format with metadata exists.

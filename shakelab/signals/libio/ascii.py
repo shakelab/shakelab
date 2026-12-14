@@ -79,6 +79,14 @@ Writing
 :func:`asciiwrite` writes records with the same start time, sampling
 and length as columns of one table, preceded by their parameters as
 ``# key: value`` lines, so that :func:`asciiread` reads them back.
+
+Recognition
+-----------
+:func:`is_ascii` recognizes from its first bytes a table that can be
+read without options: at least two rows of numbers or dates, and a
+column of times or the sampling rate or interval among the ``key:
+value`` lines (as the files written by :func:`asciiwrite`). Other
+tables are read by name (``.csv``) or with ``format="ascii"``.
 """
 
 from __future__ import annotations
@@ -101,6 +109,7 @@ __all__ = [
     "AsciiSignalWarning",
     "asciiread",
     "asciiwrite",
+    "is_ascii",
 ]
 
 
@@ -383,6 +392,74 @@ def asciiwrite(
 # ----------------------------------------------------------------------------
 # Helpers
 # ----------------------------------------------------------------------------
+
+
+def is_ascii(head: bytes) -> bool:
+    """
+    Tell whether the beginning of a file is a text table that describes
+    itself.
+
+    The first bytes are read as :func:`asciiread` reads a table; the
+    table is recognized only when it can be read without options: at
+    least two rows of numbers or dates (the last line, possibly cut, is
+    ignored) and a column of times (see :data:`TIME_COLUMNS`, or dates
+    in the first column) or the sampling rate or interval among its
+    ``key: value`` lines.
+
+    Parameters
+    ----------
+    head : bytes
+        First bytes of the file.
+
+    Returns
+    -------
+    bool
+        True for a table that describes itself.
+
+    Examples
+    --------
+    >>> is_ascii(b"# rate: 100\\n1\\n2\\n3\\n")
+    True
+    >>> is_ascii(b"10.95 44.63\\n11.02 44.71\\n")      # no times, no rate
+    False
+    """
+    if not isinstance(head, (bytes, bytearray, memoryview)):
+        raise TypeError("head must be bytes")
+    content = bytes(head)
+    if b"\x00" in content:
+        return False
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        text = content.decode("latin-1")
+    if any(ord(char) < 32 and char not in "\t\r\n" for char in text):
+        return False
+
+    lines = text.splitlines()
+    if not text.endswith(("\n", "\r")):
+        lines = lines[:-1]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            table = read_columns("\n".join(lines) + "\n")
+        except Exception:
+            return False
+    if table.nrows < 2 or not len(table):
+        return False
+
+    params = _parameters(table.metadata, {})
+    if "rate" in params or "delta" in params:
+        return True
+    names = table.names or []
+    if any(_normalize_key(name) in TIME_COLUMNS for name in names):
+        return True
+    if table.columns[0].dtype.kind == "U":
+        try:
+            Date(str(table.columns[0][0]).strip())
+        except Exception:
+            return False
+        return True
+    return False
 
 
 def _normalize_key(key: str) -> str:

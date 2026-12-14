@@ -98,6 +98,20 @@ corrections. The format follows
 
 ### Changed
 
+- `signals.io.reader` recognizes text tables from their content, with
+  any extension (`.txt`, `.dat`, `.asc`... or none), when they describe
+  themselves: a column of times (`time`, `t`, `date`, `seconds`... or
+  dates in the first column) or the sampling rate or interval among
+  the `key: value` lines, as the tables written by `asciiwrite` (new
+  `libio.ascii.is_ascii`, tried after the other formats). Other tables
+  still need the extension `.csv` or `format="ascii"`.
+- `signals.io` imports the format modules of `libio` with the module
+  and keeps them in its table of formats (they were imported by name
+  when a file of their format was read, which hid the dependencies);
+  only the libmseed backend is imported when first used, and without
+  the package `cymseed3` it raises an `ImportError` that suggests
+  `mseed_backend="python"`.
+
 - `signals.libio`, the format modules, follow the rule of the writers
   of `io` and of the methods of the objects: the data come first and
   the file second, and every other argument is given by name. The

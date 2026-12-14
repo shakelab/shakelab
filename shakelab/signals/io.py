@@ -59,20 +59,26 @@ read an archive organized by channel and day (``layout="sds"``, the
 SeisComP Data Structure), opening only the files of the channels and
 days requested.
 
-Format modules are imported only when a file of that format is read or
-written.
+The format modules of :mod:`shakelab.signals.libio` are imported with
+this module and listed in one table; only the libmseed backend, which
+needs the compiled package ``cymseed3``, is imported when it is first
+used. Text tables are recognized from their content only when they
+describe themselves (a column of times, or the sampling rate or
+interval in the file); other tables are read by name (``.csv``) or
+with ``format="ascii"``.
 """
 
 from __future__ import annotations
 
-import importlib
 import inspect
 import os
 import pickle
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from fnmatch import fnmatchcase
 from glob import glob
+from types import ModuleType
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 import numpy as np
@@ -80,6 +86,12 @@ import numpy as np
 from shakelab.libutils.timeN import Date
 from shakelab.libutils.utils import check_target, warn_external
 from shakelab.signals.codes import SidPattern
+from shakelab.signals.libio import ascii as _ascii
+from shakelab.signals.libio import dyna as _dyna
+from shakelab.signals.libio import mseed as _mseed
+from shakelab.signals.libio import sac as _sac
+from shakelab.signals.libio import simpleascii as _simpleascii
+from shakelab.signals.libio import tdms as _tdms
 from shakelab.signals.libio.common import NotWaveformError
 
 if TYPE_CHECKING:
@@ -114,10 +126,13 @@ class IoWarning(UserWarning):
 
 @dataclass(frozen=True)
 class _Format:
-    """Description of a waveform format and of its implementation."""
+    """
+    Description of a waveform format and of its implementation: the
+    module and the names of its reader, writer and detection function.
+    """
 
     description: str
-    module: str
+    module: ModuleType
     read: Optional[str]
     write: Optional[str]
     extensions: tuple[str, ...] = ()
@@ -126,37 +141,41 @@ class _Format:
     detect: Optional[str] = None
 
 
+# The formats, in the order in which they are tried on the content of a
+# file (text tables last: their recognition is the least specific). The
+# MiniSEED module is the Python backend; the reader and writer of
+# MiniSEED are taken from the backend chosen (_mseed_module).
 _FORMATS = {
     "mseed": _Format(
-        "MiniSEED 2 and 3", "shakelab.signals.libio.mseed",
+        "MiniSEED 2 and 3", _mseed,
         "msread", "mswrite", (".mseed", ".miniseed", ".ms", ".seed"),
         ".mseed", detect="is_mseed",
     ),
     "sac": _Format(
-        "SAC binary", "shakelab.signals.libio.sac",
+        "SAC binary", _sac,
         "sacread", "sacwrite", (".sac",), ".sac", per_record=True,
         detect="is_sac",
     ),
     "dyna": _Format(
-        "DYNA 1.2 (ESM, ITACA)", "shakelab.signals.libio.dyna",
+        "DYNA 1.2 (ESM, ITACA)", _dyna,
         "dynaread", "dynawrite", (".asc",), ".asc", per_record=True,
         detect="is_dyna",
     ),
     "simpleascii": _Format(
-        "Simple ASCII (EarthScope)", "shakelab.signals.libio.simpleascii",
+        "Simple ASCII (EarthScope)", _simpleascii,
         "simpleasciiread", "simpleasciiwrite", (), ".txt",
         detect="is_simpleascii",
     ),
-    "ascii": _Format(
-        "Text tables", "shakelab.signals.libio.ascii",
-        "asciiread", "asciiwrite", (".csv",), ".csv",
-    ),
     "tdms": _Format(
-        "NI TDMS", "shakelab.signals.libio.tdms",
+        "NI TDMS", _tdms,
         "tdmsread", None, (".tdms",), detect="is_tdms",
     ),
+    "ascii": _Format(
+        "Text tables", _ascii,
+        "asciiread", "asciiwrite", (".csv",), ".csv", detect="is_ascii",
+    ),
     "pickle": _Format(
-        "Python pickle (trusted files only)", __name__,
+        "Python pickle (trusted files only)", sys.modules[__name__],
         "_read_pickle", "_write_pickle", (".pkl", ".pickle"), ".pkl",
     ),
 }
@@ -182,10 +201,7 @@ _EXTENSIONS = {
     for extension in fmt.extensions
 }
 
-_MSEED_BACKENDS = {
-    "libmseed": "shakelab.signals.libio.cymseed",
-    "python": "shakelab.signals.libio.mseed",
-}
+_MSEED_BACKENDS = ("libmseed", "python")
 
 # Fields of the file name templates of writer() (as in seedlink).
 _NAME_FIELDS = ("net", "sta", "loc", "cha", "sid", "start", "time", "year",
@@ -922,10 +938,7 @@ def _function(name: str, action: str, options: dict) -> Callable:
     module = fmt.module
     if name == "mseed":
         module = _mseed_module(options.pop("mseed_backend", None))
-    function = getattr(
-        importlib.import_module(module),
-        fmt.read if action == "read" else fmt.write,
-    )
+    function = getattr(module, fmt.read if action == "read" else fmt.write)
 
     fixed = ("source", "target", "stream_collection", "record", "data",
              "owrite")
@@ -943,8 +956,12 @@ def _function(name: str, action: str, options: dict) -> Callable:
     return function
 
 
-def _mseed_module(backend: Optional[str]) -> str:
-    """Module of a MiniSEED backend ("auto", "libmseed" or "python")."""
+def _mseed_module(backend: Optional[str]) -> ModuleType:
+    """
+    Module of a MiniSEED backend ("auto", "libmseed" or "python"). The
+    libmseed backend is imported when first used: it needs the compiled
+    package cymseed3.
+    """
     if backend is None or backend == "auto":
         backend = "libmseed" if USE_LIBMSEED else "python"
     if backend not in _MSEED_BACKENDS:
@@ -952,7 +969,17 @@ def _mseed_module(backend: Optional[str]) -> str:
             "mseed_backend must be 'auto', 'libmseed' or 'python', got "
             f"{backend!r}"
         )
-    return _MSEED_BACKENDS[backend]
+    if backend == "python":
+        return _mseed
+
+    try:
+        from shakelab.signals.libio import cymseed
+    except ImportError as error:
+        raise ImportError(
+            "the libmseed backend of MiniSEED needs the package cymseed3 "
+            f"({error}); install it, or use mseed_backend='python'"
+        ) from error
+    return cymseed
 
 
 def _format_name(format: Any) -> str:
@@ -989,10 +1016,7 @@ def _format_of(path: str) -> Optional[str]:
     with open(path, "rb") as fid:
         head = fid.read(_HEAD_SIZE)
     for candidate, fmt in _FORMATS.items():
-        if fmt.detect is None:
-            continue
-        module = importlib.import_module(fmt.module)
-        if getattr(module, fmt.detect)(head):
+        if fmt.detect is not None and getattr(fmt.module, fmt.detect)(head):
             return candidate
 
     # An ambiguous extension says nothing when the content is not

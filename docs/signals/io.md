@@ -79,7 +79,7 @@ Part III. Design, validation and limits
 | SAC binary (`sac`) | | `.sac` | yes | yes | yes | yes | `libio.sac` |
 | DYNA 1.2 (`dyna`) | | `.asc` | yes | yes | yes | yes | `libio.dyna` |
 | Simple ASCII (`simpleascii`) | | none | yes | yes | no | yes | `libio.simpleascii` |
-| Text tables (`ascii`) | | `.csv` | yes | yes | no | no | `libio.ascii` |
+| Text tables (`ascii`) | | `.csv` | yes | yes | no | when they describe themselves | `libio.ascii` |
 | NI TDMS (`tdms`) | | `.tdms` | yes | no | no | yes | `libio.tdms` |
 | Python pickle (`pickle`) | `pkl` | `.pkl`, `.pickle` | yes | yes | no | no | `io` |
 
@@ -190,13 +190,19 @@ Unless `format` is given, `reader` decides the format of each file
 | DYNA | the first line that is not blank starts with `EVENT_NAME:` |
 | Simple ASCII | the first line that is not blank starts with `TIMESERIES ` |
 | TDMS | the file starts with the tag of a TDMS segment, `TDSm` |
+| Text table | tried last: text with at least two rows of numbers or dates, and a column of times (`time`, `t`, `date`, `seconds`... or dates in the first column) or the sampling rate or interval among the `key: value` lines |
 
-Text tables and pickle files are never recognized from their content:
-a table has no distinctive first line, and a pickle file can run code
-when it is read, so it is read only when its extension or `format`
-says so. A pickle file is opened only when it is named or when
-`format="pickle"` is given: in a folder or a pattern it is skipped with
-an `IoWarning` (§10.8).
+A text table has no distinctive first line, so it is recognized from
+its content only when it can be read without options: with a column of
+times, or with the sampling rate or interval written in the file (as
+the tables written by `asciiwrite`). Other tables (a file of numbers
+only, a list of stations) are not: with an extension other than `.csv`
+they need `format="ascii"` and their parameters. Pickle files are never
+recognized from their content: a pickle file can run code when it is
+read, so it is read only when its extension or `format` says so. A
+pickle file is opened only when it is named or when `format="pickle"`
+is given: in a folder or a pattern it is skipped with an `IoWarning`
+(§10.8).
 
 What happens to a file whose format is not recognized depends on how
 it was given. A file named explicitly is an error (`ValueError`): the
@@ -355,9 +361,10 @@ print(record)
 `reader` always returns a `StreamCollection`, whatever the format and
 the number of files, with the streams sorted by identifier and the
 records of each stream by time (records without a time, as in text
-tables without a start time, stay in the order read): a single SAC file gives a collection
-with one stream holding one record. `StreamCollection.read` does the
-same into an existing collection (§8.7).
+tables without a start time, stay in the order read): a single SAC file
+gives a collection with one stream holding one record.
+`StreamCollection.read` does the same into an existing collection
+(§8.7).
 
 ### 8.2 Several files, patterns, folders and lists
 
@@ -406,10 +413,11 @@ data = reader("waveforms.mseed", format="segy")  # NotImplementedError
 
 Other keyword arguments are options of the format reader, the same for
 all files: `byte_order` for SAC, `mseed_backend` for MiniSEED (whose
-byte order is detected from each record by both backends), the parameters of text tables (`rate`,
-`first_sample_time`, `columns`...) and of TDMS files (`group`,
-`network`...). They are checked against the signature of the reader
-before any file is read, so that a misspelled option stops at once:
+byte order is detected from each record by both backends), the
+parameters of text tables (`rate`, `first_sample_time`, `columns`...)
+and of TDMS files (`group`, `network`...). They are checked against the
+signature of the reader before any file is read, so that a misspelled
+option stops at once:
 
 ```python
 data = reader("waveforms.mseed", mseed_backend="python")
@@ -813,13 +821,13 @@ print(record.head.extra["sac"])
 ```
 
 `Sac.header` holds all the header fields by name (undefined fields are
-None, logical fields booleans, text fields stripped strings), `data`
-the samples and `data2` the second data block of spectra and x-y
-files (`Sac(header, data, data2)` builds one), which are read by `Sac` only (`is_timeseries` is False). The
-byte order of a file is detected and kept in `sac.byte_order`;
-`sacread(source, byte_order=...)` imposes one. Headers of version 6
-and 7 are read (the double-precision footer of version 7 takes
-precedence); version 6 is written, big-endian unless
+None, logical fields booleans, text fields stripped strings), `data` the
+samples and `data2` the second data block of spectra and x-y files
+(`Sac(header, data, data2)` builds one), which are read by `Sac` only
+(`is_timeseries` is False). The byte order of a file is detected and
+kept in `sac.byte_order`; `sacread(source, byte_order=...)` imposes one.
+Headers of version 6 and 7 are read (the double-precision footer of
+version 7 takes precedence); version 6 is written, big-endian unless
 `byte_order="le"`, and version 7 with `version=7`:
 
 ```python
@@ -990,8 +998,10 @@ Without rate, interval or column of times the table cannot be read
 None) and cannot be cut to a time window. `asciiwrite` writes records
 with the same start, sampling and length as columns of one table,
 preceded by their parameters as `# key: value` lines, so that
-`asciiread` reads them back; text files with an extension other than
-`.csv` need `format="ascii"` in `reader`.
+`asciiread` reads them back. With an extension other than `.csv`,
+`reader` recognizes a table that describes itself (a column of times,
+or the rate or interval in the file, §3); the others need
+`format="ascii"`.
 
 ### 10.7 TDMS
 
@@ -1204,14 +1214,18 @@ automatically. The steps are described in the
   format, so that a program does not change when the format changes,
   and what is learned about selection, folders and templates holds for
   all of them. The format modules stay usable on their own.
-- **Formats in separate modules, imported on demand.** Each format is
-  a module of `libio` with the same scheme; `io` keeps a table of
-  formats and imports a module only when a file of its format is read
-  or written. Objects of ShakeLab do not know the formats.
+- **Formats in separate modules, in one table.** Each format is a
+  module of `libio` with the same scheme; `io` imports them and keeps
+  a table of formats, so that the dependencies are written in the code
+  (only the libmseed backend, which needs the compiled package
+  `cymseed3`, is imported when first used). Objects of ShakeLab do not
+  know the formats.
 - **Content before extension when the extension says little.** The
   daily files of archives have no extension and `.asc` is used by
-  many formats: the first bytes decide. Pickle is never recognized
-  from content, for safety.
+  many formats: the first bytes decide. Text tables are recognized
+  last and only when they describe themselves, so that a list of
+  numbers is not read as a waveform; pickle is never recognized from
+  content, for safety.
 - **Explicit files are errors, found files are warnings.** A file
   named by the user that cannot be read is an error; unknown files and
   files without waveforms (spectra) in a folder are skipped with one
@@ -1236,7 +1250,7 @@ automatically. The steps are described in the
 ## 14. Validation
 
 The functions of `io` and the format modules are covered by the tests
-of `tests/signals/test_io.py` (53 tests) and `tests/signals/libio/`
+of `tests/signals/test_io.py` (55 tests) and `tests/signals/libio/`
 (199 tests). Each format is compared with the reference software of
 the format, or with files written by it:
 
@@ -1251,7 +1265,8 @@ the format, or with files written by it:
 | Folders and patterns with DYNA spectra next to the waveforms; a spectrum named explicitly | spectra skipped with one `IoWarning`; `NotWaveformError` |
 | Simple ASCII written by `mseed2ascii` from the libmseed files | the same records as libmseed reads from the originals; files written by ShakeLab equal to those of `mseed2ascii` |
 | TDMS scenarios of npTDMS (segments, interleaved and incomplete data, scales, timestamps) | the expected channel data |
-| Detection of every format, files without extension, unknown files in folders, a `.asc` file that is not DYNA | the expected format, warning or error |
+| Detection of every format, files without extension, unknown files in folders, a `.asc` file that is not DYNA; text tables with a column of times, with the rate in the file, with dates, and tables that do not describe themselves, in a folder with a DYNA file | the expected format, warning or error |
+| Table of formats: reader, writer and detection function of every format; the libmseed backend without cymseed3 | all present; `ImportError` that suggests the Python backend |
 | Event folder of ESM with acceleration, velocity and displacement of each channel; one file read twice; files with overlapping parts of one record; samples off the grid | one `IoWarning` listing the channels and the three files; none for repeated samples |
 | Selection, time windows, SDS layout (day boundaries, missing days), templates, `owrite` | the expected files and records |
 | Signatures of the readers and writers of every format (both MiniSEED backends) and of the raw functions | the source, or the data and the file, by position; every other argument by name |
@@ -1274,8 +1289,9 @@ the format, or with files written by it:
   channel read from MiniSEED (`ValueError`) and its end time differs
   by a few microseconds; `version=7` keeps it exact. Units are not
   written to SAC (`IDEP` is not used).
-- **Text tables** are recognized only by the `.csv` extension; with
-  other extensions they need `format="ascii"`.
+- **Text tables** that do not describe themselves (no column of times,
+  no rate or interval in the file) are recognized only by the `.csv`
+  extension; with other extensions they need `format="ascii"`.
 - **Times** are stored to the millisecond in DYNA and to the
   microsecond in MiniSEED 2, SAC and Simple ASCII; the nanoseconds of
   ShakeLab are kept only by MiniSEED 3 (with libmseed) and pickle.

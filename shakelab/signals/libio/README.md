@@ -190,8 +190,9 @@ documented in the module.
 
 A source can be a path, the content of a file (bytes or text), or a
 file already opened. Modules are named after the format, not after the
-organization that defined it, and are imported only when a file of
-that format is read or written.
+organization that defined it. `io` imports them and lists them in one
+table (`_FORMATS`); only the libmseed backend (`cymseed`, which needs
+the compiled package `cymseed3`) is imported when first used.
 
 ## 5. Adding a format
 
@@ -204,11 +205,13 @@ model:
    where, what is converted and what is not supported. Define
    `__all__`, the reader, the writer if the format can be written,
    `is_<format>`, the format class and the warning class.
-2. Register the format in `shakelab/signals/io.py`, in the table
-   `_FORMATS`: description, module, names of the reader and writer
-   functions, extensions, suffix of the files written, `per_record`
-   (one waveform per file) and the name of the detection function;
-   aliases of the name go to `_ALIASES`. The options of the reader and
+2. Import the module at the top of `shakelab/signals/io.py` and
+   register the format in the table `_FORMATS`: description, module,
+   names of the reader and writer functions, extensions, suffix of the
+   files written, `per_record` (one waveform per file) and the name of
+   the detection function, in the order in which the content of a file
+   is tried (specific signatures first, text tables last); aliases of
+   the name go to `_ALIASES`. The options of the reader and
    writer become options of `io.reader` and `io.writer` automatically.
 3. Add the tests in `tests/signals/libio/test_<format>.py`, with small
    test files in `tests/signals/libio/data/<format>/` and their
@@ -229,7 +232,7 @@ model:
 | `sac` | SAC binary | `sacread`, `sacwrite`, `Sac`, `is_sac` |
 | `dyna` | DYNA 1.2 | `dynaread`, `dynawrite`, `Dyna`, `is_dyna` |
 | `simpleascii` | Simple ASCII | `simpleasciiread`, `simpleasciiwrite`, `simpleasciirawread`, `simpleasciirawwrite`, `SimpleAscii`, `is_simpleascii` |
-| `ascii` | text tables | `asciiread`, `asciiwrite` |
+| `ascii` | text tables | `asciiread`, `asciiwrite`, `is_ascii` |
 | `tdms` | NI TDMS | `tdmsread`, `TdmsFile`, `is_tdms` |
 | `common` | definitions shared by the formats | `NotWaveformError` |
 

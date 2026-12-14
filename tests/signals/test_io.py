@@ -28,11 +28,11 @@ come from ``tests/signals/data`` (see the README in that folder).
 
 from __future__ import annotations
 
-import importlib
 import inspect
 import os
 import pickle
 import shutil
+import sys
 import warnings
 from pathlib import Path
 
@@ -51,6 +51,8 @@ from shakelab.signals.io import (
     reader,
     writer,
 )
+from shakelab.signals.libio import mseed as mseed_module
+from shakelab.signals.libio.ascii import is_ascii
 from shakelab.signals.libio.common import NotWaveformError
 from shakelab.signals.libio.dyna import is_dyna
 from shakelab.signals.libio.mseed import (
@@ -556,9 +558,12 @@ def test_reader_table_without_start_time(tmp_path):
 
 
 def test_reader_ambiguous_extension_not_recognized(tmp_path):
-    """A .asc file that is not DYNA is of unknown format."""
+    """
+    A .asc file that is not DYNA, nor a table that describes itself, is
+    of unknown format.
+    """
     table = tmp_path / "table.asc"
-    table.write_text("time,X\n0.0,1\n0.01,2\n")
+    table.write_text("X\n1\n2\n")
     shutil.copy(MSEED, tmp_path)
 
     with pytest.raises(ValueError, match="table.asc: format not recog"):
@@ -566,7 +571,7 @@ def test_reader_ambiguous_extension_not_recognized(tmp_path):
     with pytest.warns(IoWarning, match="unknown format skipped: table.asc"):
         collection = reader(str(tmp_path))
     assert len(collection) == 3
-    assert reader(str(table), format="ascii", first_sample_time=START
+    assert reader(str(table), format="ascii", rate=1.0
                   ).sid == ["...X"]
 
 
@@ -636,30 +641,93 @@ def test_format_functions_signatures():
     position; every other argument is given by name (both MiniSEED
     backends, and the raw functions).
     """
-    modules = {name: fmt.module for name, fmt in io._FORMATS.items()}
-    modules.update(
-        {f"mseed {key}": value for key, value in io._MSEED_BACKENDS.items()}
-    )
-    checked = 0
-    for name, module in modules.items():
-        try:
-            module = importlib.import_module(module)
-        except ImportError:  # cymseed3 not installed
-            continue
-        fmt = io._FORMATS[name.split()[0]]
+    modules = [(name, fmt.module) for name, fmt in io._FORMATS.items()]
+    try:
+        modules.append(("mseed", io._mseed_module("libmseed")))
+    except ImportError:  # cymseed3 not installed
+        pass
+    for name, module in modules:
+        fmt = io._FORMATS[name]
         assert _positional(getattr(module, fmt.read)) == ["source"], name
         if fmt.write is not None:
             first = "record" if fmt.per_record else "data"
             assert _positional(getattr(module, fmt.write)) == [
                 first, "target"
             ], name
-        checked += 1
-    assert checked >= len(io._FORMATS)
 
     for function in (msrawread, msrawiter, simpleasciirawread):
         assert _positional(function) == ["source"]
     assert _positional(msrawwrite) == ["records", "target"]
     assert _positional(simpleasciirawwrite) == ["segments", "target"]
+
+
+def test_table_of_formats(monkeypatch):
+    """
+    Every format of the table is implemented by a module imported with
+    io: reader, writer and detection function exist; only the libmseed
+    backend is imported when used, with a clear error without cymseed3.
+    """
+    for name, fmt in io._FORMATS.items():
+        names = [fmt.read, fmt.write, fmt.detect]
+        assert all(
+            callable(getattr(fmt.module, item))
+            for item in names if item is not None
+        ), name
+        assert name in formats()
+    assert io._FORMATS["mseed"].module is mseed_module
+    assert list(io._FORMATS)[-2:] == ["ascii", "pickle"]   # tables last
+    source = Path(io.__file__).read_text(encoding="utf-8")
+    assert "importlib" not in source
+
+    # Without cymseed3 (the module cannot be imported).
+    monkeypatch.setitem(sys.modules, "shakelab.signals.libio.cymseed", None)
+    monkeypatch.delattr(sys.modules["shakelab.signals.libio"], "cymseed",
+                        raising=False)
+    with pytest.raises(ImportError, match="cymseed3.*python"):
+        reader(MSEED, mseed_backend="libmseed")
+
+
+def test_tables_recognized_from_content(tmp_path):
+    """
+    Text tables that describe themselves (a column of times, or the
+    rate or interval in the file) are recognized with any extension;
+    the others are not.
+    """
+    folder = tmp_path / "logger"
+    folder.mkdir()
+    (folder / "times.txt").write_text("time,X\n0.0,1\n0.01,2\n0.02,3\n")
+    (folder / "rate.dat").write_text(
+        "# sampling rate: 100 Hz\n# start: 2026-01-01T00:00:00\n"
+        "Y\n1\n2\n3\n"
+    )
+    (folder / "dates.asc").write_text(
+        "2026-01-01T00:00:00,7\n2026-01-01T00:00:01,8\n"
+        "2026-01-01T00:00:02,9\n"
+    )
+    (folder / "stations.txt").write_text("10.95 44.63\n11.02 44.71\n")
+    (folder / "notes.txt").write_text("rate of the logger: 100 Hz\n")
+    shutil.copy(DATA / "ESM" / "ASCII" /
+                "IV.MODE..HNZ.D.IT-2012-0008.ACC.MP.ASC", folder)
+
+    with pytest.warns(IoWarning, match="2 file.*unknown format") as caught:
+        collection = reader(str(folder))
+    assert "notes.txt" in str(caught[0].message)
+    assert "stations.txt" in str(caught[0].message)
+    assert collection.sid == ["...2", "...X", "...Y", "IV.MODE..HNZ"]
+    assert collection["...Y"][0].rate == 100.0
+    assert collection["...2"][0].delta == 1.0
+
+    with pytest.raises(ValueError, match="stations.txt: format not recog"):
+        reader(str(folder / "stations.txt"))
+    assert reader(str(folder / "stations.txt"), format="ascii",
+                  rate=1.0).sid == ["...1", "...2"]
+
+    # Simple ASCII files are recognized before tables.
+    simple = DATA.parent / "libio" / "data" / "simpleascii"
+    assert io._format_of(str(simple / "int32.tspair.txt")) == "simpleascii"
+    assert is_ascii(b"time,X\n0,1\n0.5,2\n")
+    assert not is_ascii(b"X,Y\n1,2\n3,4\n")
+    assert not is_ascii(b"TDSm\x00\x00")
 
 
 def test_metadata_reader_skips_unknown_files(tmp_path):

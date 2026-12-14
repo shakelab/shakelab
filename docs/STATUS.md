@@ -54,8 +54,8 @@ were not inspected for this integration.
   active feature branches. Full CI remains pending.
 - [Signals](signals/STATUS.md): API consolidation on
   feature/signals-review; groups 3 (metadata and response), 4
-  (spectra and time-frequency) and 5 (power spectral density) done;
-  next, group 6 (input and output).
+  (spectra and time-frequency), 5 (power spectral density) and 6
+  (input and output) done; next, group 7 (FDSN and SeedLink).
 - [Architecture audit](ARCHITECTURE_AUDIT.md): static scan and targeted
   source review complete for the inspected baseline. Remaining runtime,
   API, resource and packaging checks are open.
