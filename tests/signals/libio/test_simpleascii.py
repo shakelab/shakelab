@@ -42,6 +42,8 @@ from shakelab.signals.libio.mseed import msread
 from shakelab.signals.libio.simpleascii import (
     SimpleAscii,
     SimpleAsciiWarning,
+    simpleasciirawread,
+    simpleasciirawwrite,
     simpleasciiread,
     simpleasciiwrite,
 )
@@ -176,7 +178,7 @@ def test_source_name_without_quality():
 
 def test_invalid_source_name():
     """A source name that is not Net_Sta_Loc_Chan gives no identifier."""
-    segment = SimpleAscii.from_text(_segment(source="XX_STA"))[0]
+    segment = SimpleAscii.from_text(_segment(source="XX_STA"))
 
     assert segment.sid is None
     assert segment.quality is None
@@ -252,7 +254,7 @@ def test_invalid_files(text, match):
 
 def test_text_segment():
     """Text segments are read by SimpleAscii only."""
-    segment = SimpleAscii.from_text(TEXT)[0]
+    segment = SimpleAscii.from_text(TEXT)
 
     assert not segment.is_timeseries
     assert segment.data == "Station rebooted\nGPS locked"
@@ -284,7 +286,7 @@ def test_write_as_mseed2ascii(name):
         rec.head.extra["simpleascii"] = {"QUALITY": quality}
 
     buffer = _io.StringIO()
-    simpleasciiwrite(buffer, collection, style=style, columns=columns)
+    simpleasciiwrite(collection, buffer, style=style, columns=columns)
     assert buffer.getvalue() == expected
 
 
@@ -293,7 +295,7 @@ def test_round_trip(style):
     """Read, write and read again."""
     collection = simpleasciiread(ASCII / "3channel.slist.txt")
     buffer = _io.StringIO()
-    simpleasciiwrite(buffer, collection, style=style, columns=3)
+    simpleasciiwrite(collection, buffer, style=style, columns=3)
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -315,13 +317,13 @@ def test_write_record_and_stream():
     stream.append(rec)
     for data in (rec, stream):
         buffer = _io.StringIO()
-        simpleasciiwrite(buffer, data)
+        simpleasciiwrite(data, buffer)
         assert buffer.getvalue().startswith(
             "TIMESERIES XX_A__HHZ, 3 samples, 2 sps, "
             "2026-01-01T00:00:00.000000, SLIST, INTEGER, Unknown\n"
         )
     with pytest.raises(TypeError):
-        simpleasciiwrite(_io.StringIO(), [rec])
+        simpleasciiwrite([rec], _io.StringIO())
 
 
 def test_rate_and_time_precision():
@@ -329,7 +331,7 @@ def test_rate_and_time_precision():
     rec = Record(data=[0.5, 1.5], delta=60.0, sid="XX.A..LHZ",
                  time="2026-01-01T00:00:00.1234567Z", units="M/S")
     buffer = _io.StringIO()
-    simpleasciiwrite(buffer, rec)
+    simpleasciiwrite(rec, buffer)
     text = buffer.getvalue()
 
     assert "0.016666666666666666 sps, 2026-01-01T00:00:00.123457, " \
@@ -358,7 +360,7 @@ def test_write_invalid_record(change, error, match):
     if "units" in change:
         rec.head.units = change["units"]
     with pytest.raises(error, match=match):
-        simpleasciiwrite(_io.StringIO(), rec)
+        simpleasciiwrite(rec, _io.StringIO())
 
 
 @pytest.mark.parametrize(
@@ -370,21 +372,21 @@ def test_write_invalid_options(options, error):
     """Unknown styles and invalid column numbers are rejected."""
     rec = simpleasciiread(_segment())[0][0]
     with pytest.raises(error):
-        simpleasciiwrite(_io.StringIO(), rec, **options)
+        simpleasciiwrite(rec, _io.StringIO(), **options)
 
 
 def test_write_file(tmp_path):
     """Files are not overwritten unless requested."""
     rec = simpleasciiread(_segment())[0][0]
     path = tmp_path / "out.txt"
-    simpleasciiwrite(path, rec)
+    simpleasciiwrite(rec, path)
 
     with pytest.raises(FileExistsError):
-        simpleasciiwrite(path, rec)
-    simpleasciiwrite(path, rec, owrite=True)
-    segment = SimpleAscii.read(path)[0]
-    segment.write(tmp_path / "copy.txt", style="tspair")
-    assert SimpleAscii.read(tmp_path / "copy.txt")[0].header["FORMAT"] \
+        simpleasciiwrite(rec, path)
+    simpleasciiwrite(rec, path, owrite=True)
+    segment = simpleasciirawread(path)[0]
+    simpleasciirawwrite(segment, tmp_path / "copy.txt", style="tspair")
+    assert simpleasciirawread(tmp_path / "copy.txt")[0].header["FORMAT"] \
         == "TSPAIR"
 
 
@@ -410,3 +412,32 @@ def test_io_reader_and_writer(tmp_path):
     assert isinstance(again, StreamCollection)
     assert [st.sid for st in again] == [st.sid for st in collection]
     assert "TSPAIR" in path.read_text().splitlines()[0]
+
+
+def test_raw_segments(tmp_path):
+    """
+    A ``SimpleAscii`` is one segment; the segments of a file are read
+    and written by the raw functions.
+    """
+    path = ASCII / "3channel.slist.txt"
+    segments = simpleasciirawread(path)
+    assert [type(item) for item in segments] == [SimpleAscii] * 3
+    assert not hasattr(SimpleAscii, "read")
+    assert not hasattr(SimpleAscii, "write")
+
+    simpleasciirawwrite(segments, tmp_path / "copy.txt", style="tspair")
+    again = simpleasciirawread(tmp_path / "copy.txt")
+    assert [item.header["FORMAT"] for item in again] == ["TSPAIR"] * 3
+    for first, second in zip(segments, again):
+        np.testing.assert_array_equal(first.data, second.data)
+
+    # Text segments, single segments, errors.
+    buffer = _io.StringIO()
+    simpleasciirawwrite(SimpleAscii.from_text(TEXT), buffer)
+    assert buffer.getvalue() == TEXT
+    with pytest.raises(ValueError, match="simpleasciirawread"):
+        SimpleAscii.from_text(path.read_text())
+    with pytest.raises(TypeError, match="SimpleAscii objects"):
+        simpleasciirawwrite([TEXT], _io.StringIO())
+    with pytest.raises(TypeError):
+        simpleasciirawwrite(segments, _io.StringIO(), "tspair")

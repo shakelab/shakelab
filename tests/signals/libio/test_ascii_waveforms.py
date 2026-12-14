@@ -261,7 +261,7 @@ def test_round_trip(time):
     """Written tables are read back with the same records."""
     collection = msread(MODE)
     buffer = _io.StringIO()
-    asciiwrite(buffer, collection, time=time)
+    asciiwrite(collection, buffer, time=time)
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -278,7 +278,7 @@ def test_written_text():
     rec = Record(data=[0.5, -1.25], delta=0.01, sid="XX.A..HNZ",
                  time="2026-01-01T00:00:00Z", units="M/S**2")
     buffer = _io.StringIO()
-    asciiwrite(buffer, rec, delimiter=";")
+    asciiwrite(rec, buffer, delimiter=";")
 
     assert buffer.getvalue().splitlines() == [
         "# delta: 0.01",
@@ -302,14 +302,14 @@ def test_write_incompatible_records():
     collection.append(a)
     collection.append(b)
     with pytest.raises(ValueError, match="separate files"):
-        asciiwrite(_io.StringIO(), collection)
+        asciiwrite(collection, _io.StringIO())
     with pytest.raises(ValueError, match="time must be"):
-        asciiwrite(_io.StringIO(), a, time="iso")
+        asciiwrite(a, _io.StringIO(), time="iso")
     a.head.time = None
     with pytest.raises(ValueError, match="need the start time"):
-        asciiwrite(_io.StringIO(), a, time="absolute")
+        asciiwrite(a, _io.StringIO(), time="absolute")
     with pytest.raises(TypeError):
-        asciiwrite(_io.StringIO(), [a])
+        asciiwrite([a], _io.StringIO())
 
 
 def test_io_reader_and_writer(tmp_path):

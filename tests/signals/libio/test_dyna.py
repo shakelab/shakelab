@@ -56,7 +56,7 @@ SD = ESM / "IV.MODE..HNZ.D.IT-2012-0008.S.MP.ASC"
 def _written(record, **options):
     """Text of a record written to DYNA."""
     buffer = _io.StringIO()
-    dynawrite(buffer, record, **options)
+    dynawrite(record, buffer, **options)
     return buffer.getvalue()
 
 
@@ -265,7 +265,7 @@ def test_dynaread_rejects_spectra():
 def test_spectrum_text_round_trip():
     """A spectrum written with the ESM format gives the same file."""
     original = SA.read_text()
-    text = Dyna.read(SA).to_text("%12.6f")
+    text = Dyna.read(SA).to_text(fmt="%12.6f")
 
     assert text.splitlines()[64:] == original.splitlines()[63:]
     assert len(_header_lines(text)) == 64
@@ -295,7 +295,7 @@ def test_fourier_spectrum_two_columns():
 def test_header_text_matches_esm():
     """Rewritten header: ESM fields and order, same values."""
     original = _header_lines(ACC.read_text())
-    text = Dyna.read(ACC).to_text("%f")
+    text = Dyna.read(ACC).to_text(fmt="%f")
     written = _header_lines(text)
 
     names = [line.split(":")[0] for line in original]
@@ -411,11 +411,11 @@ def test_write_file(tmp_path):
     """Files are not overwritten unless requested."""
     record = dynaread(ACC)
     path = tmp_path / "out.ASC"
-    dynawrite(path, record)
+    dynawrite(record, path)
 
     with pytest.raises(FileExistsError):
-        dynawrite(path, record)
-    dynawrite(path, record, owrite=True)
+        dynawrite(record, path)
+    dynawrite(record, path, owrite=True)
     assert dynaread(path).nsamp == 40000
 
 
@@ -430,3 +430,17 @@ def test_header_fields():
     assert len(HEADER_FIELDS) == 68
     assert HEADER_FIELDS[0] == "EVENT_NAME"
     assert HEADER_FIELDS[-1] == "USER5"
+
+
+def test_functions_data_first(tmp_path):
+    """The record comes before the file; options are given by name."""
+    record = dynaread(ACC)
+    dynawrite(record, tmp_path / "copy.asc", fmt="%f")
+
+    np.testing.assert_allclose(
+        dynaread(tmp_path / "copy.asc").data, record.data, atol=1e-6
+    )
+    with pytest.raises(TypeError):
+        dynawrite(record, tmp_path / "other.asc", "%f")
+    with pytest.raises(TypeError):
+        Dyna.read(ACC).to_text("%f")

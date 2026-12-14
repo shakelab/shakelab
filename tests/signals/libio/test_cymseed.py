@@ -78,7 +78,7 @@ def test_round_trip(encoding, reclen, msformat):
     """Every encoding, record length and version returns the samples."""
     data = _harmonic(ENCODINGS[encoding])
     buffer = _io.BytesIO()
-    cymseed.mswrite(buffer, _record(data), encoding=encoding,
+    cymseed.mswrite(_record(data), buffer, encoding=encoding,
                     reclen=reclen, msformat=msformat)
 
     (stream,) = cymseed.msread(buffer.getvalue())
@@ -97,7 +97,7 @@ def test_round_trip(encoding, reclen, msformat):
 def test_sample_types(dtype, expected):
     """Default encodings keep float32 and float64; integers are int32."""
     buffer = _io.BytesIO()
-    cymseed.mswrite(buffer, _record(_harmonic(dtype)))
+    cymseed.mswrite(_record(_harmonic(dtype)), buffer)
 
     (record,) = cymseed.msread(buffer.getvalue()).records()
 
@@ -108,7 +108,7 @@ def test_nanoseconds_in_miniseed3():
     """MiniSEED 3 keeps the nanoseconds of the start time."""
     time = Date.from_unix_ns(1_767_225_600_123_456_789)
     buffer = _io.BytesIO()
-    cymseed.mswrite(buffer, _record(_harmonic(np.int32), time=time),
+    cymseed.mswrite(_record(_harmonic(np.int32), time=time), buffer,
                     msformat=3)
 
     (record,) = cymseed.msread(buffer.getvalue()).records()
@@ -126,7 +126,7 @@ def test_python_reads_libmseed_files(encoding):
     """MiniSEED 2 written by libmseed is read by the Python backend."""
     data = _harmonic(ENCODINGS[encoding])
     buffer = _io.BytesIO()
-    cymseed.mswrite(buffer, _record(data), encoding=encoding, reclen=512)
+    cymseed.mswrite(_record(data), buffer, encoding=encoding, reclen=512)
 
     (record,) = mseed.msread(buffer.getvalue()).records()
 
@@ -139,8 +139,8 @@ def test_backends_write_the_same_samples(encoding):
     """Both backends write files decoded to the same samples."""
     data = _harmonic(ENCODINGS[encoding])
     python, libmseed = _io.BytesIO(), _io.BytesIO()
-    mseed.mswrite(python, _record(data), encoding=encoding)
-    cymseed.mswrite(libmseed, _record(data), encoding=encoding)
+    mseed.mswrite(_record(data), python, encoding=encoding)
+    cymseed.mswrite(_record(data), libmseed, encoding=encoding)
 
     for content in (python.getvalue(), libmseed.getvalue()):
         for read in (mseed.msread, cymseed.msread):
@@ -156,7 +156,7 @@ def test_several_channels_and_segments():
     gap = _record(_harmonic(np.int32, 50), time="2026-01-01T00:01:00")
     other = _record(_harmonic(np.float32, 80), sid="AA.NOA.00.HHE")
     buffer = _io.BytesIO()
-    cymseed.mswrite(buffer, _collection(first, second, gap, other))
+    cymseed.mswrite(_collection(first, second, gap, other), buffer)
 
     collection = cymseed.msread(buffer.getvalue())
     counts = {stream.sid: [rec.nsamp for rec in stream.records()]
@@ -174,10 +174,10 @@ def test_sources_and_targets(tmp_path):
     """Paths, bytes and binary files; owrite."""
     path = tmp_path / "out.mseed"
     record = _record(_harmonic(np.int32))
-    cymseed.mswrite(path, record)
+    cymseed.mswrite(record, path)
     with pytest.raises(FileExistsError):
-        cymseed.mswrite(path, record)
-    cymseed.mswrite(str(path), record, msformat=3, owrite=True)
+        cymseed.mswrite(record, path)
+    cymseed.mswrite(record, str(path), msformat=3, owrite=True)
 
     with open(path, "rb") as fid:
         from_file = cymseed.msread(fid)
@@ -190,7 +190,7 @@ def test_append_to_collection():
     """Records are appended to a given collection."""
     collection = StreamCollection()
     path = LIBMSEED / "reference-testdata-steim2.mseed2"
-    result = cymseed.msread(path, collection)
+    result = cymseed.msread(path, stream_collection=collection)
 
     assert result is collection
     assert collection.records()[0].nsamp == 499
@@ -222,22 +222,22 @@ def test_invalid_data_warns():
 def test_data_errors(data, encoding, match):
     """Data that the encoding cannot represent."""
     with pytest.raises(ValueError, match=match):
-        cymseed.mswrite(_io.BytesIO(), _record(data), encoding=encoding)
+        cymseed.mswrite(_record(data), _io.BytesIO(), encoding=encoding)
 
 
 def test_argument_errors():
     """Invalid containers, versions, encodings and record lengths."""
     record = _record(_harmonic(np.int32))
     with pytest.raises(TypeError):
-        cymseed.mswrite(_io.BytesIO(), [record])
+        cymseed.mswrite([record], _io.BytesIO())
     with pytest.raises(ValueError, match="version"):
-        cymseed.mswrite(_io.BytesIO(), record, msformat=4)
+        cymseed.mswrite(record, _io.BytesIO(), msformat=4)
     with pytest.raises(ValueError):
-        cymseed.mswrite(_io.BytesIO(), record, encoding=0)
+        cymseed.mswrite(record, _io.BytesIO(), encoding=0)
     with pytest.raises(ValueError):
-        cymseed.mswrite(_io.BytesIO(), record, reclen=500)
+        cymseed.mswrite(record, _io.BytesIO(), reclen=500)
     with pytest.raises(TypeError):
-        cymseed.mswrite(12, record)
+        cymseed.mswrite(record, 12)
 
 
 def test_explicit_float_encodings_convert():
@@ -245,7 +245,7 @@ def test_explicit_float_encodings_convert():
     data = _harmonic(np.int32)
     for encoding, dtype in ((4, np.float32), (5, np.float64)):
         buffer = _io.BytesIO()
-        cymseed.mswrite(buffer, _record(data), encoding=encoding)
+        cymseed.mswrite(_record(data), buffer, encoding=encoding)
         (record,) = cymseed.msread(buffer.getvalue()).records()
         assert record.data.dtype == dtype
         np.testing.assert_array_equal(record.data, data)

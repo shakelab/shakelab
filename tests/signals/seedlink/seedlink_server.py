@@ -77,7 +77,7 @@ def mseed_packets(records):
     for record in records:
         collection.append(record)
     output = io.BytesIO()
-    mseed.mswrite(output, collection, reclen=512)
+    mseed.mswrite(collection, output, reclen=512)
     content = output.getvalue()
     return [content[i:i + 512] for i in range(0, len(content), 512)]
 

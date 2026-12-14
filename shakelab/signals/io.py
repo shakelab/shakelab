@@ -725,7 +725,7 @@ def writer(
                     f"'{{sta}}.{{cha}}.{{start}}{fmt.suffix}'"
                 )
             content = records[0]
-        write(target, content, owrite=owrite, **options)
+        write(content, target, owrite=owrite, **options)
         return
 
     if directory:
@@ -759,7 +759,7 @@ def writer(
         if folder:
             os.makedirs(folder, exist_ok=True)
         content = records[0] if fmt.per_record else _collection(records)
-        write(path, content, owrite=owrite, **options)
+        write(content, path, owrite=owrite, **options)
 
 
 # ----------------------------------------------------------------------------
@@ -769,6 +769,7 @@ def writer(
 
 def _read_pickle(
     source: Any,
+    *,
     stream_collection: StreamCollection,
 ) -> StreamCollection:
     """
@@ -799,7 +800,7 @@ def _read_pickle(
     return stream_collection
 
 
-def _write_pickle(target: Any, data: Any, owrite: bool = False) -> None:
+def _write_pickle(data: Any, target: Any, *, owrite: bool = False) -> None:
     """
     Write a Record, Stream or StreamCollection as a pickle file.
 

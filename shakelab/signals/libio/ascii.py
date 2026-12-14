@@ -152,6 +152,7 @@ class AsciiSignalWarning(UserWarning):
 
 def asciiread(
     source: Any,
+    *,
     stream_collection: Optional[StreamCollection] = None,
     columns: Optional[Sequence[Optional[str]]] = None,
     time_column: Optional[int | str] = None,
@@ -273,8 +274,9 @@ def asciiread(
 
 
 def asciiwrite(
+    data: Any,
     target: Any,
-    stream_collection: Any,
+    *,
     time: Optional[str] = "relative",
     delimiter: str = ",",
     fmt: str = "%.9g",
@@ -290,10 +292,10 @@ def asciiwrite(
 
     Parameters
     ----------
+    data : StreamCollection, Stream or Record
+        Waveforms to write.
     target : str, path-like or text file object
         Output file, or a file opened in text mode.
-    stream_collection : StreamCollection, Stream or Record
-        Waveforms to write.
     time : {"relative", "absolute", None}, optional
         Column of times: seconds from the start time (default), dates
         (ISO 8601 to the microsecond), or none.
@@ -307,7 +309,7 @@ def asciiwrite(
     Raises
     ------
     TypeError
-        If ``stream_collection`` is not a waveform container.
+        If ``data`` is not a waveform container.
     FileExistsError
         If the file exists and ``owrite`` is False.
     ValueError
@@ -315,15 +317,15 @@ def asciiwrite(
     """
     from shakelab.signals.base import Record, Stream, StreamCollection
 
-    if not isinstance(stream_collection, (Record, Stream, StreamCollection)):
+    if not isinstance(data, (Record, Stream, StreamCollection)):
         raise TypeError(
             "expected a StreamCollection, a Stream or a Record, got "
-            f"{type(stream_collection).__name__}"
+            f"{type(data).__name__}"
         )
     if time not in ("relative", "absolute", None):
         raise ValueError(f"time must be 'relative', 'absolute' or None: "
                          f"{time!r}")
-    records = stream_collection.records()
+    records = data.records()
     if not records:
         raise ValueError("no records to write")
     first = records[0]

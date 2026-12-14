@@ -155,7 +155,7 @@ class SacWarning(UserWarning):
 # ----------------------------------------------------------------------------
 
 
-def sacread(source: Any, byte_order: Optional[str] = None) -> Record:
+def sacread(source: Any, *, byte_order: Optional[str] = None) -> Record:
     """
     Read a SAC file as a ShakeLab Record.
 
@@ -177,33 +177,34 @@ def sacread(source: Any, byte_order: Optional[str] = None) -> Record:
     ValueError
         If the file is invalid or is not an evenly sampled time series.
     """
-    return Sac.read(source, byte_order).to_shakelab()
+    return Sac.read(source, byte_order=byte_order).to_shakelab()
 
 
 def sacwrite(
-    target: Any,
     record: Record,
+    target: Any,
+    *,
     byte_order: str = DEFAULT_BYTE_ORDER,
-    owrite: bool = False,
     version: int = 6,
+    owrite: bool = False,
 ) -> None:
     """
     Write a ShakeLab Record to a SAC file.
 
     Parameters
     ----------
-    target : str, path-like or binary file object
-        Output file, or a file opened in binary mode.
     record : Record
         Waveform to write.
+    target : str, path-like or binary file object
+        Output file, or a file opened in binary mode.
     byte_order : {"be", "le"}, optional
         Byte order. Default is ``"be"``.
-    owrite : bool, optional
-        If True, overwrite an existing file.
     version : {6, 7}, optional
         Header version. Version 7 adds a footer with the sampling
         interval, the times and the coordinates in double precision.
         Default is 6, the version read by all programs.
+    owrite : bool, optional
+        If True, overwrite an existing file.
 
     Raises
     ------
@@ -211,7 +212,7 @@ def sacwrite(
         If the file exists and ``owrite`` is False.
     """
     Sac.from_shakelab(record).write(
-        target, byte_order, owrite, version=version
+        target, byte_order=byte_order, version=version, owrite=owrite
     )
 
 
@@ -271,12 +272,18 @@ class Sac:
 
     Parameters
     ----------
-    **fields
-        Initial header values (names as in :data:`HEADER_FIELDS`).
+    header : dict, optional
+        Header fields by name (names as in :data:`HEADER_FIELDS`); the
+        others are undefined, except a header of version 6 for an evenly
+        sampled time series (``NVHDR``, ``IFTYPE``, ``LEVEN``).
+    data : array_like, optional
+        Samples of the first data block.
+    data2 : array_like, optional
+        Second data block.
 
     Attributes
     ----------
-    head : dict
+    header : dict
         Header fields by name; undefined fields are None. Logical fields
         are booleans, text fields stripped strings.
     data : numpy.ndarray
@@ -288,22 +295,33 @@ class Sac:
         Byte order of the file read (``"be"`` or ``"le"``).
     """
 
-    def __init__(self, **fields: Any) -> None:
-        self.head: dict = {name: None for name in HEADER_FIELDS}
-        self.head.update(NVHDR=6, IFTYPE=ITIME, LEVEN=True)
-        self.data = np.array([], dtype=np.float32)
-        self.data2: Optional[np.ndarray] = None
-        self.byte_order = DEFAULT_BYTE_ORDER
-
-        for key, value in fields.items():
-            if key not in self.head:
+    def __init__(
+        self,
+        header: Optional[dict] = None,
+        data: Any = None,
+        data2: Any = None,
+    ) -> None:
+        if header is not None and not isinstance(header, dict):
+            raise TypeError("header must be a dict")
+        self.header: dict = {name: None for name in HEADER_FIELDS}
+        self.header.update(NVHDR=6, IFTYPE=ITIME, LEVEN=True)
+        for key, value in (header or {}).items():
+            if key not in self.header:
                 raise KeyError(f"unknown SAC header field: {key}")
-            self.head[key] = value
+            self.header[key] = value
+
+        self.data = np.asarray(
+            [] if data is None else data, dtype=np.float32
+        )
+        self.data2: Optional[np.ndarray] = (
+            None if data2 is None else np.asarray(data2, dtype=np.float32)
+        )
+        self.byte_order = DEFAULT_BYTE_ORDER
 
     def __repr__(self) -> str:
         return (
-            f"Sac({self.sid}, npts={self.head['NPTS']}, "
-            f"delta={self.head['DELTA']}, iftype={self.head['IFTYPE']})"
+            f"Sac({self.sid}, npts={self.header['NPTS']}, "
+            f"delta={self.header['DELTA']}, iftype={self.header['IFTYPE']})"
         )
 
     # -- properties -----------------------------------------------------
@@ -311,13 +329,13 @@ class Sac:
     @property
     def is_timeseries(self) -> bool:
         """True for evenly sampled time series."""
-        return self.head["IFTYPE"] == ITIME and bool(self.head["LEVEN"])
+        return self.header["IFTYPE"] == ITIME and bool(self.header["LEVEN"])
 
     @property
     def sid(self) -> Optional[str]:
         """Source identifier ``NET.STA.LOC.CHA`` (None if no codes)."""
         codes = [
-            self.head[name] or ""
+            self.header[name] or ""
             for name in ("KNETWK", "KSTNM", "KHOLE", "KCMPNM")
         ]
         return ".".join(codes) if any(codes) else None
@@ -325,7 +343,7 @@ class Sac:
     @property
     def reference_ns(self) -> Optional[int]:
         """Reference time in nanoseconds from the Unix epoch."""
-        h = self.head
+        h = self.header
         fields = ("NZYEAR", "NZJDAY", "NZHOUR", "NZMIN", "NZSEC", "NZMSEC")
         if any(h[name] is None for name in fields):
             return None
@@ -342,12 +360,12 @@ class Sac:
         reference = self.reference_ns
         if reference is None:
             return None
-        return reference + round((self.head["B"] or 0.0) * 1e9)
+        return reference + round((self.header["B"] or 0.0) * 1e9)
 
     # -- conversion -----------------------------------------------------
 
     @classmethod
-    def read(cls, source: Any, byte_order: Optional[str] = None) -> Sac:
+    def read(cls, source: Any, *, byte_order: Optional[str] = None) -> Sac:
         """
         Read a SAC file.
 
@@ -368,10 +386,15 @@ class Sac:
         ValueError
             If the file is invalid.
         """
-        return cls.from_bytes(_read_source(source), byte_order)
+        return cls.from_bytes(_read_source(source), byte_order=byte_order)
 
     @classmethod
-    def from_bytes(cls, buffer: Any, byte_order: Optional[str] = None) -> Sac:
+    def from_bytes(
+        cls,
+        buffer: Any,
+        *,
+        byte_order: Optional[str] = None,
+    ) -> Sac:
         """
         Decode a SAC file.
 
@@ -417,7 +440,7 @@ class Sac:
             width = 16 if name == "KEVNM" else 8
             head[name] = _decode_text(text[position:position + width])
             position += width
-        sac.head = head
+        sac.header = head
 
         version = head["NVHDR"]
         npts = head["NPTS"]
@@ -456,6 +479,7 @@ class Sac:
 
     def to_bytes(
         self,
+        *,
         byte_order: str = DEFAULT_BYTE_ORDER,
         version: int = 6,
     ) -> bytes:
@@ -485,7 +509,7 @@ class Sac:
                 f"SAC header version must be 6 or 7, not {version!r}"
             )
         prefix = _prefix(byte_order)
-        head = dict(self.head)
+        head = dict(self.header)
         data = np.asarray(self.data, dtype=np.float32)
         head["NVHDR"] = version
         head["NPTS"] = int(data.size)
@@ -525,9 +549,10 @@ class Sac:
     def write(
         self,
         target: Any,
+        *,
         byte_order: str = DEFAULT_BYTE_ORDER,
-        owrite: bool = False,
         version: int = 6,
+        owrite: bool = False,
     ) -> None:
         """
         Write the SAC file.
@@ -538,18 +563,18 @@ class Sac:
             Output file, or a file opened in binary mode.
         byte_order : {"be", "le"}, optional
             Byte order. Default is ``"be"``.
-        owrite : bool, optional
-            If True, overwrite an existing file.
         version : {6, 7}, optional
             Header version; version 7 adds the double-precision
             footer. Default is 6.
+        owrite : bool, optional
+            If True, overwrite an existing file.
 
         Raises
         ------
         FileExistsError
             If the file exists and ``owrite`` is False.
         """
-        content = self.to_bytes(byte_order, version)
+        content = self.to_bytes(byte_order=byte_order, version=version)
         if isinstance(target, (str, os.PathLike)):
             check_target(target, owrite)
             with open(target, "wb") as fid:
@@ -575,13 +600,13 @@ class Sac:
         if not self.is_timeseries:
             raise NotWaveformError(
                 "the SAC file is not an evenly sampled time series "
-                f"(IFTYPE={self.head['IFTYPE']}, LEVEN={self.head['LEVEN']});"
-                " read it with Sac"
+                f"(IFTYPE={self.header['IFTYPE']}, "
+                f"LEVEN={self.header['LEVEN']}); read it with Sac"
             )
 
         start = self.start_ns
-        delta = self.head["DELTA"]
-        if self.head["NVHDR"] != 7:
+        delta = self.header["DELTA"]
+        if self.header["NVHDR"] != 7:
             delta = _decimal_interval(delta)
         record = Record(
             data=self.data.copy(),
@@ -601,7 +626,7 @@ class Sac:
         ``record.head.extra["sac"]`` are written to the header.
         """
         sac = cls()
-        head = sac.head
+        head = sac.header
         extra = dict(record.head.extra.get("sac", {}))
 
         start = (
@@ -661,7 +686,7 @@ class Sac:
         lines = []
         lines.append(repr(self))
         for name in HEADER_FIELDS:
-            value = self.head[name]
+            value = self.header[name]
             if value is not None and not name.startswith(("UNUSED", "INT")):
                 lines.append(f"{name:>12} = {value}")
         return "\n".join(lines)
@@ -674,7 +699,7 @@ class Sac:
 
     def _channel(self) -> dict:
         """Channel metadata from the header."""
-        h = self.head
+        h = self.header
         channel = {}
         if self._has_location():
             channel["location"] = (
@@ -705,7 +730,7 @@ class Sac:
         kept in the extra fields.
         """
         if self._invalid_location():
-            h = self.head
+            h = self.header
             warnings.warn(
                 f"STLO {h['STLO']}, STLA {h['STLA']} are not geographic "
                 "coordinates: location ignored",
@@ -713,11 +738,14 @@ class Sac:
                 stacklevel=5,
             )
             return False
-        return self.head["STLO"] is not None and self.head["STLA"] is not None
+        return (
+            self.header["STLO"] is not None
+            and self.header["STLA"] is not None
+        )
 
     def _invalid_location(self) -> bool:
         """Whether STLO and STLA are set but out of their ranges."""
-        lon, lat = self.head["STLO"], self.head["STLA"]
+        lon, lat = self.header["STLO"], self.header["STLA"]
         if lon is None or lat is None:
             return False
         return not (-90.0 <= lat <= 90.0 and -180.0 <= lon < 360.0)
@@ -730,7 +758,7 @@ class Sac:
         )
         extra = {}
         for name in HEADER_FIELDS:
-            value = self.head[name]
+            value = self.header[name]
             if (
                 value is None
                 or (name in _RECORD_FIELDS and name not in ignored)

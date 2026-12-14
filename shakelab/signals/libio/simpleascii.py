@@ -42,7 +42,9 @@ Reading
 - A number of samples different from the header, or a first
   time-sample pair that does not match the start time, gives a
   warning.
-- Text segments are read by :class:`SimpleAscii` only.
+- Text segments are read by :func:`simpleasciirawread` only, which
+  returns the segments of a file as :class:`SimpleAscii` objects
+  (:func:`simpleasciirawwrite` writes them back).
 
 Writing
 -------
@@ -73,6 +75,8 @@ __all__ = [
     "SimpleAscii",
     "SimpleAsciiWarning",
     "is_simpleascii",
+    "simpleasciirawread",
+    "simpleasciirawwrite",
     "simpleasciiread",
     "simpleasciiwrite",
 ]
@@ -106,6 +110,7 @@ class SimpleAsciiWarning(UserWarning):
 
 def simpleasciiread(
     source: Any,
+    *,
     stream_collection: Optional[StreamCollection] = None,
 ) -> StreamCollection:
     """
@@ -134,14 +139,15 @@ def simpleasciiread(
 
     if stream_collection is None:
         stream_collection = StreamCollection()
-    for segment in SimpleAscii.read(source):
+    for segment in simpleasciirawread(source):
         stream_collection.append(segment.to_shakelab())
     return stream_collection
 
 
 def simpleasciiwrite(
+    data: Any,
     target: Any,
-    stream_collection: Any,
+    *,
     style: str = "slist",
     columns: int = 1,
     owrite: bool = False,
@@ -151,10 +157,10 @@ def simpleasciiwrite(
 
     Parameters
     ----------
+    data : StreamCollection, Stream or Record
+        Waveforms to write, one segment per record.
     target : str, path-like or text file object
         Output file, or a file opened in text mode.
-    stream_collection : StreamCollection, Stream or Record
-        Waveforms to write, one segment per record.
     style : {"slist", "tspair"}, optional
         Sample list or time-sample pairs. Default is ``"slist"``.
     columns : int, optional
@@ -165,7 +171,7 @@ def simpleasciiwrite(
     Raises
     ------
     TypeError
-        If ``stream_collection`` is not a waveform container.
+        If ``data`` is not a waveform container.
     FileExistsError
         If the file exists and ``owrite`` is False.
     ValueError
@@ -173,14 +179,92 @@ def simpleasciiwrite(
     """
     from shakelab.signals.base import Record, Stream, StreamCollection
 
-    if not isinstance(stream_collection, (Record, Stream, StreamCollection)):
+    if not isinstance(data, (Record, Stream, StreamCollection)):
         raise TypeError(
             "expected a StreamCollection, a Stream or a Record, got "
-            f"{type(stream_collection).__name__}"
+            f"{type(data).__name__}"
         )
+    simpleasciirawwrite(
+        [SimpleAscii.from_shakelab(record) for record in data.records()],
+        target, style=style, columns=columns, owrite=owrite,
+    )
+
+
+def simpleasciirawread(source: Any) -> list[SimpleAscii]:
+    """
+    Read the segments of a Simple ASCII file as they are.
+
+    Parameters
+    ----------
+    source : str, path-like, bytes or file object
+        Simple ASCII file, its content (a string with line breaks, or
+        bytes), or an open file.
+
+    Returns
+    -------
+    list of SimpleAscii
+        The segments, in file order, text segments included.
+
+    Raises
+    ------
+    ValueError
+        If the file is invalid.
+
+    Examples
+    --------
+    >>> segments = simpleasciirawread("waveforms.txt")
+    >>> segments[0].header["FORMAT"]
+    'SLIST'
+    """
+    return _segments(read_text(source))
+
+
+def simpleasciirawwrite(
+    segments: Any,
+    target: Any,
+    *,
+    style: Optional[str] = None,
+    columns: int = 1,
+    owrite: bool = False,
+) -> None:
+    """
+    Write segments to a Simple ASCII file.
+
+    Parameters
+    ----------
+    segments : SimpleAscii or sequence of SimpleAscii
+        Segments to write, in order.
+    target : str, path-like or text file object
+        Output file, or a file opened in text mode.
+    style : {"slist", "tspair"}, optional
+        Sample list or time-sample pairs; the ``FORMAT`` of each
+        segment if None.
+    columns : int, optional
+        Values per line of a sample list. Default is 1.
+    owrite : bool, optional
+        If True, overwrite an existing file.
+
+    Raises
+    ------
+    TypeError
+        If an item is not a :class:`SimpleAscii` segment.
+    FileExistsError
+        If the file exists and ``owrite`` is False.
+    ValueError
+        If the style, the number of columns or a segment is invalid.
+    """
+    if isinstance(segments, SimpleAscii):
+        segments = [segments]
+    segments = list(segments)
+    for segment in segments:
+        if not isinstance(segment, SimpleAscii):
+            raise TypeError(
+                "segments must be SimpleAscii objects, got "
+                f"{type(segment).__name__}"
+            )
     content = "".join(
-        SimpleAscii.from_shakelab(record).to_text(style, columns)
-        for record in stream_collection.records()
+        segment.to_text(style=style, columns=columns)
+        for segment in segments
     )
     write_text(target, content, owrite)
 
@@ -291,53 +375,41 @@ class SimpleAscii:
     # -- conversion -----------------------------------------------------
 
     @classmethod
-    def read(cls, source: Any) -> list:
+    def from_text(cls, text: str) -> SimpleAscii:
         """
-        Read the segments of a Simple ASCII file.
+        Parse the text of one segment.
 
         Parameters
         ----------
-        source : str, path-like, bytes or file object
-            Simple ASCII file, its content (a string with line breaks,
-            or bytes), or an open file.
+        text : str
+            Header line and samples of one segment.
 
         Returns
         -------
-        list of SimpleAscii
+        SimpleAscii
+            The segment.
 
         Raises
         ------
         ValueError
-            If the file is invalid.
+            If the text is not Simple ASCII, holds several segments (read
+            them with :func:`simpleasciirawread`) or the segment is
+            invalid.
         """
-        return cls.from_text(read_text(source))
-
-    @classmethod
-    def from_text(cls, text: str) -> list:
-        """
-        Parse the segments of a Simple ASCII text.
-
-        Raises
-        ------
-        ValueError
-            If the text is not Simple ASCII or a segment is invalid.
-        """
-        lines = text.splitlines()
-        starts = [
-            k for k, line in enumerate(lines)
-            if line.startswith(KEYWORD + " ")
-        ]
-        if not starts or any(line.strip() for line in lines[:starts[0]]):
+        segments = _segments(text)
+        if len(segments) != 1:
             raise ValueError(
-                f"not a Simple ASCII file: no {KEYWORD} header line"
+                f"the text holds {len(segments)} segments; read them with "
+                "simpleasciirawread"
             )
-        starts.append(len(lines))
-        return [
-            cls._parse_segment(lines[a], lines[a + 1:b], a + 1)
-            for a, b in zip(starts[:-1], starts[1:])
-        ]
+        return segments[0]
 
-    def to_text(self, style: Optional[str] = None, columns: int = 1) -> str:
+    def to_text(
+        self,
+        *,
+        style: Optional[str] = None,
+        columns: int = 1,
+    ) -> str:
         """
         Return the text of the segment.
 
@@ -400,35 +472,6 @@ class SimpleAscii:
                 for i in range(0, len(values), columns)
             ]
         return "\n".join([line] + body) + "\n"
-
-    def write(
-        self,
-        target: Any,
-        style: Optional[str] = None,
-        columns: int = 1,
-        owrite: bool = False,
-    ) -> None:
-        """
-        Write the segment to a Simple ASCII file.
-
-        Parameters
-        ----------
-        target : str, path-like or text file object
-            Output file, or a file opened in text mode.
-        style : {"slist", "tspair"}, optional
-            Sample list or time-sample pairs; the ``FORMAT`` of the
-            header if None.
-        columns : int, optional
-            Values per line of a sample list.
-        owrite : bool, optional
-            If True, overwrite an existing file.
-
-        Raises
-        ------
-        FileExistsError
-            If the file exists and ``owrite`` is False.
-        """
-        write_text(target, self.to_text(style, columns), owrite)
 
     def to_shakelab(self) -> Record:
         """
@@ -597,6 +640,31 @@ class SimpleAscii:
 # ----------------------------------------------------------------------------
 # Helpers
 # ----------------------------------------------------------------------------
+
+
+def _segments(text: str) -> list[SimpleAscii]:
+    """
+    Segments of a Simple ASCII text.
+
+    Raises
+    ------
+    ValueError
+        If the text is not Simple ASCII or a segment is invalid.
+    """
+    lines = text.splitlines()
+    starts = [
+        k for k, line in enumerate(lines)
+        if line.startswith(KEYWORD + " ")
+    ]
+    if not starts or any(line.strip() for line in lines[:starts[0]]):
+        raise ValueError(
+            f"not a Simple ASCII file: no {KEYWORD} header line"
+        )
+    starts.append(len(lines))
+    return [
+        SimpleAscii._parse_segment(lines[a], lines[a + 1:b], a + 1)
+        for a, b in zip(starts[:-1], starts[1:])
+    ]
 
 
 def _source_codes(source: Optional[str]) -> Optional[tuple]:

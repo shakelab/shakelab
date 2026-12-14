@@ -198,6 +198,7 @@ class MSeedWarning(UserWarning):
 
 def msread(
     source: Any,
+    *,
     stream_collection: Optional[StreamCollection] = None,
 ) -> StreamCollection:
     """
@@ -308,8 +309,9 @@ def msread(
 
 
 def mswrite(
+    data: Any,
     target: Any,
-    stream_collection: Any,
+    *,
     encoding: Optional[int] = None,
     reclen: int = 512,
     msformat: Optional[int] = None,
@@ -320,11 +322,11 @@ def mswrite(
 
     Parameters
     ----------
-    target : str, path-like or binary file object
-        Output file, or a file opened in binary mode.
-    stream_collection : StreamCollection, Stream or Record
+    data : StreamCollection, Stream or Record
         Waveforms to write; each record is split into as many MiniSEED
         records as needed.
+    target : str, path-like or binary file object
+        Output file, or a file opened in binary mode.
     encoding : int, optional
         MiniSEED encoding. If None (default), it follows the type of
         each record's data: STEIM2 for integers, 4 for float32 and 5
@@ -340,7 +342,7 @@ def mswrite(
     Raises
     ------
     TypeError
-        If ``stream_collection`` is not a waveform container.
+        If ``data`` is not a waveform container.
     FileExistsError
         If the file exists and ``owrite`` is False.
     ValueError
@@ -350,10 +352,10 @@ def mswrite(
     """
     from shakelab.signals.base import Record, Stream, StreamCollection
 
-    if not isinstance(stream_collection, (Record, Stream, StreamCollection)):
+    if not isinstance(data, (Record, Stream, StreamCollection)):
         raise TypeError(
             "expected a StreamCollection, a Stream or a Record, got "
-            f"{type(stream_collection).__name__}"
+            f"{type(data).__name__}"
         )
     if msformat not in (None, 2):
         raise ValueError(
@@ -362,7 +364,7 @@ def mswrite(
     if encoding is not None:
         _validate_encoding(encoding)
     _validate_record_length(reclen)
-    records = stream_collection.records()
+    records = data.records()
 
     with _BinaryOutput(target, owrite) as fid:
         sequence_number = 1
@@ -374,6 +376,7 @@ def mswrite(
 
 def msrawiter(
     source: Any,
+    *,
     byte_order: Optional[str] = None,
 ) -> Iterator[MSRecord]:
     """
@@ -419,7 +422,7 @@ def msrawiter(
                 f"Invalid MiniSEED record at byte offset {offset}: {error}"
             ) from error
         yield record
-        offset += record.record_length
+        offset += record.reclen
 
     if offset < size and any(buffer[offset:]):
         warnings.warn(
@@ -430,9 +433,20 @@ def msrawiter(
         )
 
 
-def msrawread(source: Any, byte_order: Optional[str] = None) -> list:
+def msrawread(
+    source: Any,
+    *,
+    byte_order: Optional[str] = None,
+) -> list[MSRecord]:
     """
     Read all raw records of a MiniSEED file (see :func:`msrawiter`).
+
+    Parameters
+    ----------
+    source : str, path-like, bytes or binary file object
+        MiniSEED file, its content, or a file opened in binary mode.
+    byte_order : {"be", "le"}, optional
+        Byte order of all records; detected from each header if None.
 
     Returns
     -------
@@ -443,10 +457,11 @@ def msrawread(source: Any, byte_order: Optional[str] = None) -> list:
 
 
 def msrawwrite(
-    record_list: Any,
+    records: Any,
     target: Any,
+    *,
     byte_order: str = "be",
-    record_length: Optional[int] = None,
+    reclen: Optional[int] = None,
     encoding: Optional[int] = None,
     owrite: bool = False,
 ) -> None:
@@ -455,14 +470,14 @@ def msrawwrite(
 
     Parameters
     ----------
-    record_list : sequence of MSRecord
+    records : sequence of MSRecord
         Records to write; sequence numbers are renumbered from 1.
     target : str, path-like or binary file object
         Output file, or a file opened in binary mode.
     byte_order : {"be", "le"}, optional
         Byte order of headers and uncompressed data. STEIM frames are
         always big-endian. Default is ``"be"``.
-    record_length : int, optional
+    reclen : int, optional
         Record length in bytes; the declared one of each record if
         None.
     encoding : int, optional
@@ -472,20 +487,30 @@ def msrawwrite(
 
     Raises
     ------
+    TypeError
+        If an item is not an :class:`MSRecord`.
     FileExistsError
         If the file exists and ``owrite`` is False.
     ValueError
         If a record does not fit in the record length.
     """
+    if isinstance(records, MSRecord):
+        records = [records]
+    records = list(records)
+    for record in records:
+        if not isinstance(record, MSRecord):
+            raise TypeError(
+                "records must be MSRecord objects, got "
+                f"{type(record).__name__}"
+            )
     with _BinaryOutput(target, owrite) as fid:
-        for index, record in enumerate(record_list, start=1):
-            content, _ = record.to_bytes(
+        for index, record in enumerate(records, start=1):
+            fid.write(record.to_bytes(
                 sequence_number=index,
-                record_length=record_length,
+                reclen=reclen,
                 encoding=encoding,
                 byte_order=byte_order,
-            )
-            fid.write(content)
+            ))
 
 
 def is_mseed(head: bytes) -> bool:
@@ -544,9 +569,11 @@ class MSRecord:
 
     Parameters
     ----------
-    **fields
-        Initial values of fixed-header fields (names as in
-        :data:`HEADER_FIELDS`).
+    header : dict, optional
+        Values of fixed-header fields (names as in
+        :data:`HEADER_FIELDS`); the others are None.
+    data : array_like or str, optional
+        Samples (or the text of encoding 0).
 
     Attributes
     ----------
@@ -567,20 +594,29 @@ class MSRecord:
     back with :meth:`to_bytes`; unsupported blockettes are not kept.
     """
 
-    def __init__(self, **fields: Any) -> None:
+    def __init__(
+        self,
+        header: Optional[dict] = None,
+        data: Any = None,
+    ) -> None:
+        if header is not None and not isinstance(header, dict):
+            raise TypeError("header must be a dict")
         self.header: dict = {name: None for name in HEADER_FIELDS}
+        for key, value in (header or {}).items():
+            if key not in self.header:
+                raise KeyError(f"unknown MiniSEED header field: {key}")
+            self.header[key] = value
         self.blockette: dict = {
             1000: {
                 name: None for name in BLOCKETTE_FIELDS[1000][0]
             }
         }
-        self.data: Any = np.array([], dtype=np.int32)
+        if data is None:
+            data = np.array([], dtype=np.int32)
+        elif not isinstance(data, str):
+            data = np.asarray(data)
+        self.data: Any = data
         self.byte_order = "be"
-
-        for key, value in fields.items():
-            if key not in self.header:
-                raise KeyError(f"unknown MiniSEED header field: {key}")
-            self.header[key] = value
 
     def __len__(self) -> int:
         return self.nsamp
@@ -682,7 +718,7 @@ class MSRecord:
         return self.blockette.get(1000, {}).get("ENCODING_FORMAT")
 
     @property
-    def record_length(self) -> int:
+    def reclen(self) -> int:
         """Record length in bytes, from blockette 1000."""
         exponent = self.blockette.get(1000, {}).get("DATA_RECORD_LENGTH")
         if exponent is None:
@@ -704,6 +740,7 @@ class MSRecord:
     def from_bytes(
         cls,
         buffer: Any,
+        *,
         offset: int = 0,
         byte_order: Optional[str] = None,
     ) -> MSRecord:
@@ -750,7 +787,7 @@ class MSRecord:
         if 1000 not in record.blockette:
             raise ValueError("Missing required blockette 1000")
 
-        length = record.record_length
+        length = record.reclen
         if length not in RECORD_LENGTHS:
             raise ValueError(f"Unsupported record length: {length}")
         if offset + length > len(buffer):
@@ -761,13 +798,13 @@ class MSRecord:
 
     def to_bytes(
         self,
+        *,
         sequence_number: Optional[int] = None,
-        record_length: Optional[int] = None,
+        reclen: Optional[int] = None,
         encoding: Optional[int] = None,
-        allow_partial: bool = False,
         previous_sample: Optional[int] = None,
         byte_order: str = "be",
-    ) -> tuple:
+    ) -> bytes:
         """
         Encode the record.
 
@@ -775,24 +812,54 @@ class MSRecord:
         ----------
         sequence_number : int, optional
             Sequence number to write; the current one if None.
-        record_length : int, optional
+        reclen : int, optional
             Record length in bytes; the declared one if None.
         encoding : int, optional
             Encoding; the declared one if None.
-        allow_partial : bool, optional
-            If True, encode as many samples as fit; otherwise raise
-            ``ValueError`` unless all fit.
         previous_sample : int, optional
-            Sample preceding the record, for the first STEIM difference.
+            Sample preceding the record, for the first STEIM difference
+            (0 if None: the first difference is then the first sample,
+            which may take more space than in the original record).
         byte_order : {"be", "le"}, optional
             Byte order of the header and of uncompressed data (STEIM
             frames are big-endian). Default is ``"be"``.
 
         Returns
         -------
-        tuple of (bytes, int)
-            Encoded record and number of samples it holds.
+        bytes
+            Encoded record.
+
+        Raises
+        ------
+        ValueError
+            If the samples do not all fit in the record length, or a
+            field, the encoding or the record length is invalid.
         """
+        content, _ = self._encode(
+            sequence_number=sequence_number,
+            reclen=reclen,
+            encoding=encoding,
+            previous_sample=previous_sample,
+            byte_order=byte_order,
+        )
+        return content
+
+    def _encode(
+        self,
+        *,
+        sequence_number: Optional[int] = None,
+        reclen: Optional[int] = None,
+        encoding: Optional[int] = None,
+        allow_partial: bool = False,
+        previous_sample: Optional[int] = None,
+        byte_order: str = "be",
+    ) -> tuple[bytes, int]:
+        """
+        Encode the record (see :meth:`to_bytes`); with ``allow_partial``
+        as many samples as fit. Returns the bytes and the number of
+        samples encoded.
+        """
+        record_length = reclen
         prefix = _struct_prefix(byte_order)
         header = dict(self.header)
         blockettes = {k: dict(v) for k, v in self.blockette.items()}
@@ -804,7 +871,7 @@ class MSRecord:
 
         b1000 = blockettes[1000]
         if record_length is None:
-            record_length = self.record_length
+            record_length = self.reclen
         _validate_record_length(record_length)
         b1000["DATA_RECORD_LENGTH"] = record_length.bit_length() - 1
 
@@ -891,14 +958,15 @@ class MSRecord:
     def from_shakelab(
         cls,
         record: Record,
+        *,
         encoding: Optional[int] = None,
-        record_length: int = 512,
+        reclen: int = 512,
     ) -> MSRecord:
         """
         Build a MiniSEED record from a ShakeLab Record.
 
-        The record holds all the samples: :meth:`to_bytes` with
-        ``allow_partial=True`` encodes as many as fit in one record
+        The record holds all the samples: :meth:`to_bytes` raises if
+        they do not fit in one record of ``reclen`` bytes
         (:func:`mswrite` splits a waveform into as many records as
         needed).
 
@@ -911,7 +979,7 @@ class MSRecord:
             MiniSEED encoding. If None (default), it follows the type
             of the data: STEIM2 for integers, 4 for float32 and 5 for
             other floating-point types.
-        record_length : int, optional
+        reclen : int, optional
             Record length in bytes, a power of two from 128 to 65536.
             Default is 512.
 
@@ -943,13 +1011,13 @@ class MSRecord:
         if encoding is None:
             encoding = _default_encoding(data)
         _validate_encoding(encoding)
-        _validate_record_length(record_length)
+        _validate_record_length(reclen)
 
         network, station, location, channel = _split_fdsn_code(
             record.head.sid
         )
         factor, multiplier = _sampling_rate_factors(delta)
-        msrecord = cls(
+        msrecord = cls(dict(
             SEQUENCE_NUMBER="000001",
             DATA_HEADER_QUALITY_INDICATOR="D",
             RESERVED_BYTE=" ",
@@ -969,11 +1037,11 @@ class MSRecord:
             DATA_QUALITY_FLAGS=0,
             NUMBER_OF_SAMPLES=data.size,
             TIME_CORRECTION=0,
-        )
+        ))
         msrecord.blockette[1000].update(
             ENCODING_FORMAT=int(encoding),
             WORD_ORDER=1,
-            DATA_RECORD_LENGTH=record_length.bit_length() - 1,
+            DATA_RECORD_LENGTH=reclen.bit_length() - 1,
             RESERVED=0,
         )
         msrecord._set_start_ns(record.head.time.to_unix_ns())
@@ -1416,7 +1484,7 @@ def _write_shakelab_record(
     Write one ShakeLab record as MiniSEED records; return the next
     sequence number.
     """
-    raw = MSRecord.from_shakelab(record, encoding, reclen)
+    raw = MSRecord.from_shakelab(record, encoding=encoding, reclen=reclen)
     data = raw.data
     delta = float(record.head.delta)
     start_ns = record.head.time.to_unix_ns()
@@ -1427,7 +1495,7 @@ def _write_shakelab_record(
         raw._set_start_ns(start_ns + round(index * delta * 1e9))
         raw.data = data[index:]
         previous = int(data[index - 1]) if index > 0 and steim else None
-        content, count = raw.to_bytes(
+        content, count = raw._encode(
             sequence_number=sequence_number,
             allow_partial=True,
             previous_sample=previous,

@@ -372,6 +372,12 @@ def test_within_the_seedlink_client():
         client.run(fetch=True, duration=20)
 
         assert monitor.status()["calls"] == 1
+        # The first window is skipped by the worker thread: wait for it,
+        # or the next call could find it still queued and drop it (from
+        # the main thread) on a slow machine.
+        deadline = time.monotonic() + 10.0
+        while not threads and time.monotonic() < deadline:
+            time.sleep(0.01)
 
         monitor(client)
         monitor.close()

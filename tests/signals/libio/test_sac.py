@@ -56,7 +56,7 @@ DATA = Path(__file__).parent / "data" / "sac" / "obspy"
 def _round_trip(record, byte_order="be"):
     """Write and read a record."""
     buffer = _io.BytesIO()
-    sacwrite(buffer, record, byte_order=byte_order)
+    sacwrite(record, buffer, byte_order=byte_order)
     return sacread(buffer.getvalue())
 
 
@@ -111,7 +111,7 @@ def test_source_identifier(name, sid):
 def test_text_written_as_integers():
     """Text fields holding the undefined integer are undefined."""
     sac = Sac.from_bytes((DATA / "test_encode.sac").read_bytes())
-    assert sac.head["KSTNM"] is None and sac.head["KEVNM"] is None
+    assert sac.header["KSTNM"] is None and sac.header["KEVNM"] is None
 
 
 def test_channel_metadata():
@@ -153,8 +153,8 @@ def test_local_coordinates_in_stla_stlo():
     location is left empty and the values stay in the extra fields.
     """
     sac = Sac.read(DATA / "seism.sac")
-    sac.head["STLA"] = 1964.0
-    sac.head["STLO"] = 2048.0
+    sac.header["STLA"] = 1964.0
+    sac.header["STLO"] = 2048.0
 
     with pytest.warns(SacWarning, match="not geographic"):
         record = sac.to_shakelab()
@@ -162,7 +162,7 @@ def test_local_coordinates_in_stla_stlo():
     assert record.location is None
     assert record.head.extra["sac"]["STLA"] == 1964.0
     assert record.head.extra["sac"]["STLO"] == 2048.0
-    assert record.nsamp == sac.head["NPTS"]
+    assert record.nsamp == sac.header["NPTS"]
 
 
 @pytest.mark.parametrize("name", ["testxy.sac", "seism.sac"])
@@ -174,7 +174,7 @@ def test_not_a_time_series(name, tmp_path):
         return
 
     sac = Sac.from_bytes((DATA / name).read_bytes())
-    sac.head["IFTYPE"] = 4  # x-y data
+    sac.header["IFTYPE"] = 4  # x-y data
     sac.data2 = np.arange(sac.data.size, dtype=np.float32)
     content = sac.to_bytes()
 
@@ -189,7 +189,7 @@ def test_header_version_7():
     sac = Sac.from_bytes((DATA / "seism.sac").read_bytes())
     content = bytearray(sac.to_bytes())
     content[4 * 76:4 * 77] = struct.pack(">i", 7)
-    footer = [sac.head[name] if sac.head[name] is not None else -12345.0
+    footer = [sac.header[name] if sac.header[name] is not None else -12345.0
               for name in FOOTER_FIELDS]
     footer[FOOTER_FIELDS.index("B")] = 9.4600001234
     content += struct.pack(f">{len(footer)}d", *footer)
@@ -295,13 +295,13 @@ def test_metadata_written():
     )
     sac = Sac.from_bytes(_io_bytes(record))
 
-    assert sac.head["STLO"] == pytest.approx(13.25)
-    assert sac.head["STLA"] == pytest.approx(46.05)
-    assert sac.head["STEL"] == pytest.approx(120.0)
-    assert sac.head["STDP"] == pytest.approx(15.0)
-    assert sac.head["CMPAZ"] == pytest.approx(10.0)
-    assert sac.head["CMPINC"] == pytest.approx(90.0)
-    assert sac.head["IZTYPE"] == 9
+    assert sac.header["STLO"] == pytest.approx(13.25)
+    assert sac.header["STLA"] == pytest.approx(46.05)
+    assert sac.header["STEL"] == pytest.approx(120.0)
+    assert sac.header["STDP"] == pytest.approx(15.0)
+    assert sac.header["CMPAZ"] == pytest.approx(10.0)
+    assert sac.header["CMPINC"] == pytest.approx(90.0)
+    assert sac.header["IZTYPE"] == 9
 
 
 def test_write_version_7():
@@ -310,11 +310,11 @@ def test_write_version_7():
     record = Record(data=np.arange(10.0), delta=delta,
                     time="2026-03-01T10:20:30.123456", sid="XX.STA..HHZ")
     buffer = _io.BytesIO()
-    sacwrite(buffer, record, version=7)
+    sacwrite(record, buffer, version=7)
     content = buffer.getvalue()
 
     assert len(content) == HEADER_SIZE + 4 * 10 + 8 * len(FOOTER_FIELDS)
-    assert Sac.from_bytes(content).head["NVHDR"] == 7
+    assert Sac.from_bytes(content).header["NVHDR"] == 7
     restored = sacread(content)
     assert restored.delta == delta
     assert restored.time == record.time
@@ -325,13 +325,13 @@ def test_invalid_header_version():
     """Only versions 6 and 7 are written."""
     record = Record(data=[1.0], delta=1.0)
     with pytest.raises(ValueError, match="version"):
-        sacwrite(_io.BytesIO(), record, version=5)
+        sacwrite(record, _io.BytesIO(), version=5)
 
 
 def _io_bytes(record):
     """SAC content of a record."""
     buffer = _io.BytesIO()
-    sacwrite(buffer, record)
+    sacwrite(record, buffer)
     return buffer.getvalue()
 
 
@@ -345,11 +345,11 @@ def test_existing_file(tmp_path):
     """Files are not overwritten unless requested."""
     path = tmp_path / "x.sac"
     record = Record(data=[1.0], delta=1.0, time="2026-01-01T00:00:00")
-    sacwrite(path, record)
+    sacwrite(record, path)
 
     with pytest.raises(FileExistsError, match=r"\(use owrite=True\)"):
-        sacwrite(path, record)
-    sacwrite(path, record, owrite=True)
+        sacwrite(record, path)
+    sacwrite(record, path, owrite=True)
 
 
 def test_sac_read_sources():
@@ -360,7 +360,7 @@ def test_sac_read_sources():
 
     for source in (path, str(path), content, _io.BytesIO(content)):
         sac = Sac.read(source)
-        assert sac.head == expected.head
+        assert sac.header == expected.header
         np.testing.assert_array_equal(sac.data, expected.data)
     with pytest.raises(TypeError, match="binary mode"):
         Sac.read(_io.StringIO("text"))
@@ -370,14 +370,14 @@ def test_sac_read_sources():
 def test_sac_write_keeps_non_time_series(byte_order, tmp_path):
     """``Sac.write`` writes what ``sacwrite`` cannot: x-y data."""
     sac = Sac.read(DATA / "seism.sac")
-    sac.head["IFTYPE"] = 4  # x-y data
+    sac.header["IFTYPE"] = 4  # x-y data
     sac.data2 = np.arange(sac.data.size, dtype=np.float32)
     path = tmp_path / "xy.sac"
-    sac.write(path, byte_order)
+    sac.write(path, byte_order=byte_order)
 
     again = Sac.read(path)
     assert again.byte_order == byte_order
-    assert again.head["IFTYPE"] == 4
+    assert again.header["IFTYPE"] == 4
     np.testing.assert_array_equal(again.data2, sac.data2)
     with pytest.raises(FileExistsError):
         sac.write(path)
@@ -424,3 +424,32 @@ def test_reader_dispatch():
 
     collection = reader(str(DATA / "LMOW.BHE.SAC"))
     assert collection.sid == [".LMOW..BHE"]
+
+
+def test_sac_object_header_and_constructor():
+    """``Sac(header, data, data2)``; the fields are in ``header``."""
+    sac = Sac({"KSTNM": "MODE", "DELTA": 0.01}, data=[1.0, 2.0])
+
+    assert sac.header["KSTNM"] == "MODE" and sac.header["NVHDR"] == 6
+    assert sac.data.dtype == np.float32 and sac.data.size == 2
+    assert sac.data2 is None
+    assert not hasattr(sac, "head")
+    with pytest.raises(KeyError, match="unknown SAC header field"):
+        Sac({"STATION": "MODE"})
+    with pytest.raises(TypeError, match="header must be a dict"):
+        Sac([("KSTNM", "MODE")])
+
+
+def test_sac_functions_data_first(tmp_path):
+    """The record comes before the file; options are given by name."""
+    record = sacread(DATA / "seism.sac")
+    sacwrite(record, tmp_path / "a.sac", byte_order="le", version=7)
+
+    sac = Sac.read(tmp_path / "a.sac", byte_order="le")
+    assert sac.byte_order == "le" and sac.header["NVHDR"] == 7
+    with pytest.raises(TypeError):
+        sacwrite(record, tmp_path / "b.sac", "le")
+    with pytest.raises(TypeError):
+        sacread(tmp_path / "a.sac", "le")
+    with pytest.raises(TypeError):
+        sac.to_bytes("le")

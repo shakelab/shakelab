@@ -89,6 +89,7 @@ _ENCODING_TYPES = {
 
 def msread(
     source: Any,
+    *,
     stream_collection: Optional[StreamCollection] = None,
 ) -> StreamCollection:
     """
@@ -147,8 +148,9 @@ def msread(
 
 
 def mswrite(
+    data: Any,
     target: Any,
-    stream_collection: Any,
+    *,
     encoding: Optional[int] = None,
     reclen: int = 512,
     msformat: Optional[int] = None,
@@ -159,10 +161,10 @@ def mswrite(
 
     Parameters
     ----------
+    data : StreamCollection, Stream or Record
+        Waveforms to write.
     target : str, path-like or binary file object
         Output file, or a file opened in binary mode.
-    stream_collection : StreamCollection, Stream or Record
-        Waveforms to write.
     encoding : int, optional
         MiniSEED encoding of all the records: 1 (int16), 3 (int32), 4
         (float32), 5 (float64), 10 (STEIM1) or 11 (STEIM2). If None
@@ -178,7 +180,7 @@ def mswrite(
     Raises
     ------
     TypeError
-        If ``stream_collection`` is not a waveform container.
+        If ``data`` is not a waveform container.
     FileExistsError
         If the file exists and ``owrite`` is False.
     ValueError
@@ -188,10 +190,10 @@ def mswrite(
     """
     from shakelab.signals.base import Record, Stream, StreamCollection
 
-    if not isinstance(stream_collection, (Record, Stream, StreamCollection)):
+    if not isinstance(data, (Record, Stream, StreamCollection)):
         raise TypeError(
             "expected a StreamCollection, a Stream or a Record, got "
-            f"{type(stream_collection).__name__}"
+            f"{type(data).__name__}"
         )
     if msformat is None:
         msformat = MSEED_VERSION
@@ -206,7 +208,7 @@ def mswrite(
     _validate_record_length(reclen)
 
     ms = MiniSeed()
-    for record in stream_collection.records():
+    for record in data.records():
         ms.add(
             _split_fdsn_code(record.sid),
             record.head.time.to_unix_ns(),

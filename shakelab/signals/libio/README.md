@@ -53,7 +53,7 @@ from shakelab.signals.libio.sac import Sac
 
 sac = Sac.read("event.sac")
 sac.info()                               # every defined header field
-sac.head["KUSER0"] = "checked"
+sac.header["KUSER0"] = "checked"
 sac.write("event_checked.sac", owrite=True)
 
 record = sac.to_shakelab()               # the same Record as above
@@ -71,14 +71,16 @@ from shakelab.signals.libio.dyna import dynaread, dynawrite
 from shakelab.signals.libio.mseed import msread, mswrite
 
 record = dynaread("XX.STA..HNE.ACC.ASC")
-dynawrite("copy.asc", record, owrite=True)
+dynawrite(record, "copy.asc", owrite=True)
 
 collection = msread("data.mseed")
-mswrite("steim1.mseed", collection, encoding=10, owrite=True)
+mswrite(collection, "steim1.mseed", encoding=10, owrite=True)
 ```
 
 Formats holding one waveform per file (SAC, DYNA) read and write a
-`Record`; the others a `StreamCollection`. The same options are
+`Record`; the others a `StreamCollection`. As in `io.writer`, the data
+come first and the file second, and the arguments after them are
+given by name. The same options are
 accepted by `io.reader` and `io.writer` (`writer(data, "x.mseed",
 encoding=10)`), which check them against the signature of the format
 function.
@@ -152,19 +154,23 @@ below stands for `sac`, `dyna`, `ms`...):
 
 | Part | Content |
 |---|---|
-| `xxxread(source[, stream_collection], **options)` | read a file as a `Record` (one waveform per file) or a `StreamCollection`, optionally added to a given collection |
-| `xxxwrite(target, data, ..., owrite=False)` | write a `Record` or a collection; existing files are not overwritten unless `owrite=True` |
+| `xxxread(source, *, stream_collection=None, ...)` | read a file as a `Record` (one waveform per file, without `stream_collection`) or a `StreamCollection`, optionally added to a given collection |
+| `xxxwrite(data, target, *, ..., owrite=False)` | write a `Record` (`record` for SAC and DYNA) or a collection (`data`); existing files are not overwritten unless `owrite=True` |
+| `xxxrawread(source, ...)`, `xxxrawwrite(items, target, *, ...)` | for formats whose file holds several parts (MiniSEED records, Simple ASCII segments): the parts as format objects, in file order |
 | `is_xxx(head)` | whether the first bytes of a file belong to the format, used by `io` to recognize files without a known extension |
-| format class (`Sac`, `Dyna`, `SimpleAscii`, `MSRecord`; `TdmsFile` for reading) | the content of a file, or of one MiniSEED record, in the terms of the format |
+| format class (`Sac`, `Dyna`, `TdmsFile` for a file; `MSRecord`, `SimpleAscii` for a part of a file) | the content in the terms of the format |
 | `XxxWarning` | warning class of the format |
 
 The format class has:
 
-- the header as a dictionary with the names of the format, where
-  undefined fields are None (`sac.head["STLA"]`), and the data;
-- `read(source)` and `write(target, owrite=False)`, and the conversion
-  from and to bytes or text (`from_bytes`, `to_bytes`, `from_text`,
-  `to_text`);
+- the attribute `header`, a dictionary with the names of the format,
+  where undefined fields are None (`sac.header["STLA"]`), and the
+  data; the constructor takes them, `Xxx(header=None, data=None)`;
+- the conversion from and to bytes or text (`from_bytes`, `to_bytes`,
+  `from_text`, `to_text`) of one object, and, for the classes of a
+  whole file, `read(source)` and `write(target, *, owrite=False)`; the
+  parts of a file are read and written with the raw functions of the
+  module;
 - `to_shakelab()` and `from_shakelab(record)`, the conversion to and
   from ShakeLab objects (for the formats that can be written);
 - `info()`, and the properties `sid`, `start_ns` and `is_timeseries`
@@ -222,7 +228,7 @@ model:
 | `mseed` | MiniSEED 2 (pure Python) | `msread`, `mswrite`, `msrawread`, `msrawiter`, `msrawwrite`, `MSRecord`, `is_mseed` |
 | `sac` | SAC binary | `sacread`, `sacwrite`, `Sac`, `is_sac` |
 | `dyna` | DYNA 1.2 | `dynaread`, `dynawrite`, `Dyna`, `is_dyna` |
-| `simpleascii` | Simple ASCII | `simpleasciiread`, `simpleasciiwrite`, `SimpleAscii`, `is_simpleascii` |
+| `simpleascii` | Simple ASCII | `simpleasciiread`, `simpleasciiwrite`, `simpleasciirawread`, `simpleasciirawwrite`, `SimpleAscii`, `is_simpleascii` |
 | `ascii` | text tables | `asciiread`, `asciiwrite` |
 | `tdms` | NI TDMS | `tdmsread`, `TdmsFile`, `is_tdms` |
 | `common` | definitions shared by the formats | `NotWaveformError` |

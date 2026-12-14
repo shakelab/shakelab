@@ -133,7 +133,7 @@ class TestMiniSeed(unittest.TestCase):
         self,
         data,
         encoding,
-        record_length=4096,
+        reclen=4096,
     ):
         """
         Write and read one record and return the decoded data.
@@ -144,7 +144,7 @@ class TestMiniSeed(unittest.TestCase):
             Input record data.
         encoding : int
             MiniSEED encoding code.
-        record_length : int, optional
+        reclen : int, optional
             Output record length in bytes.
 
         Returns
@@ -161,7 +161,7 @@ class TestMiniSeed(unittest.TestCase):
         msrawwrite(
             [record],
             output_file,
-            record_length=record_length,
+            reclen=reclen,
             encoding=encoding,
             owrite=True,
         )
@@ -289,7 +289,7 @@ class TestMiniSeed(unittest.TestCase):
         restored = self._round_trip(
             original,
             ENCODING_STEIM1,
-            record_length=4096,
+            reclen=4096,
         )
 
         np.testing.assert_array_equal(restored, original)
@@ -301,7 +301,7 @@ class TestMiniSeed(unittest.TestCase):
         restored = self._round_trip(
             original,
             ENCODING_STEIM2,
-            record_length=4096,
+            reclen=4096,
         )
 
         np.testing.assert_array_equal(restored, original)
@@ -310,12 +310,12 @@ class TestMiniSeed(unittest.TestCase):
         """Test representative MiniSEED record lengths."""
         original = np.arange(32, dtype=np.int32)
 
-        for record_length in (256, 512, 1024, 2048, 4096):
-            with self.subTest(record_length=record_length):
+        for reclen in (256, 512, 1024, 2048, 4096):
+            with self.subTest(reclen=reclen):
                 restored = self._round_trip(
                     original,
                     ENCODING_INT32,
-                    record_length=record_length,
+                    reclen=reclen,
                 )
 
                 np.testing.assert_array_equal(
@@ -360,7 +360,7 @@ class TestMiniSeed(unittest.TestCase):
             msrawwrite(
                 [record],
                 output_file,
-                record_length=256,
+                reclen=256,
                 encoding=ENCODING_INT32,
             )
 
@@ -416,8 +416,8 @@ class TestMiniSeed(unittest.TestCase):
         output_file = self.output_dir / "segmented_steim2.mseed"
 
         mswrite(
-            output_file,
             collection,
+            output_file,
             encoding=ENCODING_STEIM2,
             reclen=256,
         )
@@ -449,8 +449,8 @@ class TestMiniSeed(unittest.TestCase):
         output_file = self.output_dir / "segmented_int32.mseed"
 
         mswrite(
-            output_file,
             collection,
+            output_file,
             encoding=ENCODING_INT32,
             reclen=256,
         )
@@ -485,8 +485,8 @@ class TestMiniSeed(unittest.TestCase):
         output_file = self.output_dir / "metadata.mseed"
 
         mswrite(
-            output_file,
             collection,
+            output_file,
             encoding=ENCODING_INT32,
             reclen=256,
         )
@@ -561,8 +561,8 @@ class TestMiniSeed(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             mswrite(
-                output_file,
                 collection,
+                output_file,
                 msformat=3,
             )
 
@@ -580,8 +580,8 @@ class TestMiniSeed(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             mswrite(
-                output_file,
                 collection,
+                output_file,
                 encoding=ENCODING_INT32,
             )
 
@@ -597,8 +597,8 @@ class TestMiniSeed(unittest.TestCase):
         output_file = self.output_dir / "high_level.mseed"
 
         mswrite(
-            output_file,
             collection,
+            output_file,
             encoding=ENCODING_STEIM2,
             reclen=256,
         )
@@ -642,8 +642,8 @@ class TestMiniSeed(unittest.TestCase):
         output_file = self.output_dir / "segmented_steim1.mseed"
 
         mswrite(
-            output_file,
             collection,
+            output_file,
             encoding=ENCODING_STEIM1,
             reclen=256,
         )
@@ -716,12 +716,12 @@ class TestMiniSeed(unittest.TestCase):
         self.assertEqual(msrecord.start_ns, record.head.time.to_unix_ns())
         self.assertEqual(msrecord.rate, 100.0)
         self.assertEqual(msrecord.encoding, ENCODING_STEIM2)
-        self.assertEqual(msrecord.record_length, 512)
+        self.assertEqual(msrecord.reclen, 512)
         self.assertEqual(msrecord.nsamp, len(original))
         self.assertTrue(msrecord.is_timeseries)
         self.assertIn(1001, msrecord.blockette)
 
-        content, count = msrecord.to_bytes(allow_partial=True)
+        content, count = msrecord._encode(allow_partial=True)
         decoded = MSRecord.from_bytes(content)
         self.assertEqual(len(content), 512)
         self.assertEqual(decoded.seqn, 1)
@@ -744,16 +744,16 @@ class TestMiniSeed(unittest.TestCase):
         msrecord = MSRecord.from_shakelab(
             self._make_shakelab_record(np.arange(10, dtype=np.int32)),
             encoding=ENCODING_INT32,
-            record_length=256,
+            reclen=256,
         )
         self.assertEqual(msrecord.encoding, ENCODING_INT32)
-        self.assertEqual(msrecord.record_length, 256)
+        self.assertEqual(msrecord.reclen, 256)
 
     def test_from_shakelab_invalid(self):
         """Test the errors of from_shakelab."""
         record = self._make_shakelab_record(np.arange(10, dtype=np.int32))
         with self.assertRaises(ValueError):
-            MSRecord.from_shakelab(record, record_length=100)
+            MSRecord.from_shakelab(record, reclen=100)
         with self.assertRaises(ValueError):
             MSRecord.from_shakelab(record, encoding=99)
 

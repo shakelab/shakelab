@@ -189,7 +189,7 @@ def test_round_trip(name, encoding, reclen):
     record = Record(data=data, delta=0.005, time="2026-01-01T00:00:00",
                     sid="AA.NOA.00.HHZ")
     buffer = _io.BytesIO()
-    mswrite(buffer, _collection(record), encoding=encoding, reclen=reclen)
+    mswrite(_collection(record), buffer, encoding=encoding, reclen=reclen)
 
     stream = msread(buffer.getvalue())[0]
 
@@ -205,7 +205,7 @@ def test_little_endian_round_trip(encoding):
     record = Record(data=data, delta=0.005, time="2026-01-01T00:00:00",
                     sid="AA.NOA.00.HHZ")
     buffer = _io.BytesIO()
-    mswrite(buffer, _collection(record), encoding=encoding)
+    mswrite(_collection(record), buffer, encoding=encoding)
     little = _io.BytesIO()
     mseed.msrawwrite(msrawread(buffer.getvalue()), little, byte_order="le")
 
@@ -225,7 +225,7 @@ def test_written_files_read_by_libmseed(encoding, tmp_path):
     record = Record(data=data, delta=0.005, time=time,
                     sid="AA.NOA.00.HHZ")
     path = tmp_path / "python.mseed"
-    mswrite(path, _collection(record), encoding=encoding, reclen=512)
+    mswrite(_collection(record), path, encoding=encoding, reclen=512)
 
     restored = read(path)[0][0]
 
@@ -326,7 +326,7 @@ def test_blockette_100_rate(tmp_path):
     raw = msrawread(LIBMSEED / "reference-testdata-int32.mseed2")[0]
     raw.blockette[100] = {"SAMPLE_RATE": 39.999, "FLAGS": 0}
 
-    content, _ = raw.to_bytes(record_length=4096)
+    content = raw.to_bytes(reclen=4096)
     restored = MSRecord.from_bytes(content)
 
     assert restored.rate == pytest.approx(39.999, rel=1e-6)
@@ -441,7 +441,7 @@ def test_records_joined_and_gaps_kept():
     second = Record(data=data, delta=0.01, time="2026-01-01T00:01:00",
                     sid="XX.STA..HHZ")
     buffer = _io.BytesIO()
-    mswrite(buffer, _collection(first, second), reclen=256)
+    mswrite(_collection(first, second), buffer, reclen=256)
 
     assert len(msrawread(buffer.getvalue())) > 10
     stream = msread(buffer.getvalue())[0]
@@ -477,7 +477,7 @@ def test_default_encoding(dtype, encoding):
     record = Record(data=data, delta=0.005, time="2026-01-01T00:00:00",
                     sid="XX.STA.00.HNZ")
     buffer = _io.BytesIO()
-    mswrite(buffer, _collection(record))
+    mswrite(_collection(record), buffer)
 
     raw = msrawread(buffer.getvalue())
     restored = msread(buffer.getvalue())[0][0]
@@ -495,7 +495,7 @@ def test_default_encoding_large_differences(jump, encoding):
     record = Record(data=data, delta=0.01, time="2026-01-01T00:00:00",
                     sid="XX.STA..HHZ")
     buffer = _io.BytesIO()
-    mswrite(buffer, _collection(record))
+    mswrite(_collection(record), buffer)
 
     assert msrawread(buffer.getvalue())[0].encoding == encoding
     np.testing.assert_array_equal(msread(buffer.getvalue())[0][0].data,
@@ -508,7 +508,7 @@ def test_steim_rejects_floating_point():
                     time="2026-01-01T00:00:00", sid="XX.STA..HHZ")
 
     with pytest.raises(ValueError, match="encoding 4 or 5"):
-        mswrite(_io.BytesIO(), _collection(record),
+        mswrite(_collection(record), _io.BytesIO(),
                 encoding=ENCODING_STEIM1)
 
 
@@ -518,7 +518,7 @@ def test_microsecond_start_time():
     record = Record(data=np.arange(2000, dtype=np.int32), delta=0.01,
                     time=time, sid="XX.STA..HHZ")
     buffer = _io.BytesIO()
-    mswrite(buffer, _collection(record))
+    mswrite(_collection(record), buffer)
 
     raw = msrawread(buffer.getvalue())
     restored = msread(buffer.getvalue())[0][0]
@@ -534,7 +534,7 @@ def test_whole_tenths_without_blockette_1001():
     record = Record(data=np.arange(10, dtype=np.int32), delta=0.01,
                     time="2026-03-01T10:20:30.1234", sid="XX.STA..HHZ")
     buffer = _io.BytesIO()
-    mswrite(buffer, _collection(record), encoding=ENCODING_STEIM2)
+    mswrite(_collection(record), buffer, encoding=ENCODING_STEIM2)
 
     assert 1001 not in msrawread(buffer.getvalue())[0].blockette
 
@@ -579,7 +579,54 @@ def test_records_out_of_order():
     raw = msrawread(path)
     stream = msread(path)[0]
 
-    assert len({item.record_length for item in raw}) == 7
+    assert len({item.reclen for item in raw}) == 7
     assert len(stream) == 1
     assert stream[0].nsamp == sum(item.nsamp for item in raw)
     assert stream[0].time == min(item.time for item in raw)
+
+
+def test_msrecord_interface():
+    """
+    ``MSRecord(header, data)``; ``to_bytes`` returns the bytes of one
+    complete record; options by name; ``reclen`` as in ``mswrite``.
+    """
+    raw = msrawread(LIBMSEED / "reference-testdata-int32.mseed2")[0]
+    assert raw.reclen == 512 and not hasattr(raw, "record_length")
+
+    content = raw.to_bytes()
+    assert isinstance(content, bytes) and len(content) == 512
+    np.testing.assert_array_equal(MSRecord.from_bytes(content).data,
+                                  raw.data)
+    assert len(raw.to_bytes(reclen=1024)) == 1024
+    with pytest.raises(ValueError, match="fit"):
+        raw.to_bytes(reclen=256)
+    with pytest.raises(TypeError):
+        raw.to_bytes(1)
+    with pytest.raises(TypeError):
+        MSRecord.from_bytes(content, 0)
+
+    record = MSRecord({"STATION_CODE": "ABC"}, [1, 2, 3])
+    assert record.header["STATION_CODE"] == "ABC"
+    np.testing.assert_array_equal(record.data, [1, 2, 3])
+    with pytest.raises(KeyError, match="unknown MiniSEED header field"):
+        MSRecord({"STATION": "ABC"})
+    with pytest.raises(TypeError, match="header must be a dict"):
+        MSRecord([("STATION_CODE", "ABC")])
+
+    shakelab = raw.to_shakelab()
+    assert MSRecord.from_shakelab(shakelab, reclen=1024).reclen == 1024
+
+
+def test_msrawwrite_arguments():
+    """Records first, then the file; options by name."""
+    raw = msrawread(LIBMSEED / "reference-testdata-int32.mseed2")
+    buffer = _io.BytesIO()
+    mseed.msrawwrite(raw, buffer, reclen=1024, byte_order="le")
+
+    again = msrawread(buffer.getvalue())
+    assert {item.reclen for item in again} == {1024}
+    assert {item.byte_order for item in again} == {"le"}
+    with pytest.raises(TypeError, match="MSRecord objects"):
+        mseed.msrawwrite([raw[0], b"bytes"], _io.BytesIO())
+    with pytest.raises(TypeError):
+        mseed.msrawwrite(raw, _io.BytesIO(), "le")

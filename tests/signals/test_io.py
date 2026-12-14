@@ -28,6 +28,8 @@ come from ``tests/signals/data`` (see the README in that folder).
 
 from __future__ import annotations
 
+import importlib
+import inspect
 import os
 import pickle
 import shutil
@@ -51,9 +53,18 @@ from shakelab.signals.io import (
 )
 from shakelab.signals.libio.common import NotWaveformError
 from shakelab.signals.libio.dyna import is_dyna
-from shakelab.signals.libio.mseed import is_mseed
+from shakelab.signals.libio.mseed import (
+    is_mseed,
+    msrawiter,
+    msrawread,
+    msrawwrite,
+)
 from shakelab.signals.libio.sac import is_sac
-from shakelab.signals.libio.simpleascii import is_simpleascii
+from shakelab.signals.libio.simpleascii import (
+    is_simpleascii,
+    simpleasciirawread,
+    simpleasciirawwrite,
+)
 from shakelab.signals.libio.tdms import is_tdms
 from shakelab.signals.metadata import MetadataCollection, MetadataWarning
 
@@ -608,6 +619,47 @@ def test_reader_warns_overlapping_files(tmp_path):
     writer(shifted, str(other / "d.mseed"))
     with pytest.warns(IoWarning, match="overlap"):
         reader(str(other))
+
+
+def _positional(function):
+    """Names of the parameters of a function that are not keyword-only."""
+    return [
+        name for name, parameter in
+        inspect.signature(function).parameters.items()
+        if parameter.kind is not inspect.Parameter.KEYWORD_ONLY
+    ]
+
+
+def test_format_functions_signatures():
+    """
+    Readers take the source, writers the data and the file, by
+    position; every other argument is given by name (both MiniSEED
+    backends, and the raw functions).
+    """
+    modules = {name: fmt.module for name, fmt in io._FORMATS.items()}
+    modules.update(
+        {f"mseed {key}": value for key, value in io._MSEED_BACKENDS.items()}
+    )
+    checked = 0
+    for name, module in modules.items():
+        try:
+            module = importlib.import_module(module)
+        except ImportError:  # cymseed3 not installed
+            continue
+        fmt = io._FORMATS[name.split()[0]]
+        assert _positional(getattr(module, fmt.read)) == ["source"], name
+        if fmt.write is not None:
+            first = "record" if fmt.per_record else "data"
+            assert _positional(getattr(module, fmt.write)) == [
+                first, "target"
+            ], name
+        checked += 1
+    assert checked >= len(io._FORMATS)
+
+    for function in (msrawread, msrawiter, simpleasciirawread):
+        assert _positional(function) == ["source"]
+    assert _positional(msrawwrite) == ["records", "target"]
+    assert _positional(simpleasciirawwrite) == ["segments", "target"]
 
 
 def test_metadata_reader_skips_unknown_files(tmp_path):

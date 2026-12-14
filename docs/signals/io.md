@@ -724,11 +724,15 @@ file. Every module has the same parts, named after the format:
 
 | Part | Content |
 |---|---|
-| `xxxread(source[, stream_collection], **options)` | read a file as a `Record` (formats with one waveform per file) or into a `StreamCollection` |
-| `xxxwrite(target, data, ..., owrite=False)` | write a `Record` or a collection |
+| `xxxread(source, *, stream_collection=None, ...)` | read a file as a `Record` (formats with one waveform per file, without `stream_collection`) or into a `StreamCollection` |
+| `xxxwrite(data, target, *, ..., owrite=False)` | write a `Record` (`record` for SAC and DYNA) or a collection (`data`) |
+| `xxxrawread(source)`, `xxxrawwrite(items, target, *, ...)` | the parts of a file (MiniSEED records, Simple ASCII segments) as format objects |
 | `is_xxx(head)` | whether the first bytes of a file belong to the format (§3) |
-| format class | the content of a file (or of one MiniSEED record) in the terms of the format, with `read`, `write`, `to_shakelab`, `from_shakelab`, `info`, `sid`, `start_ns`, `is_timeseries` |
+| format class | the content in the terms of the format: of a whole file (`Sac`, `Dyna`, `TdmsFile`, with `read` and `write`) or of one part (`MSRecord`, `SimpleAscii`); built as `Xxx(header=None, data=None)`, with the dictionary `header`, `to_shakelab`, `from_shakelab`, `info`, `sid`, `start_ns`, `is_timeseries` |
 | `XxxWarning` | warning class of the format |
+
+As in `writer`, the data come before the file and the arguments after
+them are given by name.
 
 A source can be a path, the content of the file (bytes, or text for
 text formats) or a file already opened. How to add a format following
@@ -744,8 +748,8 @@ this scheme is described in the
 from shakelab.signals.libio.mseed import msread, mswrite
 
 data = msread("waveforms.mseed")                 # a StreamCollection
-mswrite("steim2.mseed", data, encoding=11, reclen=512)
-mswrite("steim2.mseed", data)            # FileExistsError
+mswrite(data, "steim2.mseed", encoding=11, reclen=512)
+mswrite(data, "steim2.mseed")            # FileExistsError
 ```
 
 The Python module also reads and writes the data records of a file as
@@ -760,25 +764,26 @@ records = msrawread("waveforms.mseed")
 print(len(records), records[0])
 # 163 MSRecord(IV.MODE..HNE, 2012-05-20T02:03:23.000000Z, nsamp=537,
 # rate=100.0, encoding=11)
-print(records[0].record_length, records[0].byte_order)
+print(records[0].reclen, records[0].byte_order)
 # 512 be
 records[0].info()                    # every field of the fixed header
 
 vertical = [r for r in msrawiter("waveforms.mseed")
             if r.sid == "IV.MODE..HNZ"]
-msrawwrite(vertical, "vertical.mseed", encoding=10, record_length=1024)
+msrawwrite(vertical, "vertical.mseed", encoding=10, reclen=1024)
 ```
 
 `msrawiter` decodes one record at a time, for files too large for
 memory. `msrawwrite` renumbers the records from 1 and keeps the
-record length and encoding of each record unless `record_length` or
+record length and encoding of each record unless `reclen` or
 `encoding` are given (a record re-encoded in a less compact encoding
 must fit in its length: here STEIM1 needs 1024 bytes for the samples
-of a 512-byte STEIM2 record); it takes the records first and the file
-second,
-unlike the other writers (§15). An `MSRecord` converts to and from a
-ShakeLab record with `to_shakelab()` and
-`MSRecord.from_shakelab(record)`, and to bytes with `to_bytes()`.
+of a 512-byte STEIM2 record). An `MSRecord` is built as
+`MSRecord(header, data)`, converts to and from a ShakeLab record with
+`to_shakelab()` and `MSRecord.from_shakelab(record, encoding=...,
+reclen=...)`, and to bytes with `to_bytes()`, which raises if the
+samples do not fit in one record (`mswrite` splits a waveform into as
+many records as needed).
 `is_mseed(head)` recognizes MiniSEED 2 and 3 from the first bytes.
 The byte order is detected from the header of each record; `msrawread`,
 `msrawiter` and `MSRecord.from_bytes` can impose one with
@@ -795,9 +800,9 @@ record = sacread("record.sac")                    # a Record
 sac = Sac.read("record.sac")
 print(sac)
 # Sac(IV.MODE..HNZ, npts=18001, delta=0.009999999776482582, iftype=1)
-print(sac.head["KSTNM"], sac.head["NZJDAY"], sac.head["USER0"])
+print(sac.header["KSTNM"], sac.header["NZJDAY"], sac.header["USER0"])
 # MODE 141 None
-sac.head["KUSER0"] = "checked"
+sac.header["KUSER0"] = "checked"
 sac.info()                                 # the defined header fields
 sac.write("record_checked.sac")
 record = sac.to_shakelab()
@@ -807,10 +812,10 @@ print(record.head.extra["sac"])
 # {'KUSER0': 'checked'}
 ```
 
-`Sac.head` holds all the header fields by name (undefined fields are
+`Sac.header` holds all the header fields by name (undefined fields are
 None, logical fields booleans, text fields stripped strings), `data`
 the samples and `data2` the second data block of spectra and x-y
-files, which are read by `Sac` only (`is_timeseries` is False). The
+files (`Sac(header, data, data2)` builds one), which are read by `Sac` only (`is_timeseries` is False). The
 byte order of a file is detected and kept in `sac.byte_order`;
 `sacread(source, byte_order=...)` imposes one. Headers of version 6
 and 7 are read (the double-precision footer of version 7 takes
@@ -819,7 +824,7 @@ precedence); version 6 is written, big-endian unless
 
 ```python
 writer(data["IV.MODE..HNZ"][0], "record7.sac", version=7)
-sacwrite("record7.sac", record, owrite=True, version=7)   # the same
+sacwrite(record, "record7.sac", version=7, owrite=True)   # the same
 ```
 
 Version 7 adds after the samples a footer with the sampling interval,
@@ -828,7 +833,7 @@ reads it from version 102.0, but other programs may accept only
 version 6: write it when the files stay within ShakeLab and SAC.
 
 In version 6 the sampling interval is a 32-bit float, which cannot
-hold 0.01 exactly (`Sac.head["DELTA"]` shows 0.009999999776, the value
+hold 0.01 exactly (`Sac.header["DELTA"]` shows 0.009999999776, the value
 in the file). A 32-bit value stands for all the numbers within about
 1e-7 of it, so the conversion to a record takes among them the decimal
 number with the fewest significant digits, as interval or as sampling
@@ -856,7 +861,7 @@ print(record.head.units, record.eid, record.rate)
 # CM/S**2 IT-2012-0008 200.0
 print(record.head.extra["dyna"]["MAGNITUDE_W"])
 # 6.1
-dynawrite("copy.asc", record)
+dynawrite(record, "copy.asc")
 ```
 
 Station coordinates and sensor depth go to the channel metadata,
@@ -897,22 +902,26 @@ which write two fields on one line, are read correctly.
 
 ```python
 from shakelab.signals.libio.simpleascii import (
-    SimpleAscii, simpleasciiread, simpleasciiwrite)
+    simpleasciirawread, simpleasciiread, simpleasciiwrite)
 
 data = simpleasciiread("waveforms.txt")
 print(data.sid, data.records()[0].head.units)
 # ['IU.COLA.00.LH1', 'IU.COLA.00.LH2', 'IU.COLA.00.LHZ'] Counts
-segments = SimpleAscii.read("waveforms.txt")      # a list of segments
+segments = simpleasciirawread("waveforms.txt")    # a list of SimpleAscii
 print(segments[0].header["TIME"], segments[0].header["FORMAT"])
 # 2010-02-27T06:50:00.069539 SLIST
-simpleasciiwrite("six.txt", data, columns=6)
+simpleasciiwrite(data, "six.txt", columns=6)
 ```
 
 Each `TIMESERIES` segment becomes a record: the source code
 `NET_STA_LOC_CHA_Q` gives the identifier and the quality, kept in
 `head.extra["simpleascii"]`; units are declared as written. `SLIST`
 files are written by default; `style="tspair"` writes time-sample
-pairs. The file holds no coordinates.
+pairs. The file holds no coordinates. A `SimpleAscii` object is one
+segment: `simpleasciirawread` gives the segments of a file, text
+segments (station logs) included, `simpleasciirawwrite(segments,
+target)` writes them, and `SimpleAscii.from_text` and `to_text` convert
+one segment.
 
 ### 10.6 Text tables
 
@@ -1227,8 +1236,8 @@ automatically. The steps are described in the
 ## 14. Validation
 
 The functions of `io` and the format modules are covered by the tests
-of `tests/signals/test_io.py` (52 tests) and `tests/signals/libio/`
-(193 tests). Each format is compared with the reference software of
+of `tests/signals/test_io.py` (53 tests) and `tests/signals/libio/`
+(199 tests). Each format is compared with the reference software of
 the format, or with files written by it:
 
 | Check | Result |
@@ -1245,6 +1254,7 @@ the format, or with files written by it:
 | Detection of every format, files without extension, unknown files in folders, a `.asc` file that is not DYNA | the expected format, warning or error |
 | Event folder of ESM with acceleration, velocity and displacement of each channel; one file read twice; files with overlapping parts of one record; samples off the grid | one `IoWarning` listing the channels and the three files; none for repeated samples |
 | Selection, time windows, SDS layout (day boundaries, missing days), templates, `owrite` | the expected files and records |
+| Signatures of the readers and writers of every format (both MiniSEED backends) and of the raw functions | the source, or the data and the file, by position; every other argument by name |
 
 ## 15. Current limitations
 
@@ -1280,16 +1290,9 @@ the format, or with files written by it:
   ASDF; TDMS is read only, and `tdms_to_matrix` is provisional.
 - **Duplicates.** Reading the same data twice, from two files or in
   two calls, adds them twice ([`waveforms.md`](waveforms.md) §7.1).
-- **Interface asymmetries** (under review): records and streams have
-  `write` but no `read` (reading is done by `StreamCollection` and the
-  functions of `io`); the format classes name their header `head`
-  (`Sac`) or `header` (`Dyna`, `SimpleAscii`, `MSRecord`) and are built
-  from fields (`Sac`, `MSRecord`) or from a dictionary (`Dyna`,
-  `SimpleAscii`); `SimpleAscii.read` returns a list and `MSRecord` has
-  no `read`; `msrawwrite` takes the records before the file and calls
-  `record_length` the `reclen` of `mswrite`; the second argument of the
-  writers is `record` for SAC and DYNA and `stream_collection` for the
-  others; DYNA units are written as `CM/S**2`, not in the form of
+- **Interface asymmetries**: records and streams have `write` but no
+  `read` (reading is done by `StreamCollection` and the functions of
+  `io`); DYNA units are written as `CM/S**2`, not in the form of
   ShakeLab (`m/s**2`).
 
 ## 16. References

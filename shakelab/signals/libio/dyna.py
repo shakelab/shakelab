@@ -202,8 +202,9 @@ def dynaread(source: Any) -> Record:
 
 
 def dynawrite(
-    target: Any,
     record: Record,
+    target: Any,
+    *,
     fmt: str = DEFAULT_FORMAT,
     owrite: bool = False,
 ) -> None:
@@ -212,11 +213,11 @@ def dynawrite(
 
     Parameters
     ----------
-    target : str, path-like or text file object
-        Output file, or a file opened in text mode.
     record : Record
         Waveform in cm/s**2, cm/s or cm (or in the SI units, converted
         to centimetres).
+    target : str, path-like or text file object
+        Output file, or a file opened in text mode.
     fmt : str, optional
         ``%`` format of the samples. Default is ``"%.9g"`` (nine
         significant digits; ESM writes ``"%f"``).
@@ -422,7 +423,7 @@ class Dyna:
             )
         return dyna
 
-    def to_text(self, fmt: str = DEFAULT_FORMAT) -> str:
+    def to_text(self, *, fmt: str = DEFAULT_FORMAT) -> str:
         """
         Return the content of the DYNA file.
 
@@ -452,6 +453,7 @@ class Dyna:
     def write(
         self,
         target: Any,
+        *,
         fmt: str = DEFAULT_FORMAT,
         owrite: bool = False,
     ) -> None:
@@ -472,7 +474,7 @@ class Dyna:
         FileExistsError
             If the file exists and ``owrite`` is False.
         """
-        write_text(target, self.to_text(fmt), owrite)
+        write_text(target, self.to_text(fmt=fmt), owrite)
 
     def to_shakelab(self) -> Record:
         """

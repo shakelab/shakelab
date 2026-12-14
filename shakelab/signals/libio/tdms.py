@@ -226,7 +226,7 @@ class TdmsFile:
     groups: dict = field(default_factory=dict)
 
     @classmethod
-    def read(cls, source: Any, scaled: bool = True) -> TdmsFile:
+    def read(cls, source: Any, *, scaled: bool = True) -> TdmsFile:
         """
         Read a TDMS file.
 
@@ -257,7 +257,7 @@ class TdmsFile:
                     raise ValueError(f"empty file: {path}")
                 buffer = mmap.mmap(fid.fileno(), 0, access=mmap.ACCESS_READ)
             try:
-                return cls.from_bytes(buffer, scaled, path=path)
+                return cls.from_bytes(buffer, scaled=scaled, path=path)
             finally:
                 try:
                     buffer.close()
@@ -266,12 +266,12 @@ class TdmsFile:
                     # is closed when they are released.
                     pass
         if isinstance(source, (bytes, bytearray, memoryview)):
-            return cls.from_bytes(source, scaled)
+            return cls.from_bytes(source, scaled=scaled)
         if hasattr(source, "read"):
             content = source.read()
             if not isinstance(content, (bytes, bytearray)):
                 raise TypeError("the file must be opened in binary mode")
-            return cls.from_bytes(content, scaled)
+            return cls.from_bytes(content, scaled=scaled)
         raise TypeError(
             "source must be a path, bytes or a binary file object"
         )
@@ -280,6 +280,7 @@ class TdmsFile:
     def from_bytes(
         cls,
         buffer: Any,
+        *,
         scaled: bool = True,
         path: Optional[str] = None,
     ) -> TdmsFile:
@@ -411,6 +412,7 @@ class DasData:
 
 def tdmsread(
     source: Any,
+    *,
     stream_collection: Optional[StreamCollection] = None,
     group: Optional[str] = None,
     scaled: bool = True,
@@ -466,7 +468,7 @@ def tdmsread(
     """
     from shakelab.signals.base import Record, StreamCollection
 
-    tdms = TdmsFile.read(source, scaled)
+    tdms = TdmsFile.read(source, scaled=scaled)
     selected = _select_group(tdms, group)
     file_props = {**tdms.properties, **selected.properties}
 
@@ -508,6 +510,7 @@ def tdmsread(
 
 def tdms_to_matrix(
     source: Any,
+    *,
     group: Optional[str] = None,
     scaled: bool = True,
     rate: Optional[float] = None,
@@ -556,7 +559,7 @@ def tdms_to_matrix(
     previous_end = None
 
     for k, path in enumerate(paths):
-        tdms = TdmsFile.read(path, scaled)
+        tdms = TdmsFile.read(path, scaled=scaled)
         selected = _select_group(tdms, group)
         names = sorted(selected.channels, key=_channel_sort_key)
         if not names:

@@ -98,6 +98,45 @@ corrections. The format follows
 
 ### Changed
 
+- `signals.libio`, the format modules, follow the rule of the writers
+  of `io` and of the methods of the objects: the data come first and
+  the file second, and every other argument is given by name. The
+  writers are `mswrite(data, target, *, encoding, reclen, msformat,
+  owrite)` (both backends), `sacwrite(record, target, *, byte_order,
+  version, owrite)`, `dynawrite(record, target, *, fmt, owrite)`,
+  `simpleasciiwrite(data, target, *, style, columns, owrite)`,
+  `asciiwrite(data, target, *, time, delimiter, fmt, owrite)` and
+  `msrawwrite(records, target, *, byte_order, reclen, encoding,
+  owrite)` (only `msrawwrite` had the data first); the readers take
+  `stream_collection` and their options by name (`msread(source, *,
+  stream_collection)`, `sacread(source, *, byte_order)`,
+  `tdmsread(source, *, ...)`...), as do `tdms_to_matrix`, the methods
+  `Sac.read`, `from_bytes`, `to_bytes`, `write`, `Dyna.to_text`,
+  `write`, `TdmsFile.read`, `from_bytes`, `MSRecord.from_bytes`,
+  `to_bytes`, `from_shakelab` and `SimpleAscii.to_text`. Migration:
+  swap the first two arguments of the writers and name the options
+  (`sacwrite(record, "z.sac", byte_order="le")`); `io.reader`,
+  `io.writer` and the methods of records and collections do not
+  change.
+- `signals.libio`, the format classes: the header dictionary is
+  `header` in every class (`Sac.head` is now `Sac.header`); the
+  classes are built from the header and the data,
+  `Sac(header=None, data=None, data2=None)` and `MSRecord(header=None,
+  data=None)` as `Dyna` and `SimpleAscii` (they took the header fields
+  as keywords, `Sac(KSTNM="MODE")`). `MSRecord.to_bytes` returns the
+  bytes of a complete record and raises if the samples do not fit (it
+  returned a tuple with the number of samples, and `allow_partial`
+  is no longer public); the record length is `reclen` everywhere: the
+  property `MSRecord.reclen` (was `record_length`) and the arguments of
+  `msrawwrite`, `to_bytes` and `from_shakelab`.
+- `signals.libio.simpleascii`: a `SimpleAscii` object is one segment.
+  `simpleasciirawread(source)` returns the segments of a file (it was
+  `SimpleAscii.read`) and `simpleasciirawwrite(segments, target, *,
+  style, columns, owrite)` writes them (it replaces
+  `SimpleAscii.write`, which wrote one segment); `SimpleAscii.from_text`
+  returns the segment of a text of one segment (it returned a list;
+  texts of several segments raise `ValueError`).
+
 - `signals.io.reader` warns (`IoWarning`, one for the call, listing the
   channels and their files) when records of a channel read from
   different files overlap in time with different samples, as the
@@ -959,8 +998,8 @@ corrections. The format follows
   it, `EVENT_ID` the event identifier, the units are declared in the
   record header (`CM/S**2`, `CM/S`, `CM`, values not converted) and the
   other header fields are kept in `record.head.extra["dyna"]` and
-  written back. `dynawrite(target, record, fmt="%.9g", owrite=False)`
-  (arguments in the order of `sacwrite`) writes the 64 header lines in
+  written back. `dynawrite(record, target, *, fmt="%.9g",
+  owrite=False)` writes the 64 header lines in
   the ESM order, computes the number of samples, duration and peak
   from the data and converts records in SI units to centimetres.
   `Dyna` reads files, contents or file objects (`Dyna.read`,
@@ -1297,7 +1336,8 @@ corrections. The format follows
   time series format of EarthScope (`mseed2ascii`): sample lists
   (`SLIST`, one or more columns) and time-sample pairs (`TSPAIR`),
   several segments and channels per file, integer, floating-point and
-  text segments (`SimpleAscii`, `simpleasciiread`, `simpleasciiwrite`).
+  text segments (`SimpleAscii`, `simpleasciiread`, `simpleasciiwrite`,
+  `simpleasciirawread`, `simpleasciirawwrite`).
   Files are written as by `mseed2ascii`, with the sampling rate written
   exactly. Available in `io.reader` and `io.writer` as
   `format="simpleascii"`.

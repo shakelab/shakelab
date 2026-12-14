@@ -14,8 +14,8 @@ before the code changes.
 | Item | Value |
 | --- | --- |
 | Branch | `feature/signals-review`, from develop; used by the maintainer with Claude only, integrated into develop and master after review |
-| Last code revision | the commit that records this checkpoint (group 6a, input and output: defects and reading) |
-| Previous code revisions | [3e6f371](https://github.com/shakelab/shakelab/commit/3e6f371) (group 5), [f7bc6e4](https://github.com/shakelab/shakelab/commit/f7bc6e4) (group 4c), [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
+| Last code revision | the commit that records this checkpoint (group 6b, format classes and functions) |
+| Previous code revisions | [9e8c249](https://github.com/shakelab/shakelab/commit/9e8c249) (group 6a), [3e6f371](https://github.com/shakelab/shakelab/commit/3e6f371) (group 5), [f7bc6e4](https://github.com/shakelab/shakelab/commit/f7bc6e4) (group 4c), [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
 
 ## Implemented
 
@@ -126,7 +126,18 @@ before the code changes.
   `read_mseed_bytes`, kept by the raw functions); empty codes of
   `tdmsread` default to None; in file name templates `{time}` without
   a format is written as `{start}`, and the error for records starting
-  in the same second suggests fractions of a second.
+  in the same second suggests fractions of a second
+  ([9e8c249](https://github.com/shakelab/shakelab/commit/9e8c249)).
+- Group 6b, format classes and functions of `libio`: the data before
+  the file and every other argument by name in all the readers and
+  writers (the rule of `io.writer`, written in DEVELOPMENT.md section
+  17, which only `msrawwrite` followed), `reclen` everywhere; format
+  classes with the dictionary `header` (`Sac.head` renamed) and built
+  from the header and the data; `read` and `write` only on the
+  classes of a whole file, the parts of a file (Simple ASCII segments,
+  MiniSEED records) read and written by the raw functions
+  (`simpleasciirawread`, `simpleasciirawwrite` added);
+  `MSRecord.to_bytes` returns bytes.
 
 User-visible changes and migration guidance are in the
 [changelog](../../CHANGELOG.md) (Unreleased). The guides of
@@ -138,6 +149,27 @@ periodograms; `circular` is experimental.
 
 ## Verification
 
+- Group 6b, before the commit: full `tests/` in the Linux container,
+  now with cymseed3 0.2.1 (installed from PyPI, so that the libmseed
+  backend and its tests run: 3247 passed on 9e8c249, as the
+  maintainer suite), 3254 passed; the same with the Python backend
+  only (`nolibmseed`); `tests/signals` with `python -X dev -W
+  error::ResourceWarning` shows only the five known failures; the 7 new
+  tests fail on 9e8c249 (the existing tests changed only the order of
+  the arguments and the new names). Guide examples (`io.md`,
+  `waveforms.md`, `spectral.md`, `response.md`, `fdsnws.md`,
+  `seedlink.md`) run by the checking scripts. Also fixed: a race in
+  the YARRAY test `test_within_the_seedlink_client` (the test called
+  the monitor again before its worker thread had taken the first
+  window, which was then dropped from the main thread); reproduced by
+  delaying the worker, as in the failure of CI run 49321015121 below.
+  Maintainer local suite (macOS, Python 3.14, with cymseed3):
+  3254 passed, 5 subtests passed.
+- 9e8c249 (group 6a): GitHub Actions run
+  [49321015121](https://github.com/shakelab/shakelab/actions/runs/49321015121),
+  9/11 jobs passed; macOS with Python 3.11 failed in the YARRAY test
+  above (timing of the test), macOS with Python 3.14 cancelled because
+  no runner was acquired.
 - Group 6a, before the commit: full `tests/` in the Linux container
   (as below), 3144 passed and 35 skipped; `tests/signals` with
   `python -X dev -W error::ResourceWarning` shows only the five known
@@ -252,13 +284,8 @@ periodograms; `circular` is experimental.
 ## Pending and next action
 
 1. Group 6, input and output (`libio`, `io`), decided on 2026-12-14
-   and divided in three blocks; 6a done. **Next bounded action**: 6b,
-   the format classes (`header` everywhere, constructors from a
-   dictionary, `read`/`write` only on classes holding a whole file,
-   `MSRecord.to_bytes` returning bytes) and the signatures of the
-   format functions (data first, options by keyword, `reclen`), as
-   written in [DEVELOPMENT.md, section 17](../DEVELOPMENT.md#17-public-api).
-   Then 6c: text tables recognized from their content when they
+   and divided in three blocks; 6a and 6b done. **Next bounded
+   action**: 6c, text tables recognized from their content when they
    describe themselves, format modules imported statically by `io`
    (the two dynamic imports of the
    [architecture audit](../ARCHITECTURE_AUDIT.md)) with a test of the
