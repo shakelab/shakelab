@@ -742,6 +742,22 @@ whole = a.copy()
 whole.append(b)                     # new record, 12000 samples
 ```
 
+`a.contiguous(b)` tells, without changing anything, whether `b`
+continues `a`: the records that `append` joins without `enforce` (same
+sampling interval, compatible identifiers and channel metadata, the
+first sample of `b` on the next sample of `a` within the merge
+tolerance, given by name as in `append`). Records without samples or
+without a start time continue nothing. Code that joins many records at
+once (the SeedLink buffer, the array data of YARRAY) uses it to find
+the contiguous runs before concatenating them:
+
+```python
+print(a.contiguous(b), a.contiguous(c))
+# True False
+print(a.contiguous(late), a.contiguous(late, merge_tolerance=0.7))
+# False True
+```
+
 ### 6.6 Arithmetic
 
 The operators are operations on signals: they return new records and
@@ -1700,8 +1716,9 @@ velocity and displacement of ESM (grey).*
 ## 14. Validation
 
 The containers are covered by the tests of `tests/signals/test_base.py`
-(145 tests: header, construction, indexing, times, windows on and off
+(147 tests: header, construction, indexing, times, windows on and off
 the grid, joining with gaps, overlaps and rounded time stamps,
+contiguity,
 metadata, operators, processing, response correction, streams,
 collections, selection, descriptions, views and copies) and `tests/signals/test_circular.py` (11 tests). The
 following checks were made on the test data of IV.MODE (raw counts,

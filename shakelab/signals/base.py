@@ -1196,6 +1196,86 @@ class Record:
             f"enforce=True or keep them separate in a Stream"
         )
 
+    def contiguous(
+        self,
+        record: Record,
+        *,
+        merge_tolerance: Optional[float] = None,
+    ) -> bool:
+        """
+        Tell whether another record continues this one.
+
+        A record continues this one when its first sample is the next
+        sample of this record, without a gap or an overlap, with the
+        same sampling interval and compatible channel metadata: the
+        records that :meth:`append` joins without ``enforce``.
+
+        Parameters
+        ----------
+        record : Record
+            Record that may follow this one.
+        merge_tolerance : float, optional
+            Largest distance of the first sample of ``record`` from the
+            next sample of this record, as a fraction of a sampling
+            interval. Default is :data:`MERGE_TOLERANCE` (half a
+            sample).
+
+        Returns
+        -------
+        bool
+            True if ``record`` continues this record. Records without
+            samples, start time or sampling interval do not continue
+            one another.
+
+        Raises
+        ------
+        TypeError
+            If ``record`` is not a Record, or ``merge_tolerance`` is not
+            a real number.
+        ValueError
+            If ``merge_tolerance`` is negative or not finite.
+
+        Examples
+        --------
+        >>> first.contiguous(second)
+        True
+        >>> first.append(second)        # joined without gaps
+        """
+        if not isinstance(record, Record):
+            raise TypeError("record must be a Record instance")
+        if merge_tolerance is None:
+            merge_tolerance = MERGE_TOLERANCE
+        if (
+            not isinstance(merge_tolerance, Real)
+            or isinstance(merge_tolerance, (bool, np.bool_))
+        ):
+            raise TypeError("merge_tolerance must be a real number")
+        if not np.isfinite(merge_tolerance) or merge_tolerance < 0.0:
+            raise ValueError(
+                "merge_tolerance must be finite and non-negative"
+            )
+
+        if (
+            self.nsamp == 0 or record.nsamp == 0
+            or self.time is None or record.time is None
+            or self.delta is None or record.delta is None
+        ):
+            return False
+        if not np.isclose(self.delta, record.delta, rtol=1e-9, atol=0.0):
+            return False
+        if (
+            self.sid is not None and record.sid is not None
+            and self.sid != record.sid
+        ):
+            return False
+        if not _compatible_meta(self.head.meta, record.head.meta):
+            return False
+
+        offset = self._time_difference(
+            record.starttime, self.endtime + self.delta
+        ) / self.delta
+        return abs(offset) <= merge_tolerance
+
     def _join(
         self,
         record: Record,

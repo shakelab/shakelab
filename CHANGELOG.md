@@ -9,6 +9,13 @@ corrections. The format follows
 
 ### Added
 
+- `Record.contiguous(record, *, merge_tolerance=None)`: whether another
+  record continues this one without a gap or an overlap (same sampling
+  interval, compatible identifiers and channel metadata, first sample
+  on the next sample within the merge tolerance), that is, whether
+  `append` joins it without `enforce`. The SeedLink client and the
+  array data of YARRAY use it in place of a private helper of
+  `signals.base`.
 - `signals.psd`: the power spectral density by Welch's method.
   `Record.psd(duration, *, overlap=0.5, window="hann",
   detrend="constant")` and `Stream.psd(...)` return a `PSD`, the
@@ -98,6 +105,12 @@ corrections. The format follows
 
 ### Changed
 
+- `signals.fdsnws.Client.get_events`: `shakelab.seismicity`, which
+  holds the catalogue classes, is a declared optional dependency of
+  `shakelab.signals`, imported by this method only; where it is
+  missing the method raises an `ImportError` that suggests writing
+  the QuakeML reply with `target` (which does not need it), before
+  any request.
 - `signals.seedlink.read`, `signals.fdsnws.Client.get_waveforms` and
   `get_metadata` return their results sorted as `signals.io.reader`
   does, whatever the order of the server or of arrival: streams by

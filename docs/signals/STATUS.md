@@ -14,8 +14,8 @@ before the code changes.
 | Item | Value |
 | --- | --- |
 | Branch | `feature/signals-review`, from develop; used by the maintainer with Claude only, integrated into develop and master after review |
-| Last code revision | the commit that records this checkpoint (group 7b, order of the results and options of the FDSN commands) |
-| Previous code revisions | [2a2258c](https://github.com/shakelab/shakelab/commit/2a2258c) (group 7a), [966b205](https://github.com/shakelab/shakelab/commit/966b205) (group 6c), [6dc5e54](https://github.com/shakelab/shakelab/commit/6dc5e54) (group 6b), [9e8c249](https://github.com/shakelab/shakelab/commit/9e8c249) (group 6a), [3e6f371](https://github.com/shakelab/shakelab/commit/3e6f371) (group 5), [f7bc6e4](https://github.com/shakelab/shakelab/commit/f7bc6e4) (group 4c), [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
+| Last code revision | the commit that records this checkpoint (group 7c, optional dependency on seismicity and `Record.contiguous`) |
+| Previous code revisions | [7d512aa](https://github.com/shakelab/shakelab/commit/7d512aa) (group 7b), [2a2258c](https://github.com/shakelab/shakelab/commit/2a2258c) (group 7a), [966b205](https://github.com/shakelab/shakelab/commit/966b205) (group 6c), [6dc5e54](https://github.com/shakelab/shakelab/commit/6dc5e54) (group 6b), [9e8c249](https://github.com/shakelab/shakelab/commit/9e8c249) (group 6a), [3e6f371](https://github.com/shakelab/shakelab/commit/3e6f371) (group 5), [f7bc6e4](https://github.com/shakelab/shakelab/commit/f7bc6e4) (group 4c), [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
 
 ## Implemented
 
@@ -173,7 +173,18 @@ before the code changes.
   `--retries`). Written in DEVELOPMENT.md section 17: the order of the
   results, `stream_collection` for the readers of waveforms, and
   `target` only where the reply of a service is a file format (none
-  for the availability spans, by decision).
+  for the availability spans, by decision)
+  ([7d512aa](https://github.com/shakelab/shakelab/commit/7d512aa)).
+- Group 7c, dependencies: `shakelab.seismicity` is a declared optional
+  dependency of `shakelab.signals`, imported only by
+  `fdsnws.Client.get_events`, before the request, with an
+  `ImportError` that suggests `target` where it is missing; a test
+  checks that no other module of `signals` imports it and that
+  importing every module leaves it unloaded (an adapter in
+  `seismicity` may follow its review). `Record.contiguous` is the
+  public contract that replaces the private helper `_compatible_meta`
+  in the SeedLink client and in the array data of YARRAY (each had its
+  own copy of the rule of contiguity). Group 7 is closed.
 
 User-visible changes and migration guidance are in the
 [changelog](../../CHANGELOG.md) (Unreleased). The guides of
@@ -185,6 +196,21 @@ periodograms; `circular` is experimental.
 
 ## Verification
 
+- Group 7c, before the commit: full `tests/` in the Linux container
+  (with cymseed3 0.2.1), 3283 passed, 5 subtests passed (3271 on
+  7d512aa); `tests/signals` with `python -X dev -W
+  error::ResourceWarning` shows only the five known failures; the 11
+  new regression tests fail on 7d512aa (the test of the imports of
+  `seismicity` passes there too: it guards a rule that the code
+  already followed). Guide examples (`waveforms.md`, `fdsnws.md`,
+  `seedlink.md`) run by the checking scripts. Maintainer local suite
+  (macOS, Python 3.14, with cymseed3): 3283 passed, 5 subtests passed.
+- 2a2258c (group 7a): GitHub Actions run
+  [49398078156](https://github.com/shakelab/shakelab/actions/runs/49398078156),
+  7/11 jobs passed (Linux with Python 3.10 to 3.14, macOS with Python
+  3.11, `shakescenario`); macOS with Python 3.10 and 3.12 to 3.14
+  cancelled because no runner was acquired. 7d512aa (group 7b) is
+  pushed with this commit.
 - Group 7b, before the commit: full `tests/` in the Linux container
   (with cymseed3 0.2.1), 3271 passed, 5 subtests passed (3267 on
   2a2258c); `tests/signals` with `python -X dev -W
@@ -354,12 +380,9 @@ periodograms; `circular` is experimental.
 
 ## Pending and next action
 
-1. Group 7, FDSN and SeedLink, decided by the maintainer on
-   2026-12-14. **Next bounded action**: group 7c, the event methods
-   of `fdsnws` keep `seismicity` as a declared optional dependency (an
-   adapter in `seismicity` when it is reviewed); a public
-   `Record.contiguous` replaces the private helper `_compatible_meta`
-   in the SeedLink client and YARRAY.
-2. Closing: `wavenumber.py` (no `__all__`, no tests), the two `Added`
-   headings of the changelog, examples of `examples/signals/`. The
-   pickle format stays until a native format with metadata exists.
+1. **Next bounded action**: closing of the review of `signals`:
+   `wavenumber.py` (no `__all__`, no tests), the two `Added` headings
+   of the changelog, examples of `examples/signals/`, a final check of
+   the guides and of their test counts; then integration into develop
+   and master. The pickle format stays until a native format with
+   metadata exists.

@@ -30,6 +30,7 @@ the availability.
 from __future__ import annotations
 
 import os
+import sys
 import warnings
 
 import numpy as np
@@ -668,6 +669,23 @@ def test_events(client, server):
         "limit": "10",
     }
     assert len(catalogue.event) == 2
+
+
+def test_events_without_seismicity(client, server, tmp_path, monkeypatch):
+    """
+    shakelab.seismicity is an optional dependency: without it, the
+    catalogue cannot be returned (a clear error, before the request),
+    while the QuakeML can still be written to a file.
+    """
+    for name in ("shakelab.seismicity.catalogue",
+                 "shakelab.seismicity.quakeml"):
+        monkeypatch.setitem(sys.modules, name, None)
+    count = len(server.requests)
+    with pytest.raises(ImportError, match="target="):
+        client.get_events("2012-05-01", "2012-06-30")
+    assert len(server.requests) == count
+    target = tmp_path / "events.xml"
+    assert client.get_events("2012-05-01", "2012-06-30", target=target) > 0
 
 
 def test_events_without_data(client, server):

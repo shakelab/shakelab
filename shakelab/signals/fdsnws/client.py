@@ -726,8 +726,18 @@ class Client:
             service.
         FileExistsError
             If ``target`` exists and ``owrite`` is False.
+        ImportError
+            If the catalogue is returned and :mod:`shakelab.seismicity`
+            is not available.
         FdsnError
             If the request fails.
+
+        Notes
+        -----
+        The catalogue classes belong to :mod:`shakelab.seismicity`, an
+        optional dependency of :mod:`shakelab.signals`: it is imported
+        by this method only, before the request, and is not needed to
+        write the reply to ``target``.
         """
         _check_bool(owrite, "owrite")
         depth_min, depth_max = _range(depth, "depth")
@@ -770,9 +780,17 @@ class Client:
         if target is not None:
             return self._download("event", [None], params, target, owrite)
 
-        # The catalogue classes belong to another subpackage.
-        from shakelab.seismicity.catalogue import EqDatabase
-        from shakelab.seismicity.quakeml import parse_quakeml
+        # The catalogue classes belong to another subpackage, an
+        # optional dependency of signals (declared in the notes).
+        try:
+            from shakelab.seismicity.catalogue import EqDatabase
+            from shakelab.seismicity.quakeml import parse_quakeml
+        except ImportError as error:
+            raise ImportError(
+                "get_events returns a catalogue of shakelab.seismicity, "
+                f"which cannot be imported ({error}); write the QuakeML "
+                "reply to a file with target=... instead"
+            ) from error
 
         content = self._query("event", "query", None, params)
         if not content:

@@ -79,7 +79,6 @@ from shakelab.signals.base import (
     Record,
     Stream,
     StreamCollection,
-    _compatible_meta,
     _set_metadata,
 )
 from shakelab.signals.codes import SidPattern, parse_sid_pattern
@@ -2175,17 +2174,14 @@ def _join_contiguous(
 
 
 def _contiguous(first: Record, second: Record) -> bool:
-    """Whether ``second`` continues ``first`` without gap or overlap."""
-    delta = first.delta
-    if (
-        not np.isclose(delta, second.delta, rtol=1e-9, atol=0.0)
-        or first.data.dtype != second.data.dtype
-        or not _compatible_meta(first.head.meta, second.head.meta)
-    ):
-        return False
-    expected = first.time.to_unix_ns() + first.nsamp * delta * _NS
-    offset = (second.time.to_unix_ns() - expected) / (delta * _NS)
-    return abs(offset) <= MERGE_TOLERANCE
+    """
+    Whether ``second`` continues ``first`` (see
+    :meth:`~shakelab.signals.base.Record.contiguous`) with samples of
+    the same type, so that their arrays can be concatenated.
+    """
+    return (
+        first.data.dtype == second.data.dtype and first.contiguous(second)
+    )
 
 
 def _joined_copy(stream: Stream) -> Stream:

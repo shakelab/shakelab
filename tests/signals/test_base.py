@@ -977,6 +977,50 @@ def test_record_append_incompatible():
         record.append([2])
 
 
+@pytest.mark.parametrize("other, expected", [
+    (Record(data=[4, 5], delta=1.0, time="2026-01-01T00:00:03"), True),
+    (Record(data=[4], delta=1.0, time="2026-01-01T00:00:03.4"), True),
+    (Record(data=[4], delta=1.0, time="2026-01-01T00:00:03.6"), False),
+    (Record(data=[4], delta=1.0, time="2026-01-01T00:00:05"), False),
+    (Record(data=[4], delta=1.0, time="2026-01-01T00:00:02"), False),
+    (Record(data=[4], delta=0.5, time="2026-01-01T00:00:03"), False),
+    (Record(data=[4], delta=1.0, time="2026-01-01T00:00:03",
+            sid="XX.B..HHZ"), False),
+    (Record(data=[4], delta=1.0, time="2026-01-01T00:00:03",
+            location=(14.0, 46.0)), False),
+    (Record(data=[4], delta=1.0), False),
+])
+def test_record_contiguous(other, expected):
+    """contiguous tells the records that append joins without enforce."""
+    record = Record(data=[1, 2, 3], delta=1.0, time=START, sid="XX.A..HHZ",
+                    location=(13.0, 46.0))
+    assert record.contiguous(other) is expected
+    joined = record.copy()
+    if expected:
+        joined.append(other)
+        assert joined.nsamp == record.nsamp + other.nsamp
+    else:
+        with pytest.raises(ValueError):
+            joined.append(other)
+
+
+def test_record_contiguous_options():
+    """The tolerance is a fraction of a sample, given by name."""
+    record = Record(data=[1, 2, 3], delta=1.0, time=START)
+    late = Record(data=[4], delta=1.0, time="2026-01-01T00:00:03.4")
+    assert not record.contiguous(late, merge_tolerance=0.3)
+    assert not Record(data=[1.0], delta=1.0).contiguous(late)
+    # An empty record continues nothing (append ignores it).
+    empty = Record(data=[], delta=1.0, time="2026-01-01T00:00:03")
+    assert not record.contiguous(empty)
+    with pytest.raises(TypeError):
+        record.contiguous(late, 0.3)
+    with pytest.raises(TypeError):
+        record.contiguous([4])
+    with pytest.raises(ValueError):
+        record.contiguous(late, merge_tolerance=-1.0)
+
+
 def test_record_append_to_empty_record():
     """An empty record adopts the appended record."""
     record = Record()

@@ -663,6 +663,12 @@ usgs.get_events("2012-05-01", "2012-06-30", target="emilia.xml")
 `target` writes the QuakeML reply to a file. A catalogue without
 events is an empty `EqDatabase`.
 
+`shakelab.seismicity` is an optional dependency of `shakelab.signals`:
+the catalogue classes are imported by `get_events` only, before the
+request, so that the rest of the package (and `get_events` with
+`target`) works without them; where they are missing, `get_events`
+raises an `ImportError` that suggests `target`.
+
 ## 12. Availability
 
 `get_availability` returns the time spans of the data held by the
@@ -866,10 +872,13 @@ for span in spans:
   `FdsnError`; arguments are checked before any request.
 - **One core, several entry points.** `slab-fdsn` calls the same
   methods as the library.
+- **Waveforms without catalogues.** The event catalogue belongs to
+  `shakelab.seismicity`, imported only by `get_events`; nothing else
+  in `shakelab.signals` needs it (a test checks it).
 
 ## 17. Validation
 
-The package is covered by the tests of `tests/signals/fdsnws/` (102
+The package is covered by the tests of `tests/signals/fdsnws/` (103
 tests), which run against a fake FDSN server on a local socket: the
 server answers the four services with the test data of ShakeLab
 (IV.MODE in MiniSEED, StationXML and text, a QuakeML catalogue and
@@ -885,7 +894,7 @@ fail, compress, redirect or answer with chosen statuses.
 | Corrected downloads without data in the margins: a window from the start of the data, a gap inside the window | peak acceleration within 0.5% of ESM; amplitude next to the gap within 20% of the download without gap; one `FdsnWarning` with the sides; no warning with whole margins |
 | Metadata given as a collection or a file, also with channels missing; `slab-fdsn waveforms --metadata FILE --correct` | no request to the station service (one with the command line); the PGA of ESM; missing channels reported |
 | Metadata at the three levels, text format, geography; replies in any order | the expected epochs, sorted by channel and start time (stations by code); parameters in the order of the services |
-| Events, availability (`query` and `extent`) | the expected catalogue and spans |
+| Events, availability (`query` and `extent`); events without `shakelab.seismicity` | the expected catalogue and spans; an `ImportError` before the request, the QuakeML still written with `target` |
 | Statuses 204, 400, 413, 429 and 5xx, `Retry-After`, timeouts, gzip, 307 redirects of POST requests | empty results, `FdsnError` with the message of the server, retries |
 | Registry: names, aliases, addresses on several hosts, refresh | the expected services |
 | Addresses with and without scheme, with a separate port (also `--port`); an HTTPS request to the fake server, which serves plain HTTP | `https` by default, the separate port prevailing; an `FdsnError` suggesting `http://`, without retries |
@@ -907,8 +916,11 @@ fail, compress, redirect or answer with chosen statuses.
   servers: a request refused as too large (413) must be split with
   `chunk`, or by channels.
 - **Event catalogue.** `get_events` returns the `EqDatabase` of
-  `shakelab.seismicity`, whose interface has not been revised yet; the
-  text format of the event service is not read.
+  `shakelab.seismicity` (an optional dependency, §11), whose interface
+  has not been revised yet; the text format of the event service is
+  not read. When `seismicity` is revised, the conversion of the
+  QuakeML reply may move to it, with an adapter that keeps this
+  method.
 
 ## 19. References
 

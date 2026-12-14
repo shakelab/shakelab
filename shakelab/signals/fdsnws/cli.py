@@ -109,7 +109,7 @@ def main(argv: Optional[list] = None, prog: Optional[str] = None) -> int:
             return args.command(args)
     except KeyboardInterrupt:
         return 130
-    except (OSError, FdsnError, ValueError, TypeError) as error:
+    except (OSError, FdsnError, ValueError, TypeError, ImportError) as error:
         print(f"error: {command_message(error)}", file=sys.stderr)
         return 1
 

@@ -2,7 +2,7 @@
 
 [ShakeLab documentation](README.md) › Status
 
-Updated: 2026-12-02. This records reviewed integration candidates and
+Updated: 2026-12-14. This records reviewed integration candidates and
 historical validation evidence, not a new scientific validation.
 
 ## Inspected baseline
@@ -54,8 +54,9 @@ were not inspected for this integration.
   active feature branches. Full CI remains pending.
 - [Signals](signals/STATUS.md): API consolidation on
   feature/signals-review; groups 3 (metadata and response), 4
-  (spectra and time-frequency), 5 (power spectral density) and 6
-  (input and output) done; next, group 7 (FDSN and SeedLink).
+  (spectra and time-frequency), 5 (power spectral density), 6 (input
+  and output) and 7 (FDSN and SeedLink) done; next, the closing of the
+  review.
 - [Architecture audit](ARCHITECTURE_AUDIT.md): static scan and targeted
   source review complete for the inspected baseline. Remaining runtime,
   API, resource and packaging checks are open.

@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import ast
 import importlib
+import subprocess
+import sys
 import warnings
 from pathlib import Path
 
@@ -128,6 +130,47 @@ def test_no_import_cycles():
     assert not cycles, "import cycles: " + "; ".join(
         " -> ".join(cycle) for cycle in cycles
     )
+
+
+def test_seismicity_is_an_optional_dependency():
+    """
+    Only the event methods of the FDSN client import shakelab.seismicity,
+    inside the method (a declared optional dependency of signals):
+    importing every module of the package leaves it unloaded.
+    """
+    users = {}
+    for name, path in _modules().items():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        top = {id(node) for node in tree.body}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                targets = [node.module or ""]
+            elif isinstance(node, ast.Import):
+                targets = [alias.name for alias in node.names]
+            else:
+                continue
+            if any(t.startswith("shakelab.seismicity") for t in targets):
+                assert id(node) not in top, f"{name} imports seismicity"
+                users[name] = users.get(name, 0) + 1
+    assert users == {"shakelab.signals.fdsnws.client": 2}
+
+    names = [name for name in sorted(_modules()) if name not in BROKEN]
+    code = (
+        "import importlib, sys, warnings\n"
+        "warnings.simplefilter('ignore')\n"
+        f"for name in {names!r}:\n"
+        "    try:\n"
+        "        importlib.import_module(name)\n"
+        "    except ImportError:\n"
+        "        pass\n"
+        "print(sorted(m for m in sys.modules\n"
+        "             if m.startswith('shakelab.seismicity')))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == "[]"
 
 
 def test_cycle_detection():

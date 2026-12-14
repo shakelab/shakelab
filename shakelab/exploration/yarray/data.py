@@ -98,12 +98,10 @@ from shakelab.libutils.geodeticN import (
 from shakelab.libutils.timeN import Date
 from shakelab.libutils.utils import warn_external
 from shakelab.signals.base import (
-    MERGE_TOLERANCE,
     SNAP_TOLERANCE,
     Record,
     Stream,
     StreamCollection,
-    _compatible_meta,
 )
 from shakelab.signals.codes import match_sid
 
@@ -1712,7 +1710,7 @@ def _cut_channel(
         if record.starttime - end > tolerance:
             break
 
-        if run and not _continues(run[-1], record):
+        if run and not run[-1].contiguous(record):
             run = []
 
         if not run and record.starttime - start > tolerance:
@@ -1726,20 +1724,6 @@ def _cut_channel(
             )
 
     return None
-
-
-def _continues(first: Record, second: Record) -> bool:
-    """Whether ``second`` follows ``first`` without gap or overlap."""
-    delta = first.delta
-
-    if (
-        not math.isclose(delta, second.delta, rel_tol=1e-9, abs_tol=0.0)
-        or not _compatible_meta(first.head.meta, second.head.meta)
-    ):
-        return False
-
-    offset = (second.starttime - first.starttime) / delta - first.nsamp
-    return abs(offset) <= MERGE_TOLERANCE
 
 
 def _joined(records: list) -> Record:
