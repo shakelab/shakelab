@@ -75,6 +75,8 @@ from fnmatch import fnmatchcase
 from glob import glob
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+import numpy as np
+
 from shakelab.libutils.timeN import Date
 from shakelab.libutils.utils import check_target, warn_external
 from shakelab.signals.codes import SidPattern
@@ -99,7 +101,10 @@ USE_LIBMSEED = True
 
 
 class IoWarning(UserWarning):
-    """Warning about files that are not read."""
+    """
+    Warning about files that are not read, or whose records overlap
+    those of other files with different samples.
+    """
 
 
 # ----------------------------------------------------------------------------
@@ -186,6 +191,9 @@ _MSEED_BACKENDS = {
 _NAME_FIELDS = ("net", "sta", "loc", "cha", "sid", "start", "time", "year",
                 "jday")
 
+# Format of {start}, and of {time} without a format.
+_START_FORMAT = "%Y%m%dT%H%M%S"
+
 # Archive layouts read by reader().
 _LAYOUTS = ("sds",)
 
@@ -258,7 +266,8 @@ def reader(
     format : str, optional
         Format of all files (see :func:`formats`). If omitted, it is
         inferred from the extension of each file or, without a known
-        extension or with ``.asc``, from its first bytes; pickle files
+        extension or with ``.asc``, from its first bytes (a ``.asc``
+        file that is not recognized is of unknown format); pickle files
         are then read only if named (a pickle file can run code when it
         is read).
     layout : {"sds"}, optional
@@ -293,15 +302,18 @@ def reader(
         omitted.
     **options
         Options of the format reader, the same for all files, e.g.
-        ``byte_order`` for SAC and for the Python MiniSEED backend,
-        ``mseed_backend`` (``"auto"``, ``"libmseed"`` or ``"python"``)
-        for MiniSEED, ``rate`` or ``columns`` for text tables (see the
-        readers in :mod:`shakelab.signals.libio`).
+        ``byte_order`` for SAC, ``mseed_backend`` (``"auto"``,
+        ``"libmseed"`` or ``"python"``) for MiniSEED, ``rate`` or
+        ``columns`` for text tables (see the readers in
+        :mod:`shakelab.signals.libio`).
 
     Returns
     -------
     StreamCollection
-        Collection with the records read, sorted.
+        Collection with the records read, the streams sorted by
+        identifier and their records by time (in the order read for
+        streams with records without a time, e.g. text tables without
+        a start time).
 
     Raises
     ------
@@ -312,7 +324,9 @@ def reader(
         ``starttime`` and ``endtime``. A file without waveforms given by
         name raises
         :class:`~shakelab.signals.libio.common.NotWaveformError`, a
-        subclass.
+        subclass. The errors of a file that cannot be read or added
+        (corrupted content, records of a channel with different
+        sampling intervals) start with its path.
     FileNotFoundError
         If a file, or the root of an archive, does not exist, or if a
         pattern matches no file.
@@ -328,8 +342,13 @@ def reader(
         If files of unknown format, without waveforms or in pickle
         format (opened only when named or with ``format="pickle"``),
         found in directories or patterns, are skipped (one warning for
-        each reason, listing them; hidden files are ignored), or if an
-        archive has no data for the request.
+        each reason, listing them; hidden files are ignored), if an
+        archive has no data for the request, or if records of a channel
+        read from different files overlap in time with different
+        samples (one warning listing the channels and their files): the
+        files of an event folder may hold different quantities of the
+        same channels (ESM: ``ACC``, ``VEL``, ``DIS``), to be read
+        separately, e.g. with a pattern.
     MetadataWarning
         If ``metadata`` is given and some channels read have no epoch
         in it (one warning listing them).
@@ -384,6 +403,8 @@ def reader(
     skipped = []
     other = []
     untrusted = []
+    origins: dict = {}
+    conflicts: dict = {}
     for path, explicit in files:
         current = name or _format_of(path)
         if current is None:
@@ -400,11 +421,16 @@ def reader(
             untrusted.append(path)
             continue
         try:
-            _read_file(path, current, collection, options)
-        except NotWaveformError:
+            records = _read_file(path, current, options)
+            _check_overlaps(records, path, origins, conflicts)
+            for record in records:
+                collection.append(record)
+        except NotWaveformError as error:
             if explicit:
-                raise
+                raise _with_path(error, path)
             other.append(path)
+        except ValueError as error:
+            raise _with_path(error, path)
 
     if skipped:
         _warn_skipped(skipped)
@@ -416,6 +442,8 @@ def reader(
             "in pickle format (trusted files only: name them or set "
             "format='pickle')",
         )
+    if conflicts:
+        _warn_overlaps(conflicts)
 
     if selecting:
         collection = _collection(
@@ -434,7 +462,7 @@ def reader(
             stream_collection.append(stream)
         collection = stream_collection
 
-    collection.sort()
+    _sort(collection)
 
     return collection
 
@@ -444,7 +472,6 @@ def read_mseed_bytes(
     *,
     mseed_backend: Optional[str] = None,
     stream_collection: Optional[StreamCollection] = None,
-    **options: Any,
 ) -> StreamCollection:
     """
     Read MiniSEED records held in memory.
@@ -460,9 +487,6 @@ def read_mseed_bytes(
     stream_collection : StreamCollection, optional
         Collection to which the records are added; a new one if
         omitted.
-    **options
-        Options of the backend reader (e.g. ``byte_order`` for the
-        Python backend).
 
     Returns
     -------
@@ -473,8 +497,7 @@ def read_mseed_bytes(
     Raises
     ------
     TypeError
-        If ``content`` is not a bytes-like object, or an option is not
-        accepted by the backend.
+        If ``content`` is not a bytes-like object.
     ValueError
         If the backend is unknown.
 
@@ -489,9 +512,9 @@ def read_mseed_bytes(
 
     if stream_collection is None:
         stream_collection = StreamCollection()
-    options = {"mseed_backend": mseed_backend, **options}
+    options = {"mseed_backend": mseed_backend}
     read = _function("mseed", "read", options)
-    read(bytes(content), stream_collection=stream_collection, **options)
+    read(bytes(content), stream_collection=stream_collection)
     return stream_collection
 
 
@@ -612,10 +635,14 @@ def writer(
           archives (:mod:`shakelab.signals.seedlink.archiver`):
           ``{net}``, ``{sta}``, ``{loc}``, ``{cha}``, ``{sid}``, the
           start time ``{time}`` (a ``datetime``, with a ``strftime``
-          format such as ``{time:%Y%m%dT%H%M%S}``), ``{year}``,
-          ``{jday}`` (day of the year, three digits) and ``{start}``,
-          short for ``{time:%Y%m%dT%H%M%S}``. The records with the same
-          name go to the same file; missing folders are created.
+          format such as ``{time:%Y%m%d_%H%M}``; without one, as
+          ``{start}``), ``{year}``, ``{jday}`` (day of the year, three
+          digits) and ``{start}``, short for ``{time:%Y%m%dT%H%M%S}``.
+          The records with the same name go to the same file; missing
+          folders are created. Formats holding one record per file need
+          names that differ for every record: records starting in the
+          same second need a format with fractions of a second, such as
+          ``{time:%Y%m%dT%H%M%S.%f}``.
     format : str, optional
         Output format (see :func:`formats`). If omitted, it is
         inferred from the extension of ``target``; it is required
@@ -712,9 +739,17 @@ def writer(
     if fmt.per_record:
         for path, records in files.items():
             if len(records) > 1:
+                if "{start" in target or "{time" in target:
+                    hint = (
+                        "they start in the same second: use a template "
+                        "with fractions of a second, such as "
+                        "'{time:%Y%m%dT%H%M%S.%f}'"
+                    )
+                else:
+                    hint = "add {start} to the name template"
                 raise ValueError(
                     f"{path}: {len(records)} records with the same name; "
-                    "add {start} to the name template"
+                    + hint
                 )
     for path in files:
         check_target(path, owrite)
@@ -783,19 +818,97 @@ def _write_pickle(target: Any, data: Any, owrite: bool = False) -> None:
 # ----------------------------------------------------------------------------
 
 
-def _read_file(
-    path: str,
-    name: str,
-    collection: StreamCollection,
-    options: dict,
-) -> None:
-    """Read one file of a known format into a collection."""
+def _read_file(path: str, name: str, options: dict) -> list[Record]:
+    """Records of one file of a known format."""
+    from shakelab.signals.base import StreamCollection
+
     options = dict(options)
     read = _function(name, "read", options)
     if _FORMATS[name].per_record:
-        collection.append(read(path, **options))
-    else:
-        read(path, stream_collection=collection, **options)
+        return [read(path, **options)]
+    collection = StreamCollection()
+    read(path, stream_collection=collection, **options)
+    return collection.records()
+
+
+def _with_path(error: ValueError, path: str) -> ValueError:
+    """The error of a file, with its path at the start of the message."""
+    message = str(error)
+    if not message.startswith(path):
+        error.args = (f"{path}: {message}",) + error.args[1:]
+    return error
+
+
+def _check_overlaps(
+    records: list[Record],
+    path: str,
+    origins: dict,
+    conflicts: dict,
+) -> None:
+    """
+    Record in ``conflicts`` the channels whose records of ``path``
+    overlap, with different samples, records of other files read
+    before (``origins``: records and files by identifier).
+    """
+    for record in records:
+        read = origins.setdefault(record.sid, [])
+        for other, source in read:
+            if source != path and _conflicting(other, record):
+                files = conflicts.setdefault(record.sid, [])
+                for name in (source, path):
+                    if name not in files:
+                        files.append(name)
+                files.sort()
+        read.append((record, path))
+
+
+def _conflicting(first: Record, second: Record) -> bool:
+    """
+    Tell whether two records of one channel and event overlap in time
+    with different samples (samples off the grid of the other record
+    count as different).
+    """
+    from shakelab.signals.base import SNAP_TOLERANCE, Record
+
+    if (
+        first.time is None or second.time is None
+        or first.delta is None or second.delta is None
+        or not first.nsamp or not second.nsamp
+        or first.eid != second.eid
+    ):
+        return False
+
+    # Start of the second record in samples of the first.
+    offset = Record._time_difference(second.time, first.time) / first.delta
+    length = (second.nsamp - 1) * second.delta / first.delta
+    if offset > first.nsamp - 1 + SNAP_TOLERANCE or (
+        offset + length < -SNAP_TOLERANCE
+    ):
+        return False
+
+    index = int(round(offset))
+    if abs(offset - index) > SNAP_TOLERANCE or not np.isclose(
+        first.delta, second.delta, rtol=1e-9, atol=0.0
+    ):
+        return True
+
+    start = max(index, 0)
+    stop = min(first.nsamp, index + second.nsamp)
+    return not np.array_equal(
+        first.data[start:stop], second.data[start - index:stop - index]
+    )
+
+
+def _sort(collection: StreamCollection) -> None:
+    """
+    Sort the streams by identifier and the records of each stream by
+    time, leaving in their order the records of streams with records
+    without a time (e.g. text tables without a start time).
+    """
+    collection.sort(sort_records=False)
+    for stream in collection:
+        if all(record.time is not None for record in stream):
+            stream.sort()
 
 
 def _function(name: str, action: str, options: dict) -> Callable:
@@ -881,7 +994,9 @@ def _format_of(path: str) -> Optional[str]:
         if getattr(module, fmt.detect)(head):
             return candidate
 
-    return name
+    # An ambiguous extension says nothing when the content is not
+    # recognized.
+    return None if extension in _AMBIGUOUS else name
 
 
 def _input_files(source: Any, list_file: Any) -> list[tuple[str, bool]]:
@@ -970,6 +1085,23 @@ def _warn_skipped(
     )
 
 
+def _warn_overlaps(conflicts: dict) -> None:
+    """One warning for the channels with conflicting records."""
+    channels = [
+        f"{sid} ({', '.join(os.path.basename(path) for path in paths)})"
+        for sid, paths in conflicts.items()
+    ]
+    listed = "; ".join(channels[:5]) + ("; ..." if len(channels) > 5 else "")
+    warn_external(
+        f"records of {len(channels)} channel(s) from different files "
+        f"overlap with different samples: {listed}. The files may hold "
+        "different quantities of one event (e.g. ESM: ACC, VEL, DIS) "
+        "or different processing; select the files with a pattern, "
+        "e.g. '*.ACC.MP.*'",
+        IoWarning,
+    )
+
+
 def _as_metadata(metadata: Any) -> Any:
     """
     Metadata source of :func:`reader`: collections and channel epochs
@@ -1021,12 +1153,25 @@ def _name_fields(record: Record) -> dict[str, Any]:
             nanoseconds // 10 ** 9, tz=timezone.utc
         ) + timedelta(microseconds=nanoseconds % 10 ** 9 // 1000)
         fields.update(
-            start=time.strftime("%Y%m%dT%H%M%S"),
-            time=time,
+            start=time.strftime(_START_FORMAT),
+            time=_TemplateTime(
+                *time.timetuple()[:6], time.microsecond, tzinfo=timezone.utc
+            ),
             year=f"{time.year:04d}",
             jday=f"{time.timetuple().tm_yday:03d}",
         )
     return fields
+
+
+class _TemplateTime(datetime):
+    """
+    Start time of a record in a name template: a ``datetime`` written
+    as ``{start}`` when the template gives no format (``str`` of a
+    ``datetime`` has blanks and colons).
+    """
+
+    def __format__(self, spec: str) -> str:
+        return super().__format__(spec or _START_FORMAT)
 
 
 def _collection(records: list[Record]) -> StreamCollection:

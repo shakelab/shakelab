@@ -98,6 +98,28 @@ corrections. The format follows
 
 ### Changed
 
+- `signals.io.reader` warns (`IoWarning`, one for the call, listing the
+  channels and their files) when records of a channel read from
+  different files overlap in time with different samples, as the
+  acceleration, velocity and displacement of an event folder of ESM;
+  they were put in the same stream without notice. Repeated samples
+  (the same file twice, overlapping parts of one record) give no
+  warning.
+- MiniSEED: `msread` and `read_mseed_bytes` no longer take
+  `byte_order` (it was accepted by the Python backend only, and
+  `reader(..., byte_order=...)` failed with libmseed); both backends
+  detect the byte order of each record, and `msrawread`, `msrawiter`
+  and `MSRecord.from_bytes` still impose one. `read_mseed_bytes` has
+  no other options (`**options` removed).
+- `tdmsread`: `network`, `station` and `location` default to None (empty
+  codes), as in `asciiread`; the identifiers do not change.
+- `signals.io.writer`: in file name templates, `{time}` without a
+  format is written as `{start}` (`20120520T020323`); it gave the text
+  of a `datetime`, with blanks and colons (`2012-05-20
+  02:03:23+00:00`). The error for records of a one-record-per-file
+  format with the same name suggests `{time:%Y%m%dT%H%M%S.%f}` when the
+  template already has the start time (it suggested adding `{start}`).
+
 - `Spectrogram.cut(starttime, endtime, *, duration, fmin, fmax)` cuts
   in place and returns None, and the new `Spectrogram.extract` with the
   same arguments returns a cut copy, as `cut` and `extract` of records:
@@ -1388,6 +1410,24 @@ corrections. The format follows
   GitHub Actions on Linux and macOS, Python 3.10 to 3.14.
 
 ### Fixed
+
+- `signals.io.reader` failed on text tables without a start time
+  (`ValueError: all records must have a start time`, from sorting the
+  records); streams with records without a time are now left in the
+  order read.
+- `signals.io.reader`: a `.asc` file that is not DYNA (nor any format
+  recognized from its content) was read as DYNA, so that in a folder it
+  stopped the whole reading with `not a DYNA file`; it is now of
+  unknown format (skipped with an `IoWarning` in folders and patterns,
+  `ValueError` asking for `format` when named). The errors of a file
+  that cannot be read or whose records cannot join their channel
+  (e.g. `records have incompatible sampling intervals`) start with its
+  path.
+- `Stream.psd` (and `StreamCollection.psd`) averaged the windows of
+  records overlapping in time, e.g. the acceleration, velocity and
+  displacement of a channel read together, with too many degrees of
+  freedom; such streams, and streams of several records without a
+  time, now raise `ValueError`.
 
 - `ChannelEpoch.to_dict` (and the JSON files of metadata) dropped a
   response without stages, e.g. with a sensitivity only, since a

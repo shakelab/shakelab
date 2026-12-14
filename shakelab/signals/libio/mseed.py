@@ -199,7 +199,6 @@ class MSeedWarning(UserWarning):
 def msread(
     source: Any,
     stream_collection: Optional[StreamCollection] = None,
-    byte_order: Optional[str] = None,
 ) -> StreamCollection:
     """
     Read MiniSEED waveforms into a StreamCollection.
@@ -211,9 +210,6 @@ def msread(
     stream_collection : StreamCollection, optional
         Collection to which the records are appended; a new one if
         omitted.
-    byte_order : {"be", "le"}, optional
-        Byte order of all records. If None (default), it is detected
-        from each record header.
 
     Returns
     -------
@@ -236,7 +232,9 @@ def msread(
     :data:`~shakelab.signals.base.MERGE_TOLERANCE` samples, whatever
     their order in the file.
     Records without samples or sampling rate (log, detection and timing
-    records) are skipped.
+    records) are skipped. The byte order is detected from the header of
+    each record; :func:`msrawread` and :func:`msrawiter` can impose
+    one.
     """
     from shakelab.signals.base import (
         MERGE_TOLERANCE,
@@ -250,7 +248,7 @@ def msread(
     pieces: dict = {}
     skipped: dict = {}
 
-    for raw in msrawiter(source, byte_order=byte_order):
+    for raw in msrawiter(source):
         if raw.is_timeseries:
             pieces.setdefault(raw.sid, []).append(
                 (raw.start_ns, raw.rate, raw.data)

@@ -416,9 +416,9 @@ def tdmsread(
     scaled: bool = True,
     rate: Optional[float] = None,
     first_sample_time: Any = None,
-    network: str = "",
-    station: str = "",
-    location: str = "",
+    network: Optional[str] = None,
+    station: Optional[str] = None,
+    location: Optional[str] = None,
     channel_prefix: str = "",
     dtype: Any = None,
 ) -> StreamCollection:
@@ -444,8 +444,8 @@ def tdmsread(
         Time of the first sample, for all channels; from the
         properties or the file name if None.
     network, station, location : str, optional
-        Codes of the source identifiers; the channel code is
-        ``channel_prefix`` followed by the channel name.
+        Codes of the source identifiers (empty if None); the channel
+        code is ``channel_prefix`` followed by the channel name.
     channel_prefix : str, optional
         Prefix of the channel codes.
     dtype : data-type, optional
@@ -493,7 +493,8 @@ def tdmsread(
             data=data,
             delta=1.0 / float(channel_rate),
             time=_to_date(channel_start),
-            sid=f"{network}.{station}.{location}.{channel_prefix}{name}",
+            sid=".".join((network or "", station or "", location or "",
+                          f"{channel_prefix}{name}")),
             units=_get_property(props, UNITS_PROPERTIES),
         )
         record.head.extra["tdms"] = {

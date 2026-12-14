@@ -653,7 +653,11 @@ squared per Hz. The header is that of the first window.
 A stream is one channel: `Stream.psd` averages the windows of all its
 records (the segments between gaps), whose effective numbers add up,
 since windows of different records do not overlap; segments shorter
-than a window do not contribute. `StreamCollection.psd` gives a
+than a window do not contribute. Records that overlap in time, such as
+the acceleration, velocity and displacement of a channel read together
+from an event folder ([`io.md`](io.md) §15), are refused with a
+`ValueError`: their windows would be averaged as independent data of
+one quantity. `StreamCollection.psd` gives a
 `PSDCollection` with one PSD per stream, and leaves out with a warning
 the channels without a complete window. The collection follows the
 rules of `SpectrumCollection` (§6.4): an integer gives a PSD, a slice a
@@ -1065,7 +1069,7 @@ record the same waves and low where incoherent noise dominates.
 The modules are covered by the tests of `tests/signals/`
 (`test_fourier.py`, 31 tests; `test_spectrum.py`, 36;
 `test_spectrogram.py`, 27; `test_windowing.py`, 21;
-`test_crossspectral.py`, 22; `test_psd.py`, 19). The main checks:
+`test_crossspectral.py`, 22; `test_psd.py`, 20). The main checks:
 
 | Check | Result |
 |---|---|
@@ -1087,6 +1091,7 @@ The modules are covered by the tests of `tests/signals/`
 | Integral of the PSD (Parseval) | mean power of the tapered windows |
 | 95% intervals of `psd` on white noise (150 series, 249 frequencies) | coverage 0.95 within 0.01 |
 | `psd` against the diagonal of `CrossSpectra` and the averaged `wft_transform` | equal |
+| `Stream.psd` with records overlapping in time, or several records without a time | `ValueError` |
 | Cross-spectrum of a delayed copy of a signal | phase $`2\pi f \tau`$ |
 | Cross-spectral matrices of mixed white noise | the expected matrices |
 | Rank-one matrices (one source seen by all channels) | one non-zero eigenvalue, eigenvector proportional to the gains |

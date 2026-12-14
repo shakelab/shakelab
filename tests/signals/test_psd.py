@@ -217,6 +217,48 @@ def test_psd_stream_different_sampling():
         PSD.from_stream(stream, 5.0)
 
 
+def test_psd_stream_overlapping_records():
+    """
+    Records overlapping in time (e.g. different quantities of one
+    channel) are not averaged together.
+    """
+    record = _noise(nsamp=3000)
+    other = _noise(nsamp=3000, seed=1, time=Date(START) + 20.0)
+    stream = Stream()
+    stream.append(record)
+    stream.append(other)
+    assert len(stream) == 2
+
+    with pytest.raises(ValueError, match="records 0 and 1 overlap"):
+        stream.psd(5.0)
+    collection = StreamCollection()
+    collection.append(stream)
+    with pytest.raises(ValueError, match="overlap in time"):
+        collection.psd(5.0)
+
+    # The same samples twice, as in one stream with two quantities.
+    twice = Stream()
+    twice._replace_records([record, record * 2.0])
+    with pytest.raises(ValueError, match="overlap in time"):
+        twice.psd(5.0)
+
+    # Several records without a time cannot be checked.
+    untimed = Stream()
+    untimed._replace_records([
+        Record(data=record.data, delta=0.01, sid="XX.STA..HHZ"),
+        Record(data=other.data, delta=0.01, sid="XX.STA..HHZ"),
+    ])
+    with pytest.raises(ValueError, match="without a start time"):
+        untimed.psd(5.0)
+
+    # One record after the other: accepted.
+    stream = Stream()
+    stream.append(record)
+    stream.append(_noise(nsamp=1000, seed=1, time=record.endtime + 0.02))
+    assert len(stream) == 2
+    assert stream.psd(5.0).windows == 11 + 3
+
+
 def test_psd_links_with_other_estimates():
     """Equal to the cross-spectral diagonal and to the wft average."""
     record = _noise(nsamp=3501)

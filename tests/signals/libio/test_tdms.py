@@ -26,6 +26,7 @@ the data folder).
 
 from __future__ import annotations
 
+import inspect
 import io as _io
 import warnings
 from pathlib import Path
@@ -263,6 +264,17 @@ def test_text_channels_skipped():
     """Only numeric channels become records."""
     collection = tdmsread(GENERATED / "mixed.tdms", rate=1)
     assert sorted(st.sid for st in collection) == ["...a", "...b"]
+
+
+def test_empty_codes():
+    """Codes not given are None and empty, as in the text tables."""
+    parameters = inspect.signature(tdmsread).parameters
+    assert [parameters[name].default
+            for name in ("network", "station", "location")] == [None] * 3
+
+    collection = tdmsread(GENERATED / "mixed.tdms", rate=1, station="ST",
+                          location=None)
+    assert sorted(st.sid for st in collection) == [".ST..a", ".ST..b"]
 
 
 def test_das_files():

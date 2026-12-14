@@ -268,12 +268,17 @@ def test_little_endian_steim(name):
 
 
 def test_forced_byte_order():
-    """A wrong imposed byte order is reported as an invalid record."""
+    """
+    The raw functions impose a byte order (a wrong one is reported as an
+    invalid record); msread detects it from each record.
+    """
     path = LIBMSEED / "reference-testdata-steim1.mseed2"
 
-    assert msread(path, byte_order="be")[0][0].nsamp == 500
+    assert sum(raw.nsamp for raw in msrawread(path, byte_order="be")) == 500
     with pytest.raises(ValueError, match="byte offset 0"):
-        msread(path, byte_order="le")
+        msrawread(path, byte_order="le")
+    with pytest.raises(TypeError, match="byte_order"):
+        msread(path, byte_order="be")
 
 
 def test_native_integer_type():

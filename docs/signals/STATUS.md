@@ -14,8 +14,8 @@ before the code changes.
 | Item | Value |
 | --- | --- |
 | Branch | `feature/signals-review`, from develop; used by the maintainer with Claude only, integrated into develop and master after review |
-| Last code revision | the commit that records this checkpoint (group 5, power spectral density) |
-| Previous code revisions | [f7bc6e4](https://github.com/shakelab/shakelab/commit/f7bc6e4) (group 4c), [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
+| Last code revision | the commit that records this checkpoint (group 6a, input and output: defects and reading) |
+| Previous code revisions | [3e6f371](https://github.com/shakelab/shakelab/commit/3e6f371) (group 5), [f7bc6e4](https://github.com/shakelab/shakelab/commit/f7bc6e4) (group 4c), [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
 
 ## Implemented
 
@@ -113,6 +113,20 @@ before the code changes.
   per channel (channels without a complete window left out with a
   warning). The `"psd"` scalings of `wft_transform` and `CrossSpectra`
   are unchanged and give the same values (documented and tested).
+- Group 6a, input and output, defects and reading: `io.reader` reads
+  text tables without a start time (sorting the records failed);
+  a `.asc` file that is not recognized is of unknown format (it was
+  read as DYNA and stopped the reading of a folder), and the errors of
+  a file start with its path; `io.reader` warns, once per call, when
+  records of a channel from different files overlap with different
+  samples (the quantities of an ESM event folder); `Stream.psd`
+  refuses records overlapping in time (it averaged them, with too many
+  degrees of freedom). MiniSEED byte order detected record by record
+  by both backends (`byte_order` removed from `msread` and
+  `read_mseed_bytes`, kept by the raw functions); empty codes of
+  `tdmsread` default to None; in file name templates `{time}` without
+  a format is written as `{start}`, and the error for records starting
+  in the same second suggests fractions of a second.
 
 User-visible changes and migration guidance are in the
 [changelog](../../CHANGELOG.md) (Unreleased). The guides of
@@ -124,6 +138,21 @@ periodograms; `circular` is experimental.
 
 ## Verification
 
+- Group 6a, before the commit: full `tests/` in the Linux container
+  (as below), 3144 passed and 35 skipped; `tests/signals` with
+  `python -X dev -W error::ResourceWarning` shows only the five known
+  failures; the 11 new or changed tests that check the changes fail on
+  3e6f371. The SDS archive of the tests no longer has overlapping
+  records with different samples (the day records start at 00:01:00,
+  after the minute stored in the file of the previous day), which the
+  new warning reported. Guide examples (`io.md`, `spectral.md`,
+  `waveforms.md`) run by the checking scripts. Maintainer local suite
+  (macOS, Python 3.14, with cymseed3): 3247 passed, 5 subtests passed.
+- 3e6f371 (group 5): GitHub Actions run
+  [49307763234](https://github.com/shakelab/shakelab/actions/runs/49307763234),
+  7/11 jobs passed (Linux with Python 3.10 to 3.14, macOS with Python
+  3.10, `shakescenario`); macOS with Python 3.11 to 3.14 cancelled
+  because no runner was acquired.
 - Group 5, before the commit: full `tests/` in the Linux container
   (as below), 3137 passed and 35 skipped; `tests/signals` with
   `python -X dev -W error::ResourceWarning` shows only the five known
@@ -222,11 +251,19 @@ periodograms; `circular` is experimental.
 
 ## Pending and next action
 
-1. Group 6, input and output (`libio`, `io`), including the findings
-   of the [architecture audit](../ARCHITECTURE_AUDIT.md): the two
-   dynamic imports of format modules. The pickle format is planned to
-   be removed. **Next bounded action**: present the current behavior,
-   the alternatives and a usage example to the maintainer.
+1. Group 6, input and output (`libio`, `io`), decided on 2026-12-14
+   and divided in three blocks; 6a done. **Next bounded action**: 6b,
+   the format classes (`header` everywhere, constructors from a
+   dictionary, `read`/`write` only on classes holding a whole file,
+   `MSRecord.to_bytes` returning bytes) and the signatures of the
+   format functions (data first, options by keyword, `reclen`), as
+   written in [DEVELOPMENT.md, section 17](../DEVELOPMENT.md#17-public-api).
+   Then 6c: text tables recognized from their content when they
+   describe themselves, format modules imported statically by `io`
+   (the two dynamic imports of the
+   [architecture audit](../ARCHITECTURE_AUDIT.md)) with a test of the
+   table of formats. The pickle format stays until a native format
+   with metadata exists.
 2. Group 7, FDSN and SeedLink, including the event methods of
    `fdsnws` that import `seismicity`.
 3. Cross-domain: YARRAY and the SeedLink client use the private

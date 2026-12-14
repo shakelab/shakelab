@@ -61,6 +61,7 @@ DATA = Path(__file__).parent / "data"
 MSEED = str(DATA / "MODE.mseed")
 SXML = str(DATA / "MODE.xml")
 OTHER = str(DATA / "TT_T01.xml")
+START = "2026-01-01T00:00:00"
 
 
 # ----------------------------------------------------------------------------
@@ -510,8 +511,10 @@ def test_reader_options_checked():
     with pytest.raises(ValueError, match="mseed_backend"):
         reader(MSEED, mseed_backend=True)
 
-    collection = reader(MSEED, mseed_backend="python", byte_order="be")
-    assert len(collection) == 3
+    # The byte order of MiniSEED is detected from each record, by both
+    # backends; only the raw functions of libio.mseed impose one.
+    with pytest.raises(TypeError, match="unknown option.*byte_order"):
+        reader(MSEED, mseed_backend="python", byte_order="be")
 
 
 def test_format_names():
@@ -527,6 +530,84 @@ def test_format_names():
         reader(MSEED, format="seisan")
     with pytest.raises(TypeError):
         reader(MSEED, format=5)
+
+
+def test_reader_table_without_start_time(tmp_path):
+    """Tables without a start time are read, records left unsorted."""
+    path = tmp_path / "logger.csv"
+    path.write_text("time,X,Y\n0.0,1,4\n0.01,2,5\n0.02,3,6\n")
+
+    collection = reader(str(path))
+
+    assert collection.sid == ["...X", "...Y"]
+    assert collection[0][0].time is None
+    np.testing.assert_array_equal(collection[1][0].data, [4, 5, 6])
+
+
+def test_reader_ambiguous_extension_not_recognized(tmp_path):
+    """A .asc file that is not DYNA is of unknown format."""
+    table = tmp_path / "table.asc"
+    table.write_text("time,X\n0.0,1\n0.01,2\n")
+    shutil.copy(MSEED, tmp_path)
+
+    with pytest.raises(ValueError, match="table.asc: format not recog"):
+        reader(str(table))
+    with pytest.warns(IoWarning, match="unknown format skipped: table.asc"):
+        collection = reader(str(tmp_path))
+    assert len(collection) == 3
+    assert reader(str(table), format="ascii", first_sample_time=START
+                  ).sid == ["...X"]
+
+
+def test_reader_errors_name_the_file():
+    """The error of a file that cannot be added starts with its path."""
+    files = sorted((DATA / "ESM" / "ASCII").glob("*HNZ*.ACC.*"))
+    assert [path.name.split(".")[-2] for path in files] == ["CV", "MP"]
+
+    with pytest.raises(ValueError) as caught:
+        reader([str(path) for path in files])
+    message = str(caught.value)
+    assert message.startswith(str(files[1]) + ": ")
+    assert "incompatible sampling intervals" in message
+
+
+def test_reader_warns_overlapping_files(tmp_path):
+    """
+    Records of a channel from different files that overlap with
+    different samples (ESM: acceleration, velocity, displacement) are
+    reported; repeated samples are not.
+    """
+    folder = DATA / "ESM" / "MSEED"
+    with pytest.warns(IoWarning, match="overlap with different samples") \
+            as caught:
+        collection = reader(str(folder))
+    message = str(caught[0].message)
+    assert message.count("IT-2012-0008.ACC.MP.mseed") == 3
+    assert "IV.MODE..HNZ (IV.MODE..HNZ.IT-2012-0008.ACC.MP.mseed, " in message
+    assert [len(stream) for stream in collection] == [3, 3, 3]
+    assert len(caught) == 1
+
+    # One quantity, the same file twice, overlapping parts of a record.
+    assert [len(s) for s in reader(str(folder / "*.ACC.MP.*"))] == [1, 1, 1]
+    assert len(reader([MSEED, MSEED])) == 3
+    record = reader(MSEED)["IV.MODE..HNZ"][0]
+    writer(record[:1000], str(tmp_path / "a.mseed"))
+    writer(record[500:1500], str(tmp_path / "b.mseed"))
+    joined = reader(str(tmp_path))["IV.MODE..HNZ"]
+    assert [part.nsamp for part in joined] == [1000, 1000]
+
+    # Different samples on the same times, or off the grid.
+    writer(record[500:1500] * 2.0, str(tmp_path / "c.mseed"))
+    with pytest.warns(IoWarning, match=r"\(a.mseed, b.mseed, c.mseed\)"):
+        reader(str(tmp_path))
+    shifted = record[:1000]
+    shifted.time = shifted.time + 0.004
+    other = tmp_path / "other"
+    other.mkdir()
+    writer(record[:1000], str(other / "a.mseed"))
+    writer(shifted, str(other / "d.mseed"))
+    with pytest.warns(IoWarning, match="overlap"):
+        reader(str(other))
 
 
 def test_metadata_reader_skips_unknown_files(tmp_path):
@@ -652,6 +733,32 @@ def test_writer_template_time_fields(tmp_path):
     writer(collection, str(tmp_path / "{time:%Y-%m-%d}.{sid}.sac"))
     assert (tmp_path / "2026-01-01.XX.AA..HHZ.sac").is_file()
 
+    # Without a format, {time} is written as {start}.
+    writer(collection, str(tmp_path / "{sid}.{time}.mseed"))
+    assert (tmp_path / "XX.AA..HHZ.20260101T000000.mseed").is_file()
+
+
+def test_writer_records_in_one_second(tmp_path):
+    """Records starting in the same second need fractions of seconds."""
+    record = reader(MSEED)["IV.MODE..HNZ"][0]
+    stream = Stream()
+    stream.append(record[:40])
+    stream.append(record[50:90])
+    assert len(stream) == 2
+
+    with pytest.raises(ValueError, match=r"same second.*%f"):
+        writer(stream, str(tmp_path / "{sid}.{start}.sac"))
+    with pytest.raises(ValueError, match=r"same second.*%f"):
+        writer(stream, str(tmp_path), format="sac")
+    with pytest.raises(ValueError, match=r"add \{start\}"):
+        writer(stream, str(tmp_path / "{sid}.sac"))
+
+    writer(stream, str(tmp_path / "{sid}.{time:%Y%m%dT%H%M%S.%f}.sac"))
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "IV.MODE..HNZ.20120520T020323.000000.sac",
+        "IV.MODE..HNZ.20120520T020323.500000.sac",
+    ]
+
 
 # ----------------------------------------------------------------------------
 # Selection
@@ -742,27 +849,25 @@ SDS = "{year}/{net}/{sta}/{cha}.D/{net}.{sta}.{loc}.{cha}.D.{year}.{jday}"
 def archive(tmp_path):
     """
     SDS archive of two stations at 1 Hz: per channel, one record per
-    day from 2026-05-02 to 2026-05-04 (00:00:00 to 23:58:59) and one
-    record from 23:59:00 to 00:00:59, stored in the file of the day it
-    begins.
+    day from 2026-05-02 to 2026-05-04 (00:01:00 to 23:58:59, samples
+    equal to the seconds of the day) and one record from 23:59:00 to
+    00:00:59, stored in the file of the day it begins.
     """
     root = tmp_path / "sds"
-    collection = StreamCollection()
+    # Records kept separate (Stream.append would join them).
+    records = StreamCollection()
     for sta in ("AAA", "BBB"):
         for cha in ("HHZ", "HHN"):
             sid = f"XX.{sta}..{cha}"
             for day in ("02", "03", "04"):
-                collection.append(Record(
-                    data=np.arange(86340.0), delta=1.0,
-                    time=f"2026-05-{day}T00:00:00", sid=sid))
-                collection.append(Record(
-                    data=np.arange(120.0) + 1e6, delta=1.0,
-                    time=f"2026-05-{day}T23:59:00", sid=sid))
-    # Records kept separate (Stream.append would join them).
-    records = StreamCollection()
-    for record in collection.records():
-        records.stream.append(Stream(sid=record.sid))
-        records.stream[-1].record.append(record)
+                for record in (
+                    Record(data=np.arange(60.0, 86340.0), delta=1.0,
+                           time=f"2026-05-{day}T00:01:00", sid=sid),
+                    Record(data=np.arange(120.0) + 1e6, delta=1.0,
+                           time=f"2026-05-{day}T23:59:00", sid=sid),
+                ):
+                    records.stream.append(Stream(sid=sid))
+                    records.stream[-1].record.append(record)
     writer(records, str(root / SDS), format="mseed",
            mseed_backend="python")
     return root
@@ -816,7 +921,7 @@ def test_sds_whole_days_and_patterns(archive):
                         endtime="2026-05-07T00:00:00")
     assert len(collection) == 4
     for stream in collection:
-        assert sum(record.nsamp for record in stream) == 3 * 86460
+        assert sum(record.nsamp for record in stream) == 3 * 86400
 
 
 def test_sds_errors(archive, tmp_path):
@@ -867,7 +972,7 @@ def test_read_mseed_bytes_into_collection():
     collection = StreamCollection()
     result = read_mseed_bytes(
         memoryview(content)[:512], mseed_backend="python",
-        stream_collection=collection, byte_order="be",
+        stream_collection=collection,
     )
     assert result is collection
     assert collection.sid == ["IV.MODE..HNE"]
@@ -879,5 +984,5 @@ def test_read_mseed_bytes_errors():
         read_mseed_bytes(MSEED)
     with pytest.raises(ValueError, match="mseed_backend"):
         read_mseed_bytes(b"", mseed_backend="fast")
-    with pytest.raises(TypeError, match="unknown option"):
-        read_mseed_bytes(b"", mseed_backend="python", encoding=11)
+    with pytest.raises(TypeError, match="byte_order"):
+        read_mseed_bytes(b"", mseed_backend="python", byte_order="be")

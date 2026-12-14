@@ -42,7 +42,10 @@ is normalized as a one-sided density:
 
 with ``c = 2``, except ``c = 1`` at zero frequency and at the Nyquist
 frequency of an even window length. The windows of the records of a
-stream (segments separated by gaps) are averaged together.
+stream (segments separated by gaps) are averaged together; records
+that overlap in time (e.g. different quantities of one channel read
+from an event folder) are rejected, since their windows would be
+averaged as independent data of one quantity.
 
 Uncertainty
 -----------
@@ -89,6 +92,7 @@ from shakelab.libutils.utils import warn_external
 from shakelab.signals import fourier
 from shakelab.signals import windowing
 from shakelab.signals.base import (
+    SNAP_TOLERANCE,
     Record,
     Stream,
     StreamCollection,
@@ -321,7 +325,8 @@ class PSD:
         Parameters
         ----------
         stream : Stream
-            Records of one channel, with the same sampling interval.
+            Records of one channel, with the same sampling interval,
+            not overlapping in time.
         duration, overlap, window, detrend
             As in :meth:`from_record`; the options are passed by name.
 
@@ -336,15 +341,18 @@ class PSD:
         TypeError
             If ``stream`` is not a Stream, or as :meth:`from_record`.
         ValueError
-            If the stream has no records, the records have different
-            sampling intervals, no complete window fits in any record,
-            or as :meth:`from_record`.
+            If the stream has no records, the records overlap in time
+            (or several records have no time), the records have
+            different sampling intervals, no complete window fits in
+            any record, or as :meth:`from_record`.
         """
         if not isinstance(stream, Stream):
             raise TypeError("stream must be a Stream instance")
 
         if not len(stream):
             raise ValueError("the stream has no records")
+
+        _check_disjoint(stream)
 
         return cls._welch(
             list(stream.record), duration, overlap=overlap,
@@ -1105,6 +1113,38 @@ def _check_positive(value: Any, name: str) -> float:
         raise ValueError(f"{name} must be positive")
 
     return value
+
+
+def _check_disjoint(stream: Stream) -> None:
+    """
+    Raise ValueError if records of a stream overlap in time, or if the
+    stream has several records and one has no time.
+    """
+    records = list(stream.record)
+    if len(records) < 2:
+        return
+
+    if any(record.time is None for record in records):
+        raise ValueError(
+            f"{stream.sid}: records without a start time; a stream with "
+            "several records needs their times to tell whether they "
+            "overlap"
+        )
+
+    order = sorted(range(len(records)), key=lambda k: records[k].time)
+    for previous, current in zip(order, order[1:]):
+        before, after = records[previous], records[current]
+        gap = Record._time_difference(after.time, before.time) - (
+            (before.nsamp - 1) * before.delta
+        )
+        if gap <= SNAP_TOLERANCE * before.delta:
+            raise ValueError(
+                f"{stream.sid}: records {previous} and {current} overlap "
+                f"in time (from {after.time}); the windows of a PSD must "
+                "come from records of one quantity without overlaps "
+                "(different quantities or processing of one channel, as "
+                "in an ESM event folder, are read separately)"
+            )
 
 
 def _has_window(stream: Stream, duration: Real, overlap: Any) -> bool:

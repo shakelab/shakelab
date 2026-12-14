@@ -179,7 +179,9 @@ Unless `format` is given, `reader` decides the format of each file
    `.sac`, `.csv`, `.tdms`, `.pkl`...);
 2. otherwise, for files without an extension, with an unknown one, or
    with `.asc` (used by DYNA and by many other text files), from the
-   first 1024 bytes, with the detection function of each format:
+   first 1024 bytes, with the detection function of each format; a
+   `.asc` file that none of them recognizes is of unknown format, like
+   any other:
 
 | Format | Recognized when |
 |---|---|
@@ -258,7 +260,7 @@ record:
 |---|---|
 | `{net}`, `{sta}`, `{loc}`, `{cha}` | codes of the source identifier |
 | `{sid}` | the source identifier, `NET.STA.LOC.CHA` |
-| `{time}` | start time, a `datetime` in UTC, with any `strftime` format: `{time:%Y%m%d_%H%M}` |
+| `{time}` | start time, a `datetime` in UTC, with any `strftime` format: `{time:%Y%m%d_%H%M}`; without a format, as `{start}` |
 | `{start}` | short for `{time:%Y%m%dT%H%M%S}` |
 | `{year}` | year, four digits |
 | `{jday}` | day of the year, three digits |
@@ -272,7 +274,9 @@ and the folders of the names are created. A template therefore decides
 how the data are split: `{sta}.mseed` gives one file per station with
 all its channels, `{sid}.mseed` one per channel, `{sid}.{start}.mseed`
 one per record. Formats holding one record per file (SAC, DYNA) need a
-template that gives each record its own name, usually with `{start}`.
+template that gives each record its own name, usually with `{start}`;
+records of one channel starting within the same second need fractions
+of a second, `{time:%Y%m%dT%H%M%S.%f}` (the error says so).
 
 ## 6. MiniSEED backends and encodings
 
@@ -348,8 +352,10 @@ print(record)
 # 2012-05-20T02:06:23.000000Z, 100 Hz, 18001 samples
 ```
 
-`reader` always returns a `StreamCollection`, sorted, whatever the
-format and the number of files: a single SAC file gives a collection
+`reader` always returns a `StreamCollection`, whatever the format and
+the number of files, with the streams sorted by identifier and the
+records of each stream by time (records without a time, as in text
+tables without a start time, stay in the order read): a single SAC file gives a collection
 with one stream holding one record. `StreamCollection.read` does the
 same into an existing collection (§8.7).
 
@@ -399,8 +405,8 @@ data = reader("waveforms.mseed", format="segy")  # NotImplementedError
 ```
 
 Other keyword arguments are options of the format reader, the same for
-all files: `byte_order` for SAC and for the Python MiniSEED backend,
-`mseed_backend` for MiniSEED, the parameters of text tables (`rate`,
+all files: `byte_order` for SAC, `mseed_backend` for MiniSEED (whose
+byte order is detected from each record by both backends), the parameters of text tables (`rate`,
 `first_sample_time`, `columns`...) and of TDMS files (`group`,
 `network`...). They are checked against the signature of the reader
 before any file is read, so that a misspelled option stops at once:
@@ -583,8 +589,9 @@ read_mseed_bytes("waveforms.mseed")      # TypeError: bytes required
 | option not accepted by the reader of the format | `TypeError`, before reading |
 | reversed time window, unknown layout, layout without times | `ValueError` |
 | no data in an archive for the request | empty collection, `IoWarning` |
+| records of a channel from different files overlapping with different samples (e.g. acceleration and velocity of one event) | read, one `IoWarning` listing the channels and files |
 | channels without metadata (`metadata=`) | `MetadataWarning` |
-| a file of a known format that cannot be read (corrupt) | the error of the format reader |
+| a file of a known format that cannot be read (corrupt), or whose records cannot join their channel (different sampling intervals) | the error of the format reader or of the stream, with the path of the file at the start |
 
 Arguments are checked before the files are read, and the files are
 read in order: an error in one file stops the reading, and no
@@ -773,6 +780,9 @@ unlike the other writers (§15). An `MSRecord` converts to and from a
 ShakeLab record with `to_shakelab()` and
 `MSRecord.from_shakelab(record)`, and to bytes with `to_bytes()`.
 `is_mseed(head)` recognizes MiniSEED 2 and 3 from the first bytes.
+The byte order is detected from the header of each record; `msrawread`,
+`msrawiter` and `MSRecord.from_bytes` can impose one with
+`byte_order`, and `msrawwrite` writes in either.
 
 ### 10.3 SAC
 
@@ -1146,9 +1156,13 @@ print(event.sid)
 # ['IV.MODE..HNE', 'IV.MODE..HNN', 'IV.MODE..HNZ']
 ```
 
-To read only the accelerations of a database folder that also holds
-velocities, displacements and spectra, select the files by name
-(§15):
+A database folder may also hold the velocities, displacements and
+spectra of the same channels. Read whole, it gives streams with
+overlapping records of different quantities, and `reader` says so with
+an `IoWarning` that lists the channels and the files; with records of
+different sampling rates (the raw and the processed acceleration) the
+reading stops with a `ValueError` that names the file. Select the
+files by name instead (§15):
 
 ```python
 acceleration = reader("database/*.ACC.MP.ASC")
@@ -1213,8 +1227,8 @@ automatically. The steps are described in the
 ## 14. Validation
 
 The functions of `io` and the format modules are covered by the tests
-of `tests/signals/test_io.py` (47 tests) and `tests/signals/libio/`
-(192 tests). Each format is compared with the reference software of
+of `tests/signals/test_io.py` (52 tests) and `tests/signals/libio/`
+(193 tests). Each format is compared with the reference software of
 the format, or with files written by it:
 
 | Check | Result |
@@ -1228,7 +1242,8 @@ the format, or with files written by it:
 | Folders and patterns with DYNA spectra next to the waveforms; a spectrum named explicitly | spectra skipped with one `IoWarning`; `NotWaveformError` |
 | Simple ASCII written by `mseed2ascii` from the libmseed files | the same records as libmseed reads from the originals; files written by ShakeLab equal to those of `mseed2ascii` |
 | TDMS scenarios of npTDMS (segments, interleaved and incomplete data, scales, timestamps) | the expected channel data |
-| Detection of every format, files without extension, unknown files in folders | the expected format, warning or error |
+| Detection of every format, files without extension, unknown files in folders, a `.asc` file that is not DYNA | the expected format, warning or error |
+| Event folder of ESM with acceleration, velocity and displacement of each channel; one file read twice; files with overlapping parts of one record; samples off the grid | one `IoWarning` listing the channels and the three files; none for repeated samples |
 | Selection, time windows, SDS layout (day boundaries, missing days), templates, `owrite` | the expected files and records |
 
 ## 15. Current limitations
@@ -1237,10 +1252,12 @@ the format, or with files written by it:
   grouped by source identifier only. Reading together the
   acceleration, velocity and displacement of a channel, as provided
   by the strong-motion databases, puts them in the same stream as
-  overlapping records; files of the same channel with different
-  sampling rates (the raw and the processed record) stop the reading
-  with `ValueError: records have incompatible sampling intervals`.
-  Read such files separately, or select them by name (§12.3).
+  overlapping records (with an `IoWarning`; a power spectral density
+  of such a stream is refused); files of the same channel with
+  different sampling rates (the raw and the processed record) stop the
+  reading with `ValueError: <file>: records have incompatible sampling
+  intervals`. Read such files separately, or select them by name
+  (§12.3).
 - **SAC sampling interval and units.** In version 6 of the header an
   odd sampling rate without a short decimal value (§10.3) keeps the
   32-bit interval, so that the record cannot be joined with the same
@@ -1248,16 +1265,15 @@ the format, or with files written by it:
   by a few microseconds; `version=7` keeps it exact. Units are not
   written to SAC (`IDEP` is not used).
 - **Text tables** are recognized only by the `.csv` extension; with
-  other extensions they need `format="ascii"`. A `.asc` file that is
-  neither DYNA nor another recognized format is read as DYNA and
-  fails.
+  other extensions they need `format="ascii"`.
 - **Times** are stored to the millisecond in DYNA and to the
   microsecond in MiniSEED 2, SAC and Simple ASCII; the nanoseconds of
   ShakeLab are kept only by MiniSEED 3 (with libmseed) and pickle.
 - **Templates** name files to the second (`{start}`): two records of
   one channel starting within the same second, in a format with one
-  record per file, give a `ValueError`. Records are not split at day
-  boundaries when writing archives (§9.3).
+  record per file, give a `ValueError` that suggests
+  `{time:%Y%m%dT%H%M%S.%f}`. Records are not split at day boundaries
+  when writing archives (§9.3).
 - **Archives**: only the SDS layout is read; other layouts (BUD, the
   archives of other acquisition systems) are read file by file.
 - **Formats** not supported: GSE, RefTek, SEG-2, SEG-Y, SEISAN, GeoCSV,
@@ -1265,18 +1281,16 @@ the format, or with files written by it:
 - **Duplicates.** Reading the same data twice, from two files or in
   two calls, adds them twice ([`waveforms.md`](waveforms.md) §7.1).
 - **Interface asymmetries** (under review): records and streams have
-  no `read` or `write` (only `StreamCollection` and the functions of
-  `io`); the format classes name their header `head` (`Sac`) or
-  `header` (`Dyna`, `SimpleAscii`, `MSRecord`) and are built from
-  fields (`Sac`, `MSRecord`) or from a dictionary (`Dyna`,
+  `write` but no `read` (reading is done by `StreamCollection` and the
+  functions of `io`); the format classes name their header `head`
+  (`Sac`) or `header` (`Dyna`, `SimpleAscii`, `MSRecord`) and are built
+  from fields (`Sac`, `MSRecord`) or from a dictionary (`Dyna`,
   `SimpleAscii`); `SimpleAscii.read` returns a list and `MSRecord` has
   no `read`; `msrawwrite` takes the records before the file and calls
   `record_length` the `reclen` of `mswrite`; the second argument of the
   writers is `record` for SAC and DYNA and `stream_collection` for the
-  others; empty codes default to `""` in `tdmsread` and to None in
-  `asciiread`; `byte_order` is accepted for MiniSEED by the Python
-  backend only; DYNA units are written as `CM/S**2`, not in the form
-  of ShakeLab (`m/s**2`).
+  others; DYNA units are written as `CM/S**2`, not in the form of
+  ShakeLab (`m/s**2`).
 
 ## 16. References
 
