@@ -177,16 +177,17 @@ The buffer is a `StreamCollection` that collects the records received:
   only the last `max_duration` seconds, records older than that being
   discarded as new ones arrive. Its streams are circular streams
   (`shakelab.signals.circular`, experimental), which keep every packet
-  as a record;
+  as a separate record: `client.buffer` shows one record per packet,
+  `get_data` one record per continuous span;
 - an **existing collection** (`set_buffer(collection)`), which keeps
   its own settings.
 
 The buffer belongs to the receiving thread. Callbacks read it directly
-(`client.buffer`); other threads use `get_data`, which returns, under
-the lock, an independent copy with the contiguous records of each
-channel joined into one record and standard (not circular) streams,
-ready for processing. `get_data` can also select channels and a time
-window.
+(`client.buffer`, the buffer as stored); other threads use `get_data`,
+which returns, under the lock, an independent copy with the contiguous
+records of each channel joined into one record and standard (not
+circular) streams, ready for processing. `get_data` can also select
+channels and a time window.
 
 ## 5. Reliability
 
@@ -217,12 +218,16 @@ window.
 
 `set_archive` appends the records received to MiniSEED files, exactly
 as they arrive, so that an archive is identical to what the server
-sent. The path is a template:
+sent. The path is a template, with the fields of the file names of
+`io.writer` ([`io.md`](io.md) §5) and the same values: there the data
+of a file are one record, here a rotation interval.
 
 | Field | Value |
 |---|---|
 | `{net}`, `{sta}`, `{loc}`, `{cha}` | codes of the channel |
-| `{time}` | start of the rotation interval, a `datetime` in UTC with any `strftime` format (needs `rotate`) |
+| `{sid}` | the source identifier, `NET.STA.LOC.CHA` |
+| `{time}` | start of the rotation interval, a `datetime` in UTC with any `strftime` format; without a format as `{start}` (needs `rotate`) |
+| `{start}` | the same start, short for `{time:%Y%m%dT%H%M%S}` (needs `rotate`) |
 | `{year}`, `{jday}` | year and day of the year of the interval (of the record without rotation) |
 
 - a template without fields writes a single file;
@@ -305,7 +310,10 @@ print(count)
 through a queue of at most `max_queue` records (1000): if the loop is
 slower than the data, reception pauses and the data wait on the
 server. It accepts `starttime` and `endtime` (after the channels, as
-`read`), `fetch` and `state_file`, as the client.
+`read`), `fetch` and `state_file`, as the client. The three functions
+accept the connection options of the client (`port`, `protocol`,
+`timeout`, `keepalive`, `reconnect`, §9.1); `read` and `records` also
+`metadata` (§10), `records` and `archive` also `state_file`.
 
 ## 9. Client
 
@@ -422,8 +430,12 @@ client.set_archive("data/today.mseed")                     # one file
 client.set_archive("data/{net}.{sta}.{loc}.{cha}.mseed")   # per channel
 client.set_archive("data/{sta}/{sta}.{cha}.{time:%Y%m%dT%H}.mseed",
                    rotate="1h")                            # hourly files
+client.set_archive("data/{sid}.{start}.mseed", rotate="10min")
 client.set_archive("data/{sta}.{time:%H%M}.mseed")  # ValueError: needs rotate
 ```
+
+The options of `set_buffer`, `set_archive`, `on_record` and `every`
+are given by name (`rotate="1h"`, `clock="data"`).
 
 ### 9.5 Callbacks
 
@@ -790,7 +802,7 @@ thread.join()
 
 ## 15. Validation
 
-The package is covered by the tests of `tests/signals/seedlink/` (79
+The package is covered by the tests of `tests/signals/seedlink/` (84
 tests), which run against a fake SeedLink server on a local port: it
 speaks versions 3.1 and 4.0, serves MiniSEED packets of several
 stations (also interleaved in time, as a real server), honours
@@ -810,7 +822,7 @@ requests, and can drop a connection or reject a command.
 | Repeated packets, gaps | skipped; reported as events |
 | Callbacks per record, wall-clock and data-time timers, stop from a callback | called in order and at the expected times |
 | Background thread, errors in it | data copied safely; errors raised by `wait` |
-| Archives: templates, rotation, SDS, resumption, many files | the packets of each file, unchanged |
+| Archives: templates, rotation, SDS, resumption, many files | the packets of each file, unchanged; the names as those of `io.writer` |
 | `INFO` stations and streams in XML (v3.1) and JSON (v4.0) | the expected lists |
 | Command line | every subcommand |
 
@@ -823,9 +835,9 @@ test suite.
   reception and the wall-clock timers, which are checked between
   packets (at least every half second when no data arrive); the server
   keeps the data meanwhile, but latency grows.
-- **Circular buffers** are experimental (a `FutureWarning` when one is
-  created) and keep every packet as a separate record: use `get_data`
-  for a joined copy.
+- **Circular buffers** are experimental (a `FutureWarning` the first
+  time one is created in a program) and keep every packet as a
+  separate record: use `get_data` for a joined copy.
 - **No server.** ShakeLab does not serve SeedLink (to redistribute data
   or replay archives); the protocol module is shared with a future
   server.
@@ -834,10 +846,7 @@ test suite.
   authentication (version 4 allows it).
 - **`read` returns the channels in order of arrival**, not sorted as
   `io.reader` does.
-- **Interface asymmetries** (under review): the archive templates have
-  `{time}` as the start of the rotation interval and no `{sid}` or
-  `{start}`, unlike those of `io.writer`; `slab-seedlink get` writes
-  MiniSEED only.
+- **`slab-seedlink get` writes MiniSEED only.**
 
 ## 17. References
 

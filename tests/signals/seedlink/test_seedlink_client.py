@@ -654,6 +654,54 @@ def test_time_window_names(function, selection):
     assert "start" not in parameters and "end" not in parameters
 
 
+@pytest.mark.parametrize("method, given, options", [
+    (Client.set_buffer, ["collection"], ["max_duration"]),
+    (Client.set_archive, ["target"], ["rotate", "layout"]),
+    (Client.on_record, ["func"], ["sensitivity"]),
+    (Client.every, ["interval", "func"], ["clock"]),
+])
+def test_options_by_name(method, given, options):
+    # What the method registers is given by position, its options by
+    # name only.
+    parameters = inspect.signature(method).parameters
+    assert list(parameters)[1:1 + len(given)] == given
+    for name in options:
+        assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+
+
+class _Created(Exception):
+    """Raised by the client of test_functions_pass_client_options."""
+
+
+@pytest.mark.parametrize("function, args", [
+    (read, ("localhost", "IV.MODE")),
+    (client_module.records, ("localhost", "IV.MODE")),
+    (client_module.archive, ("localhost", "IV.MODE", "archive")),
+])
+def test_functions_pass_client_options(monkeypatch, function, args):
+    # The quick functions accept the connection options of the client
+    # and pass them on.
+    created = {}
+
+    class Recorder(Client):
+        def __init__(self, address, **options):
+            created.update(options)
+            raise _Created
+
+    monkeypatch.setattr(client_module, "Client", Recorder)
+    options = {"port": 18001, "protocol": "3.1", "timeout": 5.0,
+               "keepalive": 7.0, "reconnect": False}
+    given = dict(options)
+    if function is not client_module.records:
+        given["duration"] = 1.0
+    with pytest.raises(_Created):
+        result = function(*args, **given)
+        if function is client_module.records:
+            next(result)            # the generator creates the client
+    for name, value in options.items():
+        assert created[name] == value
+
+
 def test_time_window_attributes():
     names = {field.name for field in dataclasses.fields(StreamInfo)}
     assert {"starttime", "endtime"} <= names

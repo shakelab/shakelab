@@ -1167,13 +1167,23 @@ def _names(records: list[Record], template: str) -> dict[str, list]:
 
 def _name_fields(record: Record) -> dict[str, Any]:
     """Values of the template fields for a record."""
-    sid = record.sid or ""
+    return _template_fields(
+        record.sid or "",
+        None if record.time is None else record.time.to_unix_ns(),
+    )
+
+
+def _template_fields(sid: str, nanoseconds: Optional[int]) -> dict[str, Any]:
+    """
+    Values of the template fields for a channel and a start time in
+    nanoseconds from the Unix epoch (None: no time fields); shared with
+    the SeedLink archives.
+    """
     codes = sid.split(".")
     if len(codes) != 4:
         codes = ["", "", "", sid]
     fields: dict[str, Any] = dict(zip(_NAME_FIELDS, codes + [sid]))
-    if record.time is not None:
-        nanoseconds = record.time.to_unix_ns()
+    if nanoseconds is not None:
         time = datetime.fromtimestamp(
             nanoseconds // 10 ** 9, tz=timezone.utc
         ) + timedelta(microseconds=nanoseconds % 10 ** 9 // 1000)

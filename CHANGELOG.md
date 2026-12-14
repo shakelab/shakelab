@@ -98,6 +98,26 @@ corrections. The format follows
 
 ### Changed
 
+- `signals.seedlink`: the client methods take what they register by
+  position and their options by name only, as the writers and
+  `filter`: `set_buffer(collection=None, *, max_duration)`,
+  `set_archive(target, *, rotate, layout)`, `on_record(func, *,
+  sensitivity)`, `every(interval, func, *, clock)`, and
+  `Archive(target, *, rotate, layout)`. The destination of the archives
+  is `target`, as in the other writers: `set_archive(target, ...)`,
+  `archive(address, select, target, ...)` (previously `path`). Calls
+  such as `client.every(10, func, "data")` or `set_archive(path,
+  "1h")` raise `TypeError`: write `clock="data"`, `rotate="1h"`.
+- `signals.seedlink`: the path templates of the archives have the
+  fields of the file name templates of `signals.io.writer`, with the
+  same values: also `{sid}` (`NET.STA.LOC.CHA`) and `{start}` (short
+  for `{time:%Y%m%dT%H%M%S}`); `{time}`, `{start}`, `{year}` and
+  `{jday}` are the start of the data of the file, the rotation interval
+  here, the record there. `{start}`, like `{time}`, needs `rotate`.
+- `signals.seedlink.read`, `records` and `archive` accept the
+  connection options of the client, `keepalive` and `reconnect`
+  (previously they used the defaults), besides `port`, `protocol` and
+  `timeout`.
 - `signals.io.reader` recognizes text tables from their content, with
   any extension (`.txt`, `.dat`, `.asc`... or none), when they describe
   themselves: a column of times (`time`, `t`, `date`, `seconds`... or
@@ -1465,6 +1485,11 @@ corrections. The format follows
 
 ### Fixed
 
+- `signals.seedlink`: `{time}` without a format in the template of an
+  archive wrote the `str` of a `datetime` in the file names
+  (`MODE.2026-11-05 08:00:00+00:00.mseed`, with a blank and colons); it
+  is now written as `{start}` (`MODE.20261105T080000.mseed`), as in
+  `signals.io.writer`.
 - `signals.io.reader` failed on text tables without a start time
   (`ValueError: all records must have a start time`, from sorting the
   records); streams with records without a time are now left in the

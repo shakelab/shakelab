@@ -271,18 +271,18 @@ record:
 | `{year}` | year, four digits |
 | `{jday}` | day of the year, three digits |
 
-The archives written by the SeedLink client use the same codes and
-dates, but there `{time}` is the start of the rotation interval of the
-files and `{sid}` and `{start}` do not exist (see
-[`seedlink.md`](seedlink.md) §6). The template is applied to every
-record; records that get the same name are written to the same file,
-and the folders of the names are created. A template therefore decides
-how the data are split: `{sta}.mseed` gives one file per station with
-all its channels, `{sid}.mseed` one per channel, `{sid}.{start}.mseed`
-one per record. Formats holding one record per file (SAC, DYNA) need a
-template that gives each record its own name, usually with `{start}`;
-records of one channel starting within the same second need fractions
-of a second, `{time:%Y%m%dT%H%M%S.%f}` (the error says so).
+The archives written by the SeedLink client use the same fields, with
+the same values for the start of the data of a file: there it is the
+start of the rotation interval (see [`seedlink.md`](seedlink.md) §6).
+The template is applied to every record; records that get the same
+name are written to the same file, and the folders of the names are
+created. A template therefore decides how the data are split:
+`{sta}.mseed` gives one file per station with all its channels,
+`{sid}.mseed` one per channel, `{sid}.{start}.mseed` one per record.
+Formats holding one record per file (SAC, DYNA) need a template that
+gives each record its own name, usually with `{start}`; records of one
+channel starting within the same second need fractions of a second,
+`{time:%Y%m%dT%H%M%S.%f}` (the error says so).
 
 ## 6. MiniSEED backends and encodings
 

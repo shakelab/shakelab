@@ -503,6 +503,7 @@ class Client:
     def set_buffer(
         self,
         collection: Optional[StreamCollection] = None,
+        *,
         max_duration: Optional[Real] = None,
     ) -> None:
         """
@@ -531,7 +532,9 @@ class Client:
         -----
         An unlimited buffer grows with the data received: for long
         runs, set ``max_duration``. A circular buffer of an existing
-        collection follows its own ``max_duration``.
+        collection follows its own ``max_duration``. A circular buffer
+        keeps every packet as a separate record; :meth:`get_data`
+        returns copies with the contiguous records joined.
         """
         self._require_idle()
         if collection is not None:
@@ -550,9 +553,11 @@ class Client:
         """
         Buffer of the records received (None if not set).
 
-        Read it from the callbacks or when the client is not running.
-        While the client runs in the background (:meth:`start`), use
-        :meth:`get_data` from other threads.
+        The buffer itself, as stored: a circular buffer has one record
+        per packet. Read it from the callbacks or when the client is not
+        running. While the client runs in the background
+        (:meth:`start`), use :meth:`get_data` from other threads: it
+        returns a copy with the contiguous records joined.
         """
         with self._lock:
             self._flush()
@@ -560,7 +565,8 @@ class Client:
 
     def set_archive(
         self,
-        path: Any,
+        target: Any,
+        *,
         rotate: Any = None,
         layout: Optional[str] = None,
     ) -> None:
@@ -569,17 +575,20 @@ class Client:
 
         Parameters
         ----------
-        path : str or path-like
-            Path template. The fields ``{net}``, ``{sta}``, ``{loc}``
-            and ``{cha}`` separate the files by network, station or
-            channel; a template without fields writes a single file.
-            With ``layout="sds"``, the root directory of the archive.
+        target : str or path-like
+            Path template. The fields ``{net}``, ``{sta}``, ``{loc}``,
+            ``{cha}`` and ``{sid}`` separate the files by network,
+            station or channel; a template without fields writes a
+            single file. With ``layout="sds"``, the root directory of
+            the archive.
         rotate : float or str, optional
             Duration of each file: seconds, or a string with a unit
             (``"30s"``, ``"10min"``, ``"1h"``, ``"1d"``). Intervals are
-            aligned with the clock; ``{time}`` (with a ``strftime``
-            format, e.g. ``{time:%Y%m%dT%H%M}``), ``{year}`` and
-            ``{jday}`` give the start of the interval.
+            aligned with the clock; ``{time}`` (a ``datetime``, with a
+            ``strftime`` format such as ``{time:%Y%m%dT%H%M}``, or
+            without one as ``{start}``), ``{start}`` (short for
+            ``{time:%Y%m%dT%H%M%S}``), ``{year}`` and ``{jday}`` give
+            the start of the interval.
         layout : {"sds"}, optional
             SeisComP Data Structure: one file per channel and day in
             ``YEAR/NET/STA/CHA.D/NET.STA.LOC.CHA.D.YEAR.DAY``.
@@ -607,10 +616,11 @@ class Client:
         ...     "data/{net}.{sta}.{cha}.{time:%Y%m%dT%H%M}.mseed",
         ...     rotate="10min",
         ... )
+        >>> client.set_archive("data/{sid}.{start}.mseed", rotate="1h")
         >>> client.set_archive("archive", layout="sds")
         """
         self._require_idle()
-        self._archive = Archive(path, rotate=rotate, layout=layout)
+        self._archive = Archive(target, rotate=rotate, layout=layout)
 
     @property
     def archive(self) -> Optional[Archive]:
@@ -620,6 +630,7 @@ class Client:
     def on_record(
         self,
         func: Callable,
+        *,
         sensitivity: bool = False,
     ) -> Callable:
         """
@@ -655,6 +666,7 @@ class Client:
         self,
         interval: Real,
         func: Callable,
+        *,
         clock: str = "wall",
     ) -> Callable:
         """
@@ -1694,6 +1706,8 @@ def read(
     protocol: str = "auto",
     metadata: Any = None,
     timeout: Real = 600.0,
+    keepalive: Optional[Real] = 60.0,
+    reconnect: bool = True,
 ) -> StreamCollection:
     """
     Collect data from a SeedLink server.
@@ -1719,6 +1733,11 @@ def read(
         Channel metadata (see :class:`Client`).
     timeout : float, optional
         Network timeout (see :class:`Client`).
+    keepalive : float or None, optional
+        Keep-alive interval (see :class:`Client`).
+    reconnect : bool, optional
+        Whether to reconnect after network failures (see
+        :class:`Client`).
 
     Returns
     -------
@@ -1741,7 +1760,7 @@ def read(
         raise ValueError("duration or endtime is required")
     client = Client(
         address, port=port, protocol=protocol, metadata=metadata,
-        timeout=timeout,
+        timeout=timeout, keepalive=keepalive, reconnect=reconnect,
     )
     client.select(select)
     client.set_buffer()
@@ -1759,14 +1778,16 @@ def read(
 def archive(
     address: str,
     select: Any,
-    path: Any,
+    target: Any,
     *,
     rotate: Any = None,
     layout: Optional[str] = None,
     port: Optional[int] = None,
     protocol: str = "auto",
-    state_file: Any = None,
     timeout: Real = 600.0,
+    keepalive: Optional[Real] = 60.0,
+    reconnect: bool = True,
+    state_file: Any = None,
     duration: Optional[Real] = None,
 ) -> None:
     """
@@ -1781,7 +1802,7 @@ def archive(
         Server as ``HOST[:PORT]`` (see :class:`Client`).
     select : str or sequence of str
         Channel patterns (see :meth:`Client.select`).
-    path : str or path-like
+    target : str or path-like
         Archive path or file name template (see
         :meth:`Client.set_archive`).
     rotate : float or str, optional
@@ -1793,11 +1814,16 @@ def archive(
         ``address`` (see :class:`Client`).
     protocol : {"auto", "3.1", "4.0"}, optional
         Protocol version (see :class:`Client`).
+    timeout : float, optional
+        Network timeout (see :class:`Client`).
+    keepalive : float or None, optional
+        Keep-alive interval (see :class:`Client`).
+    reconnect : bool, optional
+        Whether to reconnect after network failures (see
+        :class:`Client`).
     state_file : str or path-like, optional
         State file (see :class:`Client`); it lets a new run resume
         where the previous one stopped.
-    timeout : float, optional
-        Network timeout (see :class:`Client`).
     duration : float, optional
         Wall-clock seconds after which the function returns.
 
@@ -1808,10 +1834,10 @@ def archive(
     """
     client = Client(
         address, port=port, protocol=protocol, timeout=timeout,
-        state_file=state_file,
+        keepalive=keepalive, reconnect=reconnect, state_file=state_file,
     )
     client.select(select)
-    client.set_archive(path, rotate=rotate, layout=layout)
+    client.set_archive(target, rotate=rotate, layout=layout)
     client.run(duration=duration)
 
 
@@ -1825,6 +1851,8 @@ def records(
     protocol: str = "auto",
     metadata: Any = None,
     timeout: Real = 600.0,
+    keepalive: Optional[Real] = 60.0,
+    reconnect: bool = True,
     state_file: Any = None,
     fetch: bool = False,
     max_queue: int = 1000,
@@ -1858,6 +1886,11 @@ def records(
         Channel metadata (see :class:`Client`).
     timeout : float, optional
         Network timeout (see :class:`Client`).
+    keepalive : float or None, optional
+        Keep-alive interval (see :class:`Client`).
+    reconnect : bool, optional
+        Whether to reconnect after network failures (see
+        :class:`Client`).
     state_file : str or path-like, optional
         State file (see :class:`Client`).
     fetch : bool, optional
@@ -1882,7 +1915,8 @@ def records(
 
     client = Client(
         address, port=port, protocol=protocol, metadata=metadata,
-        timeout=timeout, state_file=state_file,
+        timeout=timeout, keepalive=keepalive, reconnect=reconnect,
+        state_file=state_file,
     )
     client.select(select)
     waiting: queue.Queue = queue.Queue(maxsize=max_queue)

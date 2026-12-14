@@ -21,13 +21,18 @@ MiniSEED archive of the records received by a SeedLink client.
 An :class:`Archive` appends the MiniSEED records, as received, to files
 whose paths follow a template:
 
-- the fields ``{net}``, ``{sta}``, ``{loc}`` and ``{cha}`` separate the
-  files by network, station or channel (a template without fields
-  writes a single file);
+- the fields ``{net}``, ``{sta}``, ``{loc}``, ``{cha}`` and ``{sid}``
+  (``NET.STA.LOC.CHA``) separate the files by network, station or
+  channel (a template without fields writes a single file);
 - ``rotate`` starts a new file at regular intervals, aligned with the
-  clock; ``{time}`` (with a ``strftime`` format, e.g.
-  ``{time:%Y%m%dT%H%M}``) is the start of the interval, ``{year}`` and
-  ``{jday}`` (day of the year, three digits) its date;
+  clock; ``{time}`` is the start of the interval, a ``datetime`` with
+  a ``strftime`` format (e.g. ``{time:%Y%m%dT%H%M}``; without a format
+  as ``{start}``), ``{start}`` short for ``{time:%Y%m%dT%H%M%S}``,
+  ``{year}`` and ``{jday}`` (day of the year, three digits) its date.
+
+The fields are those of the file name templates of
+:func:`shakelab.signals.io.writer`, with the same values: there the
+data of a file are one record, here an interval.
 - ``layout="sds"`` writes the SeisComP Data Structure: one file per
   channel and day in ``YEAR/NET/STA/CHA.D/NET.STA.LOC.CHA.D.YEAR.DAY``.
 
@@ -38,7 +43,6 @@ record is flushed to the operating system as soon as it is written.
 
 from __future__ import annotations
 
-import datetime as _dt
 import os
 import re
 import string
@@ -46,6 +50,8 @@ from collections import OrderedDict
 from numbers import Real
 from pathlib import Path
 from typing import Any, BinaryIO, Optional
+
+from shakelab.signals.io import _NAME_FIELDS, _template_fields
 
 __all__ = ["SDS_TEMPLATE", "Archive"]
 
@@ -62,12 +68,11 @@ SDS_TEMPLATE = (
 # Files kept open at the same time; the least recently used is closed.
 MAX_OPEN_FILES = 64
 
-FIELDS = ("net", "sta", "loc", "cha", "time", "year", "jday")
+FIELDS = _NAME_FIELDS
 
 _UNITS = {"s": 1, "min": 60, "h": 3600, "d": 86400}
 _ROTATE = re.compile(r"^\s*(\d+(?:\.\d*)?)\s*(s|min|h|d)\s*$")
 _NS = 10 ** 9
-_EPOCH = _dt.datetime(1970, 1, 1, tzinfo=_dt.timezone.utc)
 
 
 # ----------------------------------------------------------------------------
@@ -81,7 +86,7 @@ class Archive:
 
     Parameters
     ----------
-    path : str or path-like
+    target : str or path-like
         Path template (see the module notes), or the root directory
         with ``layout="sds"``.
     rotate : float or str, optional
@@ -98,34 +103,36 @@ class Archive:
     TypeError
         If an argument has an unsupported type.
     ValueError
-        If the template has unknown fields, uses ``{time}`` without
-        ``rotate``, or if ``rotate`` is invalid or combined with
-        ``layout="sds"``.
+        If the template has unknown fields, uses ``{time}`` or
+        ``{start}`` without ``rotate``, or if ``rotate`` is invalid or
+        combined with ``layout="sds"``.
 
     Examples
     --------
     >>> Archive("data/{net}.{sta}.{loc}.{cha}.{time:%Y%m%dT%H}.mseed",
     ...         rotate="1h")
+    >>> Archive("data/{sid}.{start}.mseed", rotate="10min")
     >>> Archive("archive", layout="sds")
     """
 
     def __init__(
         self,
-        path: Any,
+        target: Any,
+        *,
         rotate: Any = None,
         layout: Optional[str] = None,
     ) -> None:
-        if not isinstance(path, (str, os.PathLike)):
-            raise TypeError("path must be a string or a path")
+        if not isinstance(target, (str, os.PathLike)):
+            raise TypeError("target must be a string or a path")
         if layout not in (None, "sds"):
             raise ValueError("layout must be None or 'sds'")
 
         if layout == "sds":
             if rotate is not None:
                 raise ValueError("an SDS archive has daily files: no rotate")
-            template = os.path.join(os.fspath(path), SDS_TEMPLATE)
+            template = os.path.join(os.fspath(target), SDS_TEMPLATE)
         else:
-            template = os.fspath(path)
+            template = os.fspath(target)
 
         self.template = template
         self.layout = layout
@@ -153,18 +160,10 @@ class Archive:
         -------
         pathlib.Path
         """
-        network, station, location, channel = sid.split(".")
         if self.rotate_ns is not None:
             start_ns -= start_ns % self.rotate_ns
-        time = _EPOCH + _dt.timedelta(microseconds=start_ns // 1000)
-        return Path(self.template.format(
-            net=network,
-            sta=station,
-            loc=location,
-            cha=channel,
-            time=time,
-            year=f"{time.year:04d}",
-            jday=f"{time.timetuple().tm_yday:03d}",
+        return Path(self.template.format_map(
+            _template_fields(sid, start_ns)
         ))
 
     def write(self, payload: bytes, sid: str, start_ns: int) -> Path:
@@ -254,8 +253,9 @@ def _check_template(template: str, rotate: bool) -> None:
                 f"unknown field {{{name}}} in the path template: use "
                 + ", ".join(f"{{{field}}}" for field in FIELDS)
             )
-    if "time" in fields and not rotate:
-        raise ValueError(
-            "{time} needs rotate (otherwise every record would have its "
-            "own file)"
-        )
+    for name in ("time", "start"):
+        if name in fields and not rotate:
+            raise ValueError(
+                f"{{{name}}} needs rotate (otherwise every record would "
+                "have its own file)"
+            )

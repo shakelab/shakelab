@@ -99,7 +99,7 @@ template separates the files by network, station or channel
 regular intervals aligned with the clock (`rotate="1h"`, with
 `{time:%Y%m%dT%H}` in the template). With a state file the client
 resumes after a restart from the packet after the last one archived.
-`archive(address, select, path, ...)` does the same in one call.
+`archive(address, select, target, ...)` does the same in one call.
 
 ### 3.3 Data held by the server
 

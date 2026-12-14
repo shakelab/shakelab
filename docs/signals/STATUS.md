@@ -14,8 +14,8 @@ before the code changes.
 | Item | Value |
 | --- | --- |
 | Branch | `feature/signals-review`, from develop; used by the maintainer with Claude only, integrated into develop and master after review |
-| Last code revision | the commit that records this checkpoint (group 6c, recognition of tables and table of formats) |
-| Previous code revisions | [6dc5e54](https://github.com/shakelab/shakelab/commit/6dc5e54) (group 6b), [9e8c249](https://github.com/shakelab/shakelab/commit/9e8c249) (group 6a), [3e6f371](https://github.com/shakelab/shakelab/commit/3e6f371) (group 5), [f7bc6e4](https://github.com/shakelab/shakelab/commit/f7bc6e4) (group 4c), [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
+| Last code revision | the commit that records this checkpoint (group 7a, SeedLink archives and options) |
+| Previous code revisions | [966b205](https://github.com/shakelab/shakelab/commit/966b205) (group 6c), [6dc5e54](https://github.com/shakelab/shakelab/commit/6dc5e54) (group 6b), [9e8c249](https://github.com/shakelab/shakelab/commit/9e8c249) (group 6a), [3e6f371](https://github.com/shakelab/shakelab/commit/3e6f371) (group 5), [f7bc6e4](https://github.com/shakelab/shakelab/commit/f7bc6e4) (group 4c), [d5f3d27](https://github.com/shakelab/shakelab/commit/d5f3d27) and [2208296](https://github.com/shakelab/shakelab/commit/2208296) (group 4b-ii), [9b32e77](https://github.com/shakelab/shakelab/commit/9b32e77) (group 4b-i), [e2ffca9](https://github.com/shakelab/shakelab/commit/e2ffca9) (group 4a), [4835b2db](https://github.com/shakelab/shakelab/commit/4835b2d) (group 3b), [94c151c3](https://github.com/shakelab/shakelab/commit/94c151c) (group 3a), [e7dc3963](https://github.com/shakelab/shakelab/commit/e7dc396) (block 3·0, defects), on top of [bde17b3b](https://github.com/shakelab/shakelab/commit/bde17b3beba9b6b5d19a8c9fe8fc70288ce29b69) (develop, 2026-12-10); [2d77cde2](https://github.com/shakelab/shakelab/commit/2d77cde2c1eedf2a7aec42dda36fd3fb89724fbc) (group 2, block 2d) |
 
 ## Implemented
 
@@ -146,7 +146,20 @@ before the code changes.
   format modules statically and keeps them in its table (the two
   dynamic imports of the architecture audit), with only the libmseed
   backend imported when first used and a clear error without
-  `cymseed3`; a test checks the table. Group 6 is closed.
+  `cymseed3`; a test checks the table. Group 6 is closed
+  ([966b205](https://github.com/shakelab/shakelab/commit/966b205)).
+- Group 7a, SeedLink: `{time}` without a format in the templates of
+  the archives is written as `{start}` (the file names had the `str`
+  of a `datetime`, with a blank and colons); the templates have the
+  fields of `io.writer` with the same values (`{sid}` and `{start}`
+  added, the time fields giving the start of the data of the file: the
+  rotation interval there, the record in `io.writer`), computed by the
+  same function; the client methods take their options by name only
+  (`set_buffer`, `set_archive`, `on_record`, `every`, and `Archive`),
+  and the destination of an archive is `target`; `read`, `records` and
+  `archive` accept the connection options `keepalive` and `reconnect`;
+  the guide describes `client.buffer` as the buffer as stored (one
+  record per packet when circular) and `get_data` as the joined copy.
 
 User-visible changes and migration guidance are in the
 [changelog](../../CHANGELOG.md) (Unreleased). The guides of
@@ -158,6 +171,20 @@ periodograms; `circular` is experimental.
 
 ## Verification
 
+- Group 7a, before the commit: full `tests/` in the Linux container
+  (with cymseed3 0.2.1), 3267 passed, 5 subtests passed (3256 on
+  966b205); `tests/signals` with `python -X dev -W
+  error::ResourceWarning` shows only the five known failures; the 10
+  new tests fail on 966b205. Guide examples (`seedlink.md`, `io.md`)
+  run by the checking scripts; a mutated example (a template with
+  `{start}` without `rotate`) makes the script fail. Maintainer local
+  suite (macOS, Python 3.14, with cymseed3): 3267 passed, 5 subtests
+  passed.
+- 966b205 (group 6c, with 6dc5e54 of group 6b): GitHub Actions run
+  [49386724900](https://github.com/shakelab/shakelab/actions/runs/49386724900),
+  9/11 jobs passed (Linux with Python 3.10 to 3.14, macOS with Python
+  3.12 to 3.14, `shakescenario`); macOS with Python 3.10 and 3.11
+  cancelled because no runner was acquired.
 - Group 6c, before the commit: full `tests/` in the Linux container
   (with cymseed3), 3256 passed; `tests/signals` with `python -X dev -W
   error::ResourceWarning` shows only the five known failures; the 2
@@ -304,15 +331,16 @@ periodograms; `circular` is experimental.
 
 ## Pending and next action
 
-1. Group 7, FDSN and SeedLink, including the event methods of
-   `fdsnws` that import `seismicity`. **Next bounded action**: present
-   the current behavior, the alternatives and a usage example to the
-   maintainer (`target` and `stream_collection` across the client
-   methods, the options of `slab-fdsn`, the order of the results, the
-   templates of the SeedLink archives, the options of `seedlink.read`,
-   the circular buffer).
-2. Cross-domain: YARRAY and the SeedLink client use the private
-   helper `_compatible_meta` of `base`; define a public contract.
+1. Group 7, FDSN and SeedLink, decided by the maintainer on
+   2026-12-14. **Next bounded action**: group 7b, `stream_collection`
+   in `seedlink.read`, results of `seedlink.read` and
+   `get_metadata` sorted as those of `io.reader`, and `target` kept
+   only where the reply is a file format (rule written); the options
+   of `slab-fdsn` are still to be decided.
+2. Group 7c: the event methods of `fdsnws` keep `seismicity` as a
+   declared optional dependency (an adapter in `seismicity` when it is
+   reviewed); a public `Record.contiguous` replaces the private
+   helper `_compatible_meta` in the SeedLink client and YARRAY.
 3. Closing: `wavenumber.py` (no `__all__`, no tests), the two `Added`
    headings of the changelog, examples of `examples/signals/`. The
    pickle format stays until a native format with metadata exists.

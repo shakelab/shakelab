@@ -21,11 +21,15 @@ Tests of :mod:`shakelab.signals.seedlink.archiver`.
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from shakelab.libutils.timeN import Date
+from shakelab.signals.base import Record
+from shakelab.signals.io import writer
 from shakelab.signals.seedlink import archiver
 from shakelab.signals.seedlink.archiver import Archive
 
@@ -67,6 +71,40 @@ def test_paths():
     assert ten.path(sid, TIME) == Path("d/HNZ_081000_2026309")
 
 
+def test_time_without_format():
+    # {time} without a format is written as {start}, not as the str of a
+    # datetime with blanks and colons.
+    archive = Archive("d/{sta}.{time}.mseed", rotate=600)
+    assert archive.path("IV.MODE..HNZ", TIME) == Path(
+        "d/MODE.20261105T081000.mseed"
+    )
+
+
+def test_fields_of_io_writer(tmp_path):
+    # The fields and their values are those of the name templates of
+    # io.writer: for a record that starts an interval the names agree.
+    template = "{sid}.{start}.{time:%H%M}.{net}{sta}{loc}{cha}.{year}.{jday}"
+    archive = Archive(str(tmp_path / f"{template}.mseed"), rotate=600)
+    start = Date("2026-11-05T08:10:00")
+    record = Record(np.zeros(10), delta=0.01, time=start,
+                    sid="IV.MODE..HNZ")
+    writer(record, str(tmp_path / f"{template}.mseed"))
+    written = sorted(path.name for path in tmp_path.iterdir())
+    assert written == [
+        "IV.MODE..HNZ.20261105T081000.0810.IVMODEHNZ.2026.309.mseed"
+    ]
+    assert archive.path("IV.MODE..HNZ", TIME).name == written[0]
+    assert archiver.FIELDS == ("net", "sta", "loc", "cha", "sid", "start",
+                               "time", "year", "jday")
+
+
+def test_options_by_name():
+    parameters = inspect.signature(Archive).parameters
+    assert list(parameters)[0] == "target"
+    for name in ("rotate", "layout"):
+        assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+
+
 def test_sds_path():
     sds = Archive("archive", layout="sds")
     assert sds.path("OX.CAE.00.HHZ", TIME) == Path(
@@ -79,6 +117,7 @@ def test_sds_path():
 @pytest.mark.parametrize("path, kwargs", [
     ("d/{station}.mseed", {}),
     ("d/{time:%H}.mseed", {}),
+    ("d/{start}.mseed", {}),
     ("d/{net", {}),
     ("archive", {"layout": "sds", "rotate": "1d"}),
     ("archive", {"layout": "SDS"}),
