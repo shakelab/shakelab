@@ -390,7 +390,8 @@ print(data["IV.MODE..HNZ"][0])
 The result is a `StreamCollection` (empty if the server has no data),
 with the records cut to the window: the servers return whole MiniSEED
 data records, which usually begin before the window and end after it.
-Every pattern needs a time window.
+As with `io.reader`, the streams are sorted by identifier and their
+records by time. Every pattern needs a time window.
 
 ### 9.2 Several windows
 
@@ -547,7 +548,8 @@ print(len(collection["IV.MODE..HNZ"]))
 # 2                                  two records, with a gap
 ```
 
-Metadata and corrections are applied only to the new records.
+Metadata and corrections are applied only to the new records; the
+whole collection is then sorted as by `io.reader`.
 
 ## 10. Metadata
 
@@ -563,12 +565,15 @@ print(stations)
 channels = client.get_metadata("IV.MODE..HN?",
                                "2012-05-20", "2012-05-21")
 print(channels.sid)
-# ['IV.MODE..HNZ', 'IV.MODE..HNN', 'IV.MODE..HNE']    order of the reply
+# ['IV.MODE..HNE', 'IV.MODE..HNN', 'IV.MODE..HNZ']
 responses = client.get_metadata("IV.MODE..HN?", "2012-05-20",
                                 "2012-05-21", level="response")
 ```
 
-With a time window, only the epochs active in it are returned.
+With a time window, only the epochs active in it are returned. The
+channels are sorted by identifier and their epochs by start time, the
+stations by code, whatever the order of the reply (MODE.xml lists the
+channels as HNZ, HNN, HNE).
 `text=True` asks for the text format of the station service, much
 lighter than StationXML: coordinates, orientation, sampling rate and
 overall sensitivity of each channel, without the response stages (and
@@ -682,6 +687,11 @@ first to the last sample, gaps ignored. `merge` merges spans across
 `includerestricted` select the data. Spans are returned in the order
 of the server. Not every data center offers the service.
 
+There is no `target` here: `target` exists where the reply of a
+service is a file that other programs read (MiniSEED, StationXML or
+text, QuakeML), while the spans are only a result, returned as a list
+(the table of `slab-fdsn availability` can be redirected to a file).
+
 ## 13. Errors and warnings
 
 | Situation | Result |
@@ -731,8 +741,12 @@ slab-fdsn waveforms INGV "IV.MODE..HN?" \
     -o "{net}.{sta}.{loc}.{cha}.sac"
 slab-fdsn metadata INGV "IV.MO*" --level station
 slab-fdsn metadata INGV "IV.MODE..HN?" --level response -o mode.xml
+slab-fdsn metadata INGV "IV.*..HN?" --level station \
+    --center 11.26 44.90 --maxradius 0.5
 slab-fdsn events USGS --start 2012-05-01 --end 2012-06-30 \
     --minmag 5.5 --region 9 13 43.5 46
+slab-fdsn events USGS --start 2012-05-01 --end 2012-06-30 \
+    --center 11.26 44.90 --minradius 1 --maxradius 3
 slab-fdsn availability INGV "IV.MODE..HN?" --start 2012-05-20 \
     --end 2012-05-21 --extent
 slab-fdsn datacenters --service availability --urls
@@ -740,16 +754,19 @@ slab-fdsn datacenters --service availability --urls
 
 | Subcommand | Options | Output |
 |---|---|---|
-| `waveforms` | patterns, `--start`, `--end`, `-o` (required), `--metadata FILE`, `--correct`, `--pad`, `--prefilter F1 F2 F3 F4`, `--waterlevel`, `--highpass`, `--lowpass`, `--chunk`, `--quality`, `--format`, `--owrite` | MiniSEED as received; with `--correct` or filters, any format of `io.writer`, also with file name templates and folders |
-| `metadata` | patterns (default all), `--start`, `--end`, `--level`, `--text`, `-o`, `--owrite` | the reply written to a file, or a table of stations or channels |
-| `events` | `--start`, `--end`, `--minmag`, `--maxmag`, `--magtype`, `--mindepth`, `--maxdepth`, `--region`, `--center`, `--maxradius`, `--limit`, `--orderby`, `-o`, `--owrite` | QuakeML written to a file, or a table of the events |
+| `waveforms` | patterns, `--start`, `--end`, `-o` (required), `--metadata FILE`, `--correct`, `--pad`, `--prefilter F1 F2 F3 F4`, `--waterlevel`, `--highpass`, `--lowpass`, `--chunk`, `--quality`, `--minimumlength`, `--longestonly`, `--format`, `--owrite` | MiniSEED as received; with `--correct` or filters, any format of `io.writer`, also with file name templates and folders |
+| `metadata` | patterns (default all), `--start`, `--end`, `--level`, `--text`, `--region`, `--center`, `--minradius`, `--maxradius`, `-o`, `--owrite` | the reply written to a file, or a table of stations or channels |
+| `events` | `--start`, `--end`, `--minmag`, `--maxmag`, `--magtype`, `--mindepth`, `--maxdepth`, `--region`, `--center`, `--minradius`, `--maxradius`, `--limit`, `--orderby`, `-o`, `--owrite` | QuakeML written to a file, or a table of the events |
 | `availability` | patterns, `--start`, `--end`, `--extent`, `--merge`, `--mergegaps` | a table of the spans |
 | `datacenters` | `--refresh`, `--service`, `--urls` | the data centers and their services |
 
 With `--metadata FILE` and `--correct`, the StationXML written to the
 file is also the one used for the correction (one request to the
 station service). All subcommands except `datacenters` accept
-`--timeout`. The summary
+`--timeout` and `--retries`. The ranges that the library takes as
+pairs, `radius=(1, 3)` or `magnitude=(5.5, None)`, are written on the
+command line with one option per bound and the names of the FDSN
+parameters: `--minradius 1 --maxradius 3`, `--minmag 5.5`. The summary
 and the warnings go to the standard error; the exit status is 0 on
 success, 1 on errors and when there are no data, 130 when
 interrupted.
@@ -852,7 +869,7 @@ for span in spans:
 
 ## 17. Validation
 
-The package is covered by the tests of `tests/signals/fdsnws/` (99
+The package is covered by the tests of `tests/signals/fdsnws/` (102
 tests), which run against a fake FDSN server on a local socket: the
 server answers the four services with the test data of ShakeLab
 (IV.MODE in MiniSEED, StationXML and text, a QuakeML catalogue and
@@ -867,12 +884,12 @@ fail, compress, redirect or answer with chosen statuses.
 | Corrected downloads, with and without prefilter and filters | margins requested; records in m/s², cut to the window; peak acceleration of IV.MODE..HNZ within 0.5% of the accelerogram processed by ESM |
 | Corrected downloads without data in the margins: a window from the start of the data, a gap inside the window | peak acceleration within 0.5% of ESM; amplitude next to the gap within 20% of the download without gap; one `FdsnWarning` with the sides; no warning with whole margins |
 | Metadata given as a collection or a file, also with channels missing; `slab-fdsn waveforms --metadata FILE --correct` | no request to the station service (one with the command line); the PGA of ESM; missing channels reported |
-| Metadata at the three levels, text format, geography | the expected epochs; parameters in the order of the services |
+| Metadata at the three levels, text format, geography; replies in any order | the expected epochs, sorted by channel and start time (stations by code); parameters in the order of the services |
 | Events, availability (`query` and `extent`) | the expected catalogue and spans |
 | Statuses 204, 400, 413, 429 and 5xx, `Retry-After`, timeouts, gzip, 307 redirects of POST requests | empty results, `FdsnError` with the message of the server, retries |
 | Registry: names, aliases, addresses on several hosts, refresh | the expected services |
 | Addresses with and without scheme, with a separate port (also `--port`); an HTTPS request to the fake server, which serves plain HTTP | `https` by default, the separate port prevailing; an `FdsnError` suggesting `http://`, without retries |
-| Command line: every subcommand, outputs and exit statuses | as documented |
+| Command line: every subcommand, outputs and exit statuses; geographic, segment and retry options | as documented; the parameters of the library |
 
 ## 18. Current limitations
 
@@ -892,12 +909,6 @@ fail, compress, redirect or answer with chosen statuses.
 - **Event catalogue.** `get_events` returns the `EqDatabase` of
   `shakelab.seismicity`, whose interface has not been revised yet; the
   text format of the event service is not read.
-- **Interface asymmetries** (under review): `target` exists for
-  waveforms, metadata and events, not for availability;
-  `stream_collection` exists for waveforms only; the command line
-  writes `--minmag`, `--maxmag`, `--mindepth`, `--maxdepth`,
-  `--maxradius` for the ranges of the library and has no geographic
-  constraints for metadata.
 
 ## 19. References
 

@@ -83,6 +83,7 @@ from shakelab.signals.base import (
     _set_metadata,
 )
 from shakelab.signals.codes import SidPattern, parse_sid_pattern
+from shakelab.signals.io import _sort
 from shakelab.signals.seedlink.archiver import Archive
 from shakelab.signals.seedlink.protocol import (
     DEFAULT_PORT,
@@ -1708,6 +1709,7 @@ def read(
     timeout: Real = 600.0,
     keepalive: Optional[Real] = 60.0,
     reconnect: bool = True,
+    stream_collection: Optional[StreamCollection] = None,
 ) -> StreamCollection:
     """
     Collect data from a SeedLink server.
@@ -1738,14 +1740,22 @@ def read(
     reconnect : bool, optional
         Whether to reconnect after network failures (see
         :class:`Client`).
+    stream_collection : StreamCollection, optional
+        Collection to which the records are added; a new one if
+        omitted.
 
     Returns
     -------
     StreamCollection
-        The data received, trimmed to the time window if given.
+        The data received, trimmed to the time window if given, with
+        the contiguous records of each channel joined, the streams
+        sorted by identifier and their records by time (as
+        :func:`shakelab.signals.io.reader`).
 
     Raises
     ------
+    TypeError
+        If ``stream_collection`` is not a StreamCollection.
     ValueError
         If neither ``duration`` nor ``endtime`` is given.
 
@@ -1758,6 +1768,10 @@ def read(
     """
     if duration is None and endtime is None:
         raise ValueError("duration or endtime is required")
+    if stream_collection is not None and not isinstance(
+        stream_collection, StreamCollection
+    ):
+        raise TypeError("stream_collection must be a StreamCollection")
     client = Client(
         address, port=port, protocol=protocol, metadata=metadata,
         timeout=timeout, keepalive=keepalive, reconnect=reconnect,
@@ -1772,6 +1786,10 @@ def read(
             starttime=_as_date(starttime, "starttime"),
             endtime=_as_date(endtime, "endtime"),
         )
+    if stream_collection is not None:
+        stream_collection.append(collection)
+        collection = stream_collection
+    _sort(collection)
     return collection
 
 

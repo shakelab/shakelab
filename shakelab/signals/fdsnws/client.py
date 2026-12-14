@@ -88,7 +88,7 @@ from shakelab.signals.fdsnws.transport import (
     FdsnWarning,
     request,
 )
-from shakelab.signals.metadata import MetadataCollection
+from shakelab.signals.metadata import MetadataCollection, _start_key
 
 __all__ = ["Client", "TimeSpan"]
 
@@ -363,8 +363,10 @@ class Client:
         Returns
         -------
         StreamCollection or int
-            The collection (empty if there are no data), or the number
-            of bytes written to ``target``.
+            The collection (empty if there are no data), with the
+            streams sorted by identifier and their records by time, as
+            :func:`shakelab.signals.io.reader`; or the number of bytes
+            written to ``target``.
 
         Raises
         ------
@@ -432,7 +434,7 @@ class Client:
         elif not isinstance(stream_collection, StreamCollection):
             raise TypeError("stream_collection must be a StreamCollection")
 
-        from shakelab.signals.io import read_mseed_bytes
+        from shakelab.signals.io import _sort, read_mseed_bytes
 
         received = StreamCollection()
         for group in groups:
@@ -490,6 +492,7 @@ class Client:
                 record = record.extract(start, end)
             stream_collection.append(record)
 
+        _sort(stream_collection)
         return stream_collection
 
     def get_metadata(
@@ -559,8 +562,10 @@ class Client:
         Returns
         -------
         MetadataCollection or int
-            The metadata (empty if there are none), or the number of
-            bytes written to ``target``.
+            The metadata (empty if there are none), the channels sorted
+            by identifier and their epochs by start time (the stations
+            by code and start time), whatever the order of the reply;
+            or the number of bytes written to ``target``.
 
         Raises
         ------
@@ -618,7 +623,10 @@ class Client:
             received = read_stationxml(content)
 
         if level == "station":
-            for station in received.stations():
+            for station in sorted(
+                received.stations(),
+                key=lambda item: (item.code, _start_key(item)),
+            ):
                 if any(
                     match_code(
                         station.code,
@@ -628,7 +636,7 @@ class Client:
                 ):
                     collection.append(station)
         else:
-            for epoch in received:
+            for epoch in sorted(received, key=lambda item: item.sid):
                 if any(item.matches(epoch.sid) for item in requests):
                     collection.append(epoch)
         return collection

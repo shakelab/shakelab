@@ -235,6 +235,28 @@ def test_past_time_window(make_server, mode, version):
                    for command in server.commands)
 
 
+def test_read_sorted_into_collection(make_server, mode, other):
+    # read returns the channels sorted as io.reader does, not in the
+    # order of arrival, and adds them to a given collection.
+    server = make_server([other[1], mode[1]], version="4.0")
+    given = StreamCollection()
+    given.append(waveform("AA.FIRST..HHZ", 100, seed=3))
+
+    collection = read(
+        "127.0.0.1", ["OX.ABC", "IV.MODE"], START, START + 10.0,
+        port=server.port, timeout=5.0, stream_collection=given,
+    )
+
+    assert collection is given
+    assert collection.sid == [
+        "AA.FIRST..HHZ", "IV.MODE..HNE", "IV.MODE..HNN", "IV.MODE..HNZ",
+        "OX.ABC.00.HHZ",
+    ]
+    assert collection["IV.MODE..HNZ"].record[0].time == START
+    with pytest.raises(TypeError):
+        read("127.0.0.1", "IV.MODE", duration=1.0, stream_collection=[])
+
+
 def test_circular_buffer(make_server, mode):
     records, station = mode
     server = make_server([station])

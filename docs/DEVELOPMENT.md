@@ -2,7 +2,7 @@
 
 [ShakeLab documentation](README.md) › Development guidelines
 
-Updated: 2026-12-01. Engineering practice from v2.12 (2026-11-18),
+Updated: 2026-12-14. Engineering practice from v2.12 (2026-11-18),
 sections 14–27, retained below with targeted consistency and workflow
 clarifications, including the signal API additions from v2.13
 (commit 2d77cde2). Sections 1–13 are now in
@@ -309,7 +309,18 @@ conventions adopted so far are:
   without `owrite` gives the same `FileExistsError` everywhere
   (`shakelab.libutils.utils.check_target`: `<file> exists (use
   owrite=True)`), and the commands have `--owrite` and show it in the
-  message;
+  message; the readers that return a collection of waveforms (from
+  files, bytes, web services, SeedLink) accept `stream_collection`, the
+  collection to which the records are added; network services have a
+  `target` where their reply is a file format that other programs read
+  (MiniSEED, StationXML or FDSN text, QuakeML), not where the result is
+  only a list (the spans of the FDSN availability service);
+- order of the results: whatever the order of a source (files, a
+  server reply, packets as they arrive), the streams of a collection
+  are sorted by source identifier and their records by time (as
+  `io.reader` returns them), and channel metadata by source identifier
+  and start time; iterators over arriving data (SeedLink `records`)
+  keep the order of arrival;
 - return values: methods that change an object in place (`read`,
   `append`, `cut`, `filter`...) return None, and raise when they cannot
   do what was asked rather than returning a flag (`Record.append`

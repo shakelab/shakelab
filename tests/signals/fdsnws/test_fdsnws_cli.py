@@ -158,6 +158,38 @@ def test_events(server, tmp_path, capsys):
     assert b"quakeml" in output.read_bytes()
 
 
+def test_options_of_the_client(server, tmp_path):
+    """Geographic, segment and retry options, as the client takes them."""
+    assert main(["events", server.url, "--center", "11", "44",
+                 "--minradius", "1", "--maxradius", "3"]) == 0
+    query = server.requests[-1].query
+    assert (query["latitude"], query["minradius"], query["maxradius"]) == (
+        "44", "1", "3"
+    )
+    assert main(["metadata", server.url, "IV.MODE..HNZ", "--region", "9",
+                 "13", "43.5", "46"]) == 0
+    assert server.requests[-1].query["maxlatitude"] == "46"
+    assert main(["metadata", server.url, "--center", "10.9", "44.6",
+                 "--maxradius", "0.5"]) == 0
+    query = server.requests[-1].query
+    assert query["maxradius"] == "0.5" and "minradius" not in query
+    assert main(["metadata", server.url, "--maxradius", "1"]) == 1
+
+    output = tmp_path / "mode.mseed"
+    assert main(["waveforms", server.url, "IV.MODE..HNZ", *WINDOW, "-o",
+                 str(output), "--minimumlength", "10",
+                 "--longestonly"]) == 0
+    query = server.requests[-1].query
+    assert (query["minimumlength"], query["longestonly"]) == ("10", "true")
+
+    server.failures = [503]
+    assert main(["metadata", server.url, "IV.MODE..HNZ",
+                 "--retries", "0"]) == 1
+    server.failures = [503]
+    assert main(["metadata", server.url, "IV.MODE..HNZ",
+                 "--retries", "1"]) == 0
+
+
 def test_availability(server, capsys):
     """One line per span."""
     assert main(["availability", server.url, "IV.MODE..HNZ", *WINDOW,

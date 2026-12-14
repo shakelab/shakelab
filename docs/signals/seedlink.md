@@ -271,13 +271,17 @@ the reception should follow the wall clock.
 
 `read` collects the data of a time window, or of a duration from now,
 and returns them as a `StreamCollection` with the contiguous records of
-each channel joined:
+each channel joined, the streams sorted by identifier and their records
+by time, as `io.reader` returns them (not in the order of arrival);
+`stream_collection` adds them to an existing collection:
 
 ```python
 from shakelab.signals import seedlink
 
 data = seedlink.read("rtserve.example.org", "IV.MODE..HN?",
                      "2012-05-20T02:04:00", "2012-05-20T02:05:00")
+print(data.sid)
+# ['IV.MODE..HNE', 'IV.MODE..HNN', 'IV.MODE..HNZ']
 print(data["IV.MODE..HNZ"][0])
 # Record IV.MODE..HNZ: 2012-05-20T02:04:00.000000Z -
 # 2012-05-20T02:05:00.000000Z, 100 Hz, 6001 samples
@@ -802,7 +806,7 @@ thread.join()
 
 ## 15. Validation
 
-The package is covered by the tests of `tests/signals/seedlink/` (84
+The package is covered by the tests of `tests/signals/seedlink/` (85
 tests), which run against a fake SeedLink server on a local port: it
 speaks versions 3.1 and 4.0, serves MiniSEED packets of several
 stations (also interleaved in time, as a real server), honours
@@ -844,8 +848,6 @@ test suite.
 - **Earlier versions** of the protocol (before 3.1) and the
   single-station mode of old servers are not supported; no
   authentication (version 4 allows it).
-- **`read` returns the channels in order of arrival**, not sorted as
-  `io.reader` does.
 - **`slab-seedlink get` writes MiniSEED only.**
 
 ## 17. References

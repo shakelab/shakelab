@@ -48,6 +48,7 @@ Examples
         --start 2012-05-20T02:04:00 --end 2012-05-20T02:05:30 \\
         --correct --lowpass 40 -o "{net}.{sta}.{loc}.{cha}.sac"
     slab-fdsn metadata INGV "IV.MO*" --level station
+    slab-fdsn metadata INGV --center 10.9 44.9 --maxradius 0.5
     slab-fdsn events USGS --start 2012-05-01T00:00:00 \\
         --end 2012-06-30T00:00:00 --minmag 5.5 \\
         --region 9 13 43.5 46
@@ -68,7 +69,11 @@ from typing import Optional
 from shakelab.libutils.utils import command_message
 from shakelab.signals.fdsnws.client import Client
 from shakelab.signals.fdsnws.registry import datacenters
-from shakelab.signals.fdsnws.transport import DEFAULT_TIMEOUT, FdsnError
+from shakelab.signals.fdsnws.transport import (
+    DEFAULT_RETRIES,
+    DEFAULT_TIMEOUT,
+    FdsnError,
+)
 
 __all__ = ["main"]
 
@@ -141,7 +146,9 @@ def _waveforms(args) -> int:
             )
         size = client.get_waveforms(
             args.patterns, args.start, args.end, chunk=args.chunk,
-            quality=args.quality, target=args.output, owrite=args.owrite,
+            quality=args.quality, minimumlength=args.minimumlength,
+            longestonly=args.longestonly, target=args.output,
+            owrite=args.owrite,
         )
         return _report(size, f"{size} bytes written to {args.output}")
 
@@ -151,6 +158,7 @@ def _waveforms(args) -> int:
         lowpass=args.lowpass,
         prefilter=None if args.prefilter is None else tuple(args.prefilter),
         waterlevel=args.waterlevel, chunk=args.chunk, quality=args.quality,
+        minimumlength=args.minimumlength, longestonly=args.longestonly,
     )
     records = collection.records()
     if not records:
@@ -166,15 +174,16 @@ def _metadata(args) -> int:
     """Download metadata, to a file or as a table."""
     client = _client(args)
     patterns = args.patterns or "*"
+    options = dict(level=args.level, text=args.text, **_geographic(args))
     if args.output is not None:
         size = client.get_metadata(
-            patterns, args.start, args.end, level=args.level,
-            text=args.text, target=args.output, owrite=args.owrite,
+            patterns, args.start, args.end, target=args.output,
+            owrite=args.owrite, **options,
         )
         return _report(size, f"{size} bytes written to {args.output}")
 
     collection = client.get_metadata(
-        patterns, args.start, args.end, level=args.level, text=args.text,
+        patterns, args.start, args.end, **options,
     )
     if args.level == "station":
         stations = collection.stations()
@@ -200,9 +209,7 @@ def _events(args) -> int:
     """Download a catalogue, to a file or as a table."""
     client = _client(args)
     options = dict(
-        region=None if args.region is None else tuple(args.region),
-        center=None if args.center is None else tuple(args.center),
-        radius=None if args.maxradius is None else (None, args.maxradius),
+        **_geographic(args),
         depth=_range(args.mindepth, args.maxdepth),
         magnitude=_range(args.minmag, args.maxmag),
         magnitudetype=args.magtype,
@@ -289,6 +296,28 @@ def _parser(prog: Optional[str] = None) -> argparse.ArgumentParser:
         "--timeout", type=float, default=DEFAULT_TIMEOUT,
         help=f"seconds without data (default: {DEFAULT_TIMEOUT:g})",
     )
+    common.add_argument(
+        "--retries", type=int, default=DEFAULT_RETRIES,
+        help="attempts after a failure worth retrying (default: "
+        f"{DEFAULT_RETRIES})",
+    )
+
+    geographic = argparse.ArgumentParser(add_help=False)
+    geographic.add_argument(
+        "--region", type=float, nargs=4,
+        metavar=("LONMIN", "LONMAX", "LATMIN", "LATMAX"),
+        help="rectangular region, degrees",
+    )
+    geographic.add_argument(
+        "--center", type=float, nargs=2, metavar=("LON", "LAT"),
+        help="center of a circular region, degrees",
+    )
+    geographic.add_argument(
+        "--minradius", type=float, help="degrees from --center",
+    )
+    geographic.add_argument(
+        "--maxradius", type=float, help="degrees from --center",
+    )
 
     window = argparse.ArgumentParser(add_help=False)
     window.add_argument("--start", help="start time (ISO 8601, UTC)")
@@ -344,10 +373,18 @@ def _parser(prog: Optional[str] = None) -> argparse.ArgumentParser:
         help="longest window of a single request",
     )
     waveforms.add_argument("--quality", help="data quality code")
+    waveforms.add_argument(
+        "--minimumlength", type=float, metavar="SECONDS",
+        help="shortest continuous segment returned by the server",
+    )
+    waveforms.add_argument(
+        "--longestonly", action="store_true",
+        help="only the longest continuous segment of each channel",
+    )
     waveforms.set_defaults(command=_waveforms)
 
     metadata = commands.add_parser(
-        "metadata", parents=[common, window, output],
+        "metadata", parents=[common, window, output, geographic],
         help="station and channel metadata",
     )
     metadata.add_argument(
@@ -368,7 +405,7 @@ def _parser(prog: Optional[str] = None) -> argparse.ArgumentParser:
     metadata.set_defaults(command=_metadata)
 
     events = commands.add_parser(
-        "events", parents=[common, window, output],
+        "events", parents=[common, window, output, geographic],
         help="earthquake catalogue",
     )
     events.add_argument("--minmag", type=float)
@@ -376,16 +413,6 @@ def _parser(prog: Optional[str] = None) -> argparse.ArgumentParser:
     events.add_argument("--magtype", help="magnitude type, e.g. Mw")
     events.add_argument("--mindepth", type=float, help="km")
     events.add_argument("--maxdepth", type=float, help="km")
-    events.add_argument(
-        "--region", type=float, nargs=4,
-        metavar=("LONMIN", "LONMAX", "LATMIN", "LATMAX"),
-    )
-    events.add_argument(
-        "--center", type=float, nargs=2, metavar=("LON", "LAT"),
-    )
-    events.add_argument(
-        "--maxradius", type=float, help="degrees from --center",
-    )
     events.add_argument("--limit", type=int)
     events.add_argument(
         "--orderby",
@@ -436,7 +463,17 @@ def _parser(prog: Optional[str] = None) -> argparse.ArgumentParser:
 
 def _client(args) -> Client:
     """Client of the data center of the command line."""
-    return Client(args.datacenter, port=args.port, timeout=args.timeout)
+    return Client(args.datacenter, port=args.port, timeout=args.timeout,
+                  retries=args.retries)
+
+
+def _geographic(args) -> dict:
+    """Region options of the command line, as the client takes them."""
+    return dict(
+        region=None if args.region is None else tuple(args.region),
+        center=None if args.center is None else tuple(args.center),
+        radius=_range(args.minradius, args.maxradius),
+    )
 
 
 def _range(low: Optional[float], high: Optional[float]):

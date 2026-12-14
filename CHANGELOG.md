@@ -98,6 +98,21 @@ corrections. The format follows
 
 ### Changed
 
+- `signals.seedlink.read`, `signals.fdsnws.Client.get_waveforms` and
+  `get_metadata` return their results sorted as `signals.io.reader`
+  does, whatever the order of the server or of arrival: streams by
+  source identifier and their records by time (also those of a given
+  `stream_collection`), channel epochs by source identifier and start
+  time, stations by code. Previously `seedlink.read` kept the order of
+  arrival and `get_metadata` the order of the reply (StationXML and
+  text could differ). `seedlink.records` keeps the order of arrival.
+- `signals.seedlink.read` accepts `stream_collection`, the collection
+  to which the records are added, as the other readers of waveforms.
+- `slab-fdsn`: the options of the library that were missing on the
+  command line: `--minradius` for `events`; `--region`, `--center`,
+  `--minradius` and `--maxradius` for `metadata`; `--minimumlength`
+  and `--longestonly` for `waveforms`; `--retries` for every
+  subcommand that queries a server.
 - `signals.seedlink`: the client methods take what they register by
   position and their options by name only, as the writers and
   `filter`: `set_buffer(collection=None, *, max_duration)`,

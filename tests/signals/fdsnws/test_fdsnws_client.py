@@ -292,6 +292,17 @@ def test_waveforms_into_collection(client):
     ]
 
 
+def test_waveforms_sorted_into_collection(client):
+    """Streams of a given collection and new ones sorted by identifier."""
+    collection = StreamCollection()
+    collection.append(Record(data=np.zeros(5), delta=1.0, sid="ZZ.A..BHZ"))
+    client.get_waveforms("IV.MODE..HN?", T0, T1,
+                         stream_collection=collection)
+    assert collection.sid == [
+        "IV.MODE..HNE", "IV.MODE..HNN", "IV.MODE..HNZ", "ZZ.A..BHZ"
+    ]
+
+
 def test_waveforms_without_data(client, server):
     """No data: an empty collection."""
     server.replies["/fdsnws/dataselect/1/query"] = lambda req: (204, b"", {})
@@ -567,6 +578,24 @@ def test_metadata_text(client, server):
 
     stations = client.get_metadata("IV.MOX*", level="station", text=True)
     assert [s.code for s in stations.stations()] == ["IV.MOXX"]
+
+
+def test_metadata_sorted(client, server):
+    """Epochs sorted by channel, stations by code, as io.reader."""
+    xml = client.get_metadata("IV.MODE..HN?")          # file: Z, N, E
+    text = client.get_metadata("IV.MODE..HN?", text=True)
+    expected = ["IV.MODE..HNE", "IV.MODE..HNN", "IV.MODE..HNZ"]
+    assert list(xml.sid) == expected
+    assert list(text.sid) == expected
+
+    lines = read_file(SIGNALS_DATA, "stationtext", "stations.txt")
+    header, *rows = lines.decode("utf-8").strip().splitlines()
+    reply = "\n".join([header, *reversed(rows)]).encode("utf-8")
+    server.replies["/fdsnws/station/1/query"] = lambda req: (
+        200, reply, {"Content-Type": "text/plain"}
+    )
+    stations = client.get_metadata("IV.MO*", level="station", text=True)
+    assert [s.code for s in stations.stations()] == ["IV.MODE", "IV.MOXX"]
 
 
 def test_metadata_station_level(client):
