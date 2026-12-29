@@ -19,6 +19,11 @@
 # ****************************************************************************
 """
 Engineering signal parameters and response functions.
+
+Ground-motion measures that take acceleration expect samples in m/s².
+A declared incompatible unit raises ValueError. For records without a
+unit, a warning leaves the established SI interpretation explicit. No
+conversion, differentiation or baseline correction is implicit.
 """
 
 import numpy as np
@@ -31,6 +36,26 @@ from shakelab.engineering.response import (
     newmark_integration
 )
 from shakelab.libutils.constants import PI, GRAVITY
+from shakelab.libutils.utils import warn_external as _warn_external
+
+
+def _check_motion_units(record, quantity: str = "acceleration") -> None:
+    """Check a record at the boundary where SI motion is required."""
+    allowed = {
+        "acceleration": ("m/s**2", "m/s^2", "m/s²", "m/s2", "mps2"),
+        "velocity": ("m/s",),
+    }[quantity]
+    units = record.head.units
+    if not units or not units.strip():
+        _warn_external(
+            f"Record units are missing. Verify that the input is "
+            f"{quantity} in {allowed[0]}."
+        )
+    elif units.strip().lower() not in allowed:
+        raise ValueError(
+            f"Expected {quantity} in {allowed[0]}, got {units!r}. "
+            "Convert the samples and update the header before calculating."
+        )
 
 
 def hilbert_transform(record):
@@ -172,7 +197,7 @@ def arias_intensity(record, normalize=False):
     Parameters
     ----------
     record : Record
-        Input signal record (should be in acceleration).
+        Ground acceleration in m/s². See the module unit policy.
     normalize : bool, default False
         If True, return the cumulative normalized Arias intensity.
 
@@ -181,6 +206,7 @@ def arias_intensity(record, normalize=False):
     float or ndarray
         Arias intensity (float), or normalized cumulative array if normalize.
     """
+    _check_motion_units(record)
     acc_squared = record.data**2
     cumulative = cumulative_trapezoid(
         acc_squared,
@@ -203,7 +229,7 @@ def cumulative_absolute_velocity(record, normalize=False):
     Parameters
     ----------
     record : Record
-        Input signal record (usually acceleration).
+        Ground acceleration in m/s². See the module unit policy.
     normalize : bool, default False
         If True, return cumulative normalized CAV array.
 
@@ -212,6 +238,7 @@ def cumulative_absolute_velocity(record, normalize=False):
     float or ndarray
         CAV value (float) or normalized cumulative array if normalize=True.
     """
+    _check_motion_units(record)
     abs_data = np.abs(record.data)
     cumulative = cumulative_trapezoid(
         abs_data,
@@ -233,9 +260,9 @@ def bracketed_duration(record, threshold=0.05, relative=False,
     Parameters
     ----------
     record : Record
-        Input signal record.
+        Ground acceleration in m/s². See the module unit policy.
     threshold : float, default 0.05
-        Absolute threshold, or fraction of peak if relative=True.
+        Threshold in m/s², or fraction of peak if relative=True.
     relative : bool, default False
         If True, interpret threshold as a fraction of peak amplitude.
     return_times : bool, default False
@@ -247,6 +274,7 @@ def bracketed_duration(record, threshold=0.05, relative=False,
         Duration in seconds, or (duration, t0, t1) if return_times=True.
         Returns None if no values exceed the threshold.
     """
+    _check_motion_units(record)
     abs_data = np.abs(record.data)
 
     if relative:
@@ -276,7 +304,7 @@ def significant_duration(record, threshold=(0.05, 0.95),
     Parameters
     ----------
     record : Record
-        Input signal record.
+        Ground acceleration in m/s². See the module unit policy.
     threshold : tuple of float, default (0.05, 0.95)
         Lower and upper normalized energy bounds (e.g., 5%–95%).
     return_times : bool, default False
@@ -288,6 +316,7 @@ def significant_duration(record, threshold=(0.05, 0.95),
         Duration in seconds, or (duration, t0, t1) if return_times=True.
         Returns None if energy is zero or indices not found.
     """
+    _check_motion_units(record)
     energy = record.data**2
     cumulative = cumulative_trapezoid(
         energy,
@@ -358,7 +387,7 @@ def sdof_peak_response_spectrum(record, periods, zeta=0.05):
     Parameters
     ----------
     record : Record
-        Input signal record (should be in acceleration).
+        Ground acceleration in m/s². See the module unit policy.
     periods : array_like
         Oscillator periods (in seconds).
     zeta : float, default 0.05
@@ -374,6 +403,7 @@ def sdof_peak_response_spectrum(record, periods, zeta=0.05):
         - 'psv' : pseudo velocity [m/s]
         - 'psa' : pseudo acceleration [m/s²]
     """
+    _check_motion_units(record)
     periods = np.atleast_1d(periods)
     rssp = sdof_response_spectrum(
         record.data,
@@ -400,7 +430,7 @@ def sdof_time_response(record, period, zeta=0.05):
     Parameters
     ----------
     record : Record
-        Input signal record (usually acceleration in m/s²).
+        Ground acceleration in m/s². See the module unit policy.
     period : float
         Natural period of the oscillator (in seconds).
     zeta : float, default 0.05
@@ -414,6 +444,7 @@ def sdof_time_response(record, period, zeta=0.05):
         - 'v' : velocity [m/s]
         - 'a' : acceleration [m/s²]
     """
+    _check_motion_units(record)
     resp = newmark_integration(
         record.data, record.head.delta, period, zeta=zeta
     )
@@ -434,7 +465,7 @@ def sdof_interstory_drift(record, period, zeta=0.05):
     Parameters
     ----------
     record : Record
-        Input signal record (acceleration, in m/s²).
+        Ground acceleration in m/s². See the module unit policy.
     period : float
         Natural period of the equivalent SDOF system (in seconds).
     zeta : float, default 0.05
@@ -445,6 +476,7 @@ def sdof_interstory_drift(record, period, zeta=0.05):
     ndarray
         Interstory drift time series [m].
     """
+    _check_motion_units(record)
     return sdof_interdrift(
         record.data,
         record.head.delta,
@@ -460,7 +492,7 @@ class ResponseSpectrum():
     Parameters
     ----------
     record : Record
-        The input signal, typically in acceleration [m/s²].
+        Ground acceleration in m/s². See the module unit policy.
     damping : float, default 0.05
         Damping ratio (5% by default).
 
@@ -496,6 +528,7 @@ class ResponseSpectrum():
         periods : array_like
             List or array of oscillator periods [s].
         """
+        _check_motion_units(self.record)
         self.periods = np.atleast_1d(periods)
 
         sd, sv, sa, psv, psa = sdof_response_spectrum(
@@ -544,35 +577,39 @@ class ResponseSpectrum():
         float
             Maximum absolute value of input acceleration.
         """
+        _check_motion_units(self.record)
         return np.max(np.abs(self.record.data))
+
+    def _velocity(self) -> np.ndarray:
+        """Integrate acceleration with zero initial velocity."""
+        _check_motion_units(self.record)
+        return cumulative_trapezoid(
+            self.record.data, dx=self.record.head.delta, initial=0.0
+        )
 
     @property
     def pgv(self):
         """
-        Peak ground velocity [m/s].
+        Peak absolute ground velocity in m/s.
 
-        Returns
-        -------
-        float
-            Maximum absolute velocity obtained by integration.
+        Acceleration is integrated by the trapezoidal rule with zero
+        initial velocity. No baseline correction is applied.
         """
-        vel = np.gradient(self.record.data, self.record.head.delta)
-        return np.max(np.abs(vel))
+        return np.max(np.abs(self._velocity()))
 
     @property
     def pgd(self):
         """
-        Peak ground displacement [m].
+        Peak absolute ground displacement in m.
 
-        Returns
-        -------
-        float
-            Maximum absolute displacement by double integration.
+        Acceleration is integrated twice by the trapezoidal rule, with
+        zero initial velocity and displacement. Baseline offsets and
+        long-period noise can cause drift. Correct the input as needed.
         """
-        disp = cumulative_trapezoid(
-            self.record.data, dx=self.record.head.delta, initial=0.0
+        displacement = cumulative_trapezoid(
+            self._velocity(), dx=self.record.head.delta, initial=0.0
         )
-        return np.max(np.abs(disp))
+        return np.max(np.abs(displacement))
 
     def __repr__(self):
         n = len(self.periods) if self.periods is not None else 0

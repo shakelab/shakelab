@@ -67,6 +67,13 @@ corrections. The format follows
 
 ### Changed
 
+- Correct `ResponseSpectrum.pgv` and `.pgd` to integrate acceleration
+  once and twice respectively, using zero initial conditions.
+
+- Check SI motion units before computing engineering measures (#12).
+  Declared incompatible units raise `ValueError`. Missing units issue a
+  warning without changing the samples or assuming a conversion.
+
 - Make GMPE source-trace recording opt-in for generic library users,
   expose public `resolve_source()`, and let ShakeScenario enable
   provenance collection explicitly per job runtime.
