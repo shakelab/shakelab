@@ -1206,6 +1206,10 @@ corrections. The format follows
 
 ### Fixed
 
+- Restore Fourier-domain oscillator response with the current frequency
+  axis and transform functions. Apply the requested zero padding and
+  return histories at the original sample times (#19).
+
 - Use the `RectangularRupture.vertices` property when recording source
   provenance; supply required GMPE width in the point-mode trace test.
 
