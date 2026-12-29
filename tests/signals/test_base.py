@@ -230,6 +230,41 @@ def test_header_nsamp_from_parent():
     assert record.head.nsamp == 25
 
 
+def test_header_summary_tracks_the_final_sample(capsys):
+    """Three samples span two intervals, even across a year boundary."""
+    record = Record(
+        [1, 2, 3], delta=0.25, time="2026-12-31T23:59:59.750",
+        sid="IV.TEST..HHZ", location=(12.0, 45.0),
+    )
+    text = record.head.summary()
+    assert "number of samples: 3" in text
+    assert "ending time: 2027-01-01T00:00:00.250000Z" in text
+    assert "sampling rate: 4.0" in text
+    assert "source identifier: IV.TEST..HHZ" in text
+    assert f"location: {record.location}" in text
+    record.head.info()
+    assert capsys.readouterr().out == text + "\n"
+
+    record.data = [1, 2]
+    assert f"ending time: {record.endtime}" in str(record.head)
+    assert "number of samples: 2" in str(record.head)
+    assert "ending time: None" in str(record.head.copy())
+
+
+def test_header_summary_incomplete_timing():
+    """A single sample needs a start but no sample interval."""
+    for record in (
+        Record(time=START),
+        Record([1, 2], time=START),
+        Record([1, 2], delta=1),
+    ):
+        assert "ending time: None" in record.head.summary()
+
+    one = Record([1], time=START)
+    assert f"ending time: {one.starttime}" in one.head.summary()
+    assert "number of samples: None" in Header().summary()
+
+
 def test_header_copy_is_independent():
     """A copy shares only the channel epoch and drops the parent."""
     parent = object()
