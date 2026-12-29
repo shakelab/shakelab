@@ -320,13 +320,22 @@ class Header:
         Returns
         -------
         str
-            One line per field.
+            One line per field. The ending time is the time of the
+            last sample, or None when it cannot be determined.
         """
         meta = self.meta
+        nsamp = self.nsamp
+        endtime = None
+        # A one-sample record has zero duration even without a rate.
+        if nsamp and (nsamp == 1 or self.delta is not None):
+            endtime = getattr(self._parent, "endtime", None)
+
         lines = [
             f"sampling interval: {self.delta}",
             f"sampling rate: {self.rate}",
+            f"number of samples: {nsamp}",
             f"starting time: {self.time}",
+            f"ending time: {endtime}",
             f"source identifier: {self.sid}",
             f"event identifier: {self.eid}",
             f"units: {self.units}",

@@ -443,10 +443,14 @@ record.info()
 # event test-1
 text = record.summary()             # the same text, as a string
 print(record.head)                  # all the header fields
+record.head.info()                  # also prints sample count and last sample time
 ```
 
 `summary()` returns the description of an object as text and `info()`
-prints it; `print(record)` gives the same text. The record is
+prints it. A record header reports the time of the **last sample**,
+not the next sample boundary. A detached header has no sample count
+or end time. Both are shown as `None` when unavailable.
+`print(record)` gives the same text as `record.summary()`. The record is
 described on one line: source identifier, time span, sampling rate,
 number of samples, and the units and the event identifier when they
 are known.

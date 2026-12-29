@@ -9,6 +9,9 @@ corrections. The format follows
 
 ### Added
 
+- Include the sample count and the time of the final sample in
+  `Header.summary()`, `Header.info()` and printed waveform headers (#14).
+
 - End-to-end scientific regression of opt-in source trace export through
   GMPE, impact and JSON artifact serialization, confirming unchanged
   ground motion and damage outputs.
