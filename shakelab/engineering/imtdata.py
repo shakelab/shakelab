@@ -46,7 +46,7 @@ from pathlib import Path
 
 import numpy as np
 
-from shakelab.engineering.engpar import ResponseSpectrum
+from shakelab.engineering.engpar import ResponseSpectrum, _check_motion_units
 from shakelab.signals.base import StreamCollection
 
 
@@ -883,6 +883,7 @@ def _component_imts(
     """
     Compute PGV, PGA and pseudo-spectral acceleration for one component.
     """
+    _check_motion_units(velocity_record, "velocity")
     pgv = velocity_record.peak
 
     acceleration_record = velocity_record.copy()
@@ -891,6 +892,8 @@ def _component_imts(
         method="grad",
     )
 
+    # Record.differentiate changes the samples but leaves units alone.
+    acceleration_record.head.units = "m/s**2"
     pga = acceleration_record.peak
 
     spectrum = ResponseSpectrum(
