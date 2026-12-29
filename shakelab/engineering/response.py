@@ -23,7 +23,7 @@
 import numpy as np
 
 from shakelab.libutils.constants import PI
-#from shakelab.signals import fourier
+from shakelab.signals import fourier
 
 
 def sdof_response_spectrum(accg, delta, periods, zeta=0.05, method='newmark'):
@@ -101,35 +101,52 @@ def newmark_integration(accg, delta, period, zeta=0.05, beta=0.25, gamma=0.5):
 
     return -d, -v, -a+accg
 
-def fourier_integration(accg, delta, period, zeta=0.05, nc=1):
+def fourier_integration(
+    accg: np.ndarray,
+    delta: float,
+    period: float,
+    zeta: float = 0.05,
+    nc: int = 1,
+) -> tuple:
     """
-    Fourier domain solution (circular convolution)
-    nc: number trace length cycles padded with zero
+    Solve the damped oscillator equation in the frequency domain.
+
+    Parameters
+    ----------
+    accg : array_like
+        Ground acceleration in m/s².
+    delta : float
+        Sample interval in seconds.
+    period : float
+        Natural period in seconds.
+    zeta : float, optional
+        Fraction of critical damping.
+    nc : int, optional
+        Number of record lengths of zeros appended before the FFT.
+        Zero gives a periodic response. Increase the padding if the
+        oscillator has not decayed before the next periodic image.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        Relative displacement (m), relative velocity (m/s) and absolute
+        acceleration (m/s²), each on the original time grid.
     """
+    if not isinstance(nc, (int, np.integer)) or nc < 0:
+        raise ValueError("nc must be a non-negative integer")
 
-    alen = len(accg)
+    n = len(accg)
+    nfft = n * (1 + int(nc))
+    omega = 2.0 * PI * fourier.frequency_axis(delta, nfft)
+    transfer = sdof_transfer_function(omega, 2.0 * PI / period, zeta)
 
-    # 0-padding to avoid circular reverberation
-    trace = np.pad(accg, (0, nc*alen), 'constant')
+    # u'' + 2*zeta*omega0*u' + omega0**2*u = -accg
+    displacement = -fourier.fft(accg, delta, nfft) * transfer
+    d = fourier.ifft(displacement, delta, nfft)[:n]
+    v = fourier.ifft(1j * omega * displacement, delta, nfft)[:n]
+    a = fourier.ifft(-omega**2 * displacement, delta, nfft)[:n]
+    return d, v, a + accg
 
-    # Natural frequency
-    omega0 = 2.*PI/period
-
-    # Convolution axis
-    omega = 2.*PI*fourier.frequency(len(accg), delta)
-
-    # Input Fourier spectrum
-    trace_fft = fourier.fft(accg);
-
-    # Harmonic oscillator spectrum
-    sdof_fft = sdof_transfer_function(omega, omega0, zeta)
-
-    # Convolution
-    d = fourier.ifft(trace_fft * sdof_fft)
-    v = fourier.ifft(trace_fft * sdof_fft * 1j*omega)
-    a = fourier.ifft(trace_fft * sdof_fft * -(omega**2))
-
-    return -d[:alen], -v[:alen], -a[:alen]+accg[:alen]
 
 def omegaD(omega0, zeta):
     """
